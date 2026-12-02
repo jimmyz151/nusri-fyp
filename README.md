@@ -41,8 +41,7 @@ SPEED+ 数据集位于仓库外 `/opt/data/private/SPEED+`。依赖安装、断�
 
 | 分支 | 用途 |
 | --- | --- |
-| `main` | 发布分支，只接受 `dev` 合入 |
-| `dev` | 集成分支，汇总各实验分支 |
+| `main` | 主分支：发布版本，实验分支直接基于 main 建立并合回 main |
 | `ViT` | ViT backbone 相关实验 |
 | `ConvNeXt` | ConvNeXt backbone 相关实验 |
 | `seg_train` | 分割训练实验 |
