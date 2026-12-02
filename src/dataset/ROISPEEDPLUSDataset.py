@@ -1,0 +1,182 @@
+'''
+ROI-cropped SPEED+ dataset for SPNv3.
+
+The ROI is the official GT bounding box used by
+``speedplusbaseline/preprocess.py``: the min/max box of the 11 projected 2D
+keypoints.  It contains every keypoint by construction, including projections
+that fall outside the image (``crop_resize`` pads with reflection).  The old
+mask / annotation-box RoI and the legacy S1 mask-box cache were removed.
+
+Training samples use a random expand factor in
+[DATASET.ROI.K_MIN, DATASET.ROI.K_MAX].  Validation uses a deterministic
+expand factor.  Crops are taken from the original 1920x1200 images, not from
+the pre-resized 768x512 copies.
+'''
+
+from __future__ import absolute_import
+from __future__ import division
+from __future__ import print_function
+
+from os.path import join
+import random
+
+import cv2
+import numpy as np
+import torch
+from torchvision.transforms.functional import to_tensor
+
+from utils.roi import (
+    square_expand_box, shift_box, crop_resize,
+    mask_crop_resize, points_to_crop, bbox_to_crop,
+)
+from .SPEEDPLUSDataset import SPEEDPLUSDataset
+
+
+class ROISPEEDPLUSDataset(SPEEDPLUSDataset):
+    """SPEED+ samples cropped by the official GT RoI (keypoint extent)."""
+
+    def __init__(self, cfg, split='train', transforms=None, target_generators=None):
+        super(ROISPEEDPLUSDataset, self).__init__(
+            cfg, split, transforms, target_generators)
+
+        if not cfg.DATASET.ROI.ENABLE:
+            raise ValueError('ROISPEEDPLUSDataset requires DATASET.ROI.ENABLE')
+
+        self.roi = cfg.DATASET.ROI
+        self.imagefolder = self.roi.IMAGE_DIR
+        self.maskfolder = self.roi.MASK_DIR
+
+        if self.roi.BOX_SOURCE != 'keypoints':
+            raise ValueError(
+                "DATASET.ROI.BOX_SOURCE must be 'keypoints' (the official GT "
+                "bbox = 11-keypoint min/max); the mask / annotation-box RoI "
+                "has been removed")
+
+    # ------------------------------------------------------------------
+    # Raw files
+    # ------------------------------------------------------------------
+    def _load_image(self, index, folder=None):
+        folder = self.imagefolder if folder is None else folder
+        imgpath = join(self.root, self.domain, folder, self.csv.iloc[index, 0])
+        image = cv2.imread(imgpath, cv2.IMREAD_COLOR)
+        if image is None:
+            raise FileNotFoundError(f'Could not read image "{imgpath}"')
+        return image
+
+    def _load_mask(self, index):
+        imgpath = join(self.root, self.domain, self.maskfolder,
+                       self.csv.iloc[index, 0])
+        data = cv2.imread(imgpath, cv2.IMREAD_GRAYSCALE)
+        if data is None:
+            raise FileNotFoundError(f'Could not read mask "{imgpath}"')
+        data[data > 128] = 255
+        data[data <= 128] = 0
+        return data
+
+    def _roi_box(self, anno):
+        """Official GT RoI in original-image pixels.
+
+        Min/max box of all 11 projected keypoints, identical to the bbox
+        written by ``speedplusbaseline/preprocess.py``.  It keeps every
+        keypoint inside the square/expand crop by construction, even when a
+        projection falls outside the image (the crop then pads with
+        reflection).
+        """
+        if anno is None:
+            raise ValueError('ROI cropping requires labels to build the box')
+
+        width, height = self.image_size
+        kp_px = anno['keypoints'] * np.array([width, height],
+                                             dtype=np.float64)
+        return np.array([kp_px[:, 0].min(), kp_px[:, 1].min(),
+                         kp_px[:, 0].max(), kp_px[:, 1].max()],
+                        dtype=np.float64)
+
+    # ------------------------------------------------------------------
+    # Sample
+    # ------------------------------------------------------------------
+    def __getitem__(self, index):
+        assert index < len(self), 'Index range error'
+
+        anno = self._load_annotations(index) if self.load_labels else None
+        image = self._load_image(index)
+        raw_box = self._roi_box(anno)
+        width, height = self.image_size
+
+        if self.is_train:
+            k = random.uniform(float(self.roi.K_MIN), float(self.roi.K_MAX))
+            box = square_expand_box(raw_box, k, self.roi.MIN_SIDE)
+
+            jitter = float(self.roi.CENTER_JITTER) * (box[2] - box[0])
+            if jitter > 0:
+                box = shift_box(box,
+                                random.uniform(-jitter, jitter),
+                                random.uniform(-jitter, jitter))
+        else:
+            box = square_expand_box(raw_box, self.roi.VAL_K, self.roi.MIN_SIDE)
+
+        image_crop, affine = crop_resize(image, box, self.input_size)
+
+        if not self.load_labels:
+            if self.transforms is not None:
+                image_crop = self.transforms(image=image_crop)['image']
+            return image_crop
+
+        if self.load_masks:
+            mask = self._load_mask(index)
+            mask = mask_crop_resize(mask, box, self.output_size)
+            mask = np.where(mask > 127, 255, 0).astype(np.uint8)[:, :, None]
+            anno['mask'] = to_tensor(mask)
+
+        keypoints_px = anno['keypoints'] * np.array([width, height], dtype=np.float32)
+        # bbox target / style region = official GT box (keypoint extent), not
+        # the mask / annotation box.
+        bbox_px = raw_box.astype(np.float32)
+
+        anno['keypoints'] = points_to_crop(
+            keypoints_px, affine, self.input_size).astype(np.float32)
+        anno['boundingbox'] = np.clip(
+            bbox_to_crop(bbox_px, affine, self.input_size),
+            0.0, 1.0).astype(np.float32)
+
+        if self.transforms is not None:
+            transformed = self.transforms(
+                image=image_crop,
+                bboxes=[anno['boundingbox']],
+                class_labels=['tango'],
+            )
+            image_crop = transformed['image']
+            # The bbox is unused by heatmap/segmentation losses; Albumentations
+            # may drop it when the ROI excludes the annotated box entirely.
+            if len(transformed['bboxes']) == 0:
+                anno['boundingbox'] = np.array(
+                    [0.0, 0.0, 1.0, 1.0], dtype=np.float32)
+            else:
+                anno['boundingbox'] = np.array(
+                    transformed['bboxes'][0], dtype=np.float32)
+
+        anno['boundingbox'] *= np.array(
+            [self.input_size[0], self.input_size[1],
+             self.input_size[0], self.input_size[1]], dtype=np.float32)
+
+        targets = {
+            'domain':         anno['domain'],
+            'imgpath':        anno['imgpath'],
+            'boundingbox':    torch.from_numpy(anno['boundingbox']),
+            'quaternion':     torch.from_numpy(anno['quaternion']),
+            'rotationmatrix': torch.from_numpy(anno['rotationmatrix']),
+            'translation':    torch.from_numpy(anno['translation']),
+            'keypoints':      torch.from_numpy(anno['keypoints']),
+            'roi_affine':     torch.tensor(affine, dtype=torch.float32),
+        }
+        if self.load_masks:
+            targets['mask'] = anno['mask']
+
+        if self.is_train:
+            for i, h in enumerate(self.head_names):
+                if h == 'heatmap':
+                    heatmap = self.target_generators[i](anno['keypoints'])
+                    targets['heatmap'] = torch.from_numpy(
+                        heatmap.astype(np.float32))
+
+        return image_crop, targets

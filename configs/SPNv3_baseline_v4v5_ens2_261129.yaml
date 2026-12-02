@@ -1,0 +1,146 @@
+# SPNv3-B 2-session heatmap ensemble: v4 (seed 2025) + v5 (seed 2021).
+#   "两个 session 的热图逐样本平均后再取峰值 + UDP + EPnP"，不是对 pose 求平均。
+#   src/nets/ensemble.py 的 HeadEnsemble 在 head 输出层做逐元素平均，之后仍走
+#   TEST.POSE_PROTOCOL='spnv3'（全峰值 + UDP + plain EPnP）。
+#
+# 成员（均取 model_best.pth.tar）：
+#   - v4: checkpoints/SPNv3_baseline_v4_261128/（batch-level DeepAugment）
+#   - v5: checkpoints/SPNv3_baseline_v5_261129/（per-image DeepAugment）
+# 该配置只用于测试；不训练。
+#
+# Commands:
+#   export PY=/opt/data/private/venvs/zz_fyp/bin/python
+#   unset LD_LIBRARY_PATH
+#   export CUDA_VISIBLE_DEVICES=0
+#   $PY src/tools/test.py --cfg configs/SPNv3_baseline_v4v5_ens2_261129.yaml \
+#     VERBOSE True TEST.TEST_CSV lightbox/labels/lightbox.csv
+#   $PY src/tools/test.py --cfg configs/SPNv3_baseline_v4v5_ens2_261129.yaml \
+#     VERBOSE True TEST.TEST_CSV sunlamp/labels/sunlamp.csv
+#   $PY src/tools/test.py --cfg configs/SPNv3_baseline_v4v5_ens2_261129.yaml \
+#     VERBOSE True TEST.TEST_CSV synthetic/labels/validation.csv
+
+OUTPUT_DIR: 'checkpoints'
+LOG_DIR: 'logs'
+SEED: 2021
+AUTO_RESUME: True
+CUDA: True
+FP16: True
+VERBOSE: True
+EXP_NAME: 'SPNv3_baseline_v4v5_ens2_261129'
+
+DIST:
+  MULTIPROCESSING_DISTRIBUTED: False
+  BACKEND: 'nccl'
+  RANK: 0
+
+CUDNN:
+  BENCHMARK: True
+  DETERMINISTIC: False
+  ENABLED: True
+
+DATASET:
+  ROOT: '/opt/data/private/SPEED+'
+  DATANAME: 'speedplusv2'
+  CAMERA: 'camera.json'
+  KEYPOINTS: '/opt/data/private/speNet/src/utils/models/tangoPoints.mat'
+  CADMODEL: 'models/tango.ply'
+  IMAGE_SIZE: [1920, 1200]
+  INPUT_SIZE: [448, 448]
+  OUTPUT_SIZE: [4, 8, 16, 32, 64, 128]
+  MAX_NUM_OBJECTS: 1
+  NUM_KEYPOINTS: 11
+  NUM_ANCHORS: 9
+  SIGMA: 2
+  UDP: True
+  ROI:
+    ENABLE: True
+    BOX_SOURCE: 'keypoints'
+    K_MIN: 1.0
+    K_MAX: 1.5
+    VAL_K: 1.2
+    CENTER_JITTER: 0.1
+    MIN_SIDE: 1
+    IMAGE_DIR: 'images'
+    MASK_DIR: 'masks'
+
+AUGMENT:
+  # 测试不启用；保留与训练配置一致，便于共用 build_transforms 的路径检查。
+  P: 0.5
+  APPLY_TEXTURE_RANDOMIZATION: False
+  ONLINE_TEXTURE: True
+  ONLINE_TEXTURE_BEFORE_AUGMENT: True
+  RANDOM_TEXTURE:
+    ALPHA: 0.5
+    PROB: 0.5
+  RANDAUGMENT: True
+  RANDAUGMENT_N: 5
+  APPLY_RANDOM_CONV: True
+  RANDOM_CONV_PROB: 0.5
+  DEEPAUGMENT:
+    ENABLE: True
+    PROB: 0.5
+    WEIGHTS: 'checkpoints/pretrained/deepaugment_cae.pth'
+    INPUT_SIZE: 512
+  ADJUST_BRIGHTNESS_CONTRAST: False
+  APPLY_BLUR: False
+  APPLY_SOLAR_FLARE: False
+  APPLY_NOISE: False
+  APPLY_RANDOM_ERASE: False
+
+TRAIN:
+  TRAIN_CSV: 'synthetic/labels/train.csv'
+  VAL_CSV: 'synthetic/labels/validation.csv'
+  BEGIN_EPOCH: 0
+  END_EPOCH: 30
+  VALID_FREQ: 5
+  VALID_FRACTION: 0.1
+  IMAGES_PER_GPU: 32
+  OPTIMIZER: 'AdamW'
+  LR: 1.0e-3
+  SCHEDULER: 'cosine'
+  WARMUP_EPOCHS: 1
+  LR_FACTOR: 0.1
+  LR_STEP: [20, 25]
+  GAMMA1: 0.9
+  GAMMA2: 0.999
+  WD: 1.0e-4
+  WORKERS: 8
+  AUGMENT_WORKERS: 16
+  AUGMENT_PREFETCH: 2
+  AMP_DTYPE: 'bf16'
+
+TEST:
+  TEST_CSV: 'lightbox/labels/lightbox.csv'
+  # 2 个 ViT-B 顺序前向；batch 32 仍可放下。
+  IMAGES_PER_GPU: 32
+  HEAD: ['heatmap']
+  BBOX_THRESHOLD: 0.0
+  POSE_PROTOCOL: 'spnv3'
+  HEATMAP_THRESHOLD: 0.5
+  PNP_RANSAC: False
+  SPEED_THRESHOLD_Q: 0.169
+  SPEED_THRESHOLD_T: 2.173e-3
+  PROBE_ENABLE: False
+  # 两个成员；路径相对仓库根目录，test.py 内部按 cfg.ROOT 解析。
+  ENSEMBLE_MODELS: [
+    'checkpoints/SPNv3_baseline_v4_261128/model_best.pth.tar',
+    'checkpoints/SPNv3_baseline_v5_261129/model_best.pth.tar',
+  ]
+
+MODEL:
+  BACKBONE:
+    NAME: 'vitpose_vitb16'
+    PRETRAINED: 'checkpoints/pretrained/deit3_base_patch16_224_in22k_ft_in1k.pth'
+    VIT_BACKEND: 'timm'
+    VIT_MODEL_NAME: 'deit3_base_patch16_224'
+  HEAD:
+    NAMES: ['heatmap']
+    LOSS_HEADS: ['heatmap']
+    LOSS_FACTORS: [1.0]
+    LOSS_NUMS: [1]
+    HEATMAP_ARCH: 'vitpose'
+  EFFICIENTDET_PHI: 0
+  USE_GROUPNORM_BACKBONE: True
+  USE_GROUPNORM_HEADS: True
+  GROUPNORM_SIZE: 16
+  FIND_UNUSED_PARAM: False

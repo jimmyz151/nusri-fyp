@@ -1,0 +1,171 @@
+# SPNv3-B baseline v4 on the ViT branch:
+#   ViTPose + ViT-B/16, 448x448 keypoint-extent RoI crops, 1/4-res heatmaps.
+#
+# v4 vs v3 (SPNv3_baseline_v3_261128):
+#   - SEED 2025, so v4/v5 can serve as two independent sessions.
+#   - DeepAugment / online style are gated per sample (v3 pipeline), but the CAE
+#     weight perturbation is still drawn once per batch (old
+#     src/utils/deepaugment.py behavior; v5 changed it to per-image).
+#   - AUGMENT_WORKERS 8 + AUGMENT_PREFETCH 2 (throughput only).
+#   - Everything else (sigma=2, keypoint RoI, 30 epoch AdamW 1e-3,
+#     warmup + cosine, batch 32, bf16) is identical to v3.
+#   - Member of SPNv3_baseline_v4v5_ens2_261129.
+#
+# NOTE: this config was reconstructed from
+#   logs/SPNv3_baseline_v4_261128/train_20261128_19_20_30/config.txt
+# after the run; it matches the training-time snapshot field by field.
+#
+# Local pretrained weights (checkpoints/ is gitignored):
+#   deit3_base_patch16_224_in22k_ft_in1k.pth:
+#     https://dl.fbaipublicfiles.com/deit/deit_3_base_224_21k.pth
+#   deepaugment_cae.pth: see src/utils/deepaugment.py
+#
+# Paper: "Bridging the Domain Gap for Flight-Ready Spaceborne Vision" (TAES 2025).
+# Hardware: single RTX 5090 32GB, IMAGES_PER_GPU=32 (effective batch = 32).
+#
+# Commands:
+#   export PY=/opt/data/private/venvs/zz_fyp/bin/python
+#   unset LD_LIBRARY_PATH
+#   export CUDA_VISIBLE_DEVICES=0
+#   PYTHONUNBUFFERED=1 MPLCONFIGDIR=/tmp/mpl \
+#   PYTORCH_ALLOC_CONF=expandable_segments:True \
+#     $PY src/train.py --cfg configs/SPNv3_baseline_v4_261128.yaml \
+#     EXP_NAME SPNv3_baseline_v4_261128 AUTO_RESUME False VERBOSE True
+#
+#   # Test (batch=32, spnv3 protocol: all peaks + UDP + plain EPnP)
+#   $PY src/tools/test.py --cfg configs/SPNv3_baseline_v4_261128.yaml \
+#     EXP_NAME SPNv3_baseline_v4_261128 VERBOSE True \
+#     TEST.TEST_CSV lightbox/labels/lightbox.csv
+#   $PY src/tools/test.py --cfg configs/SPNv3_baseline_v4_261128.yaml \
+#     EXP_NAME SPNv3_baseline_v4_261128 VERBOSE True \
+#     TEST.TEST_CSV sunlamp/labels/sunlamp.csv
+
+OUTPUT_DIR: 'checkpoints'
+LOG_DIR: 'logs'
+SEED: 2025
+AUTO_RESUME: True
+CUDA: True
+FP16: True
+VERBOSE: True
+EXP_NAME: 'SPNv3_baseline_v4_261128'
+
+DIST:
+  MULTIPROCESSING_DISTRIBUTED: False
+  BACKEND: 'nccl'
+  RANK: 0
+
+CUDNN:
+  BENCHMARK: True
+  DETERMINISTIC: False
+  ENABLED: True
+
+DATASET:
+  ROOT: '/opt/data/private/SPEED+'
+  DATANAME: 'speedplusv2'
+  CAMERA: 'camera.json'
+  KEYPOINTS: '/opt/data/private/speNet/src/utils/models/tangoPoints.mat'
+  CADMODEL: 'models/tango.ply'
+  IMAGE_SIZE: [1920, 1200]
+  INPUT_SIZE: [448, 448]
+  OUTPUT_SIZE: [4, 8, 16, 32, 64, 128]
+  MAX_NUM_OBJECTS: 1
+  NUM_KEYPOINTS: 11
+  NUM_ANCHORS: 9
+  SIGMA: 2
+  UDP: True
+  ROI:
+    ENABLE: True
+    # 11 个 2D keypoint 的 min/max 外接框，再 square + 放大；
+    # 保证所有 keypoint 都在 crop 内，不产生全零热图通道。
+    BOX_SOURCE: 'keypoints'
+    K_MIN: 1.0
+    K_MAX: 1.5
+    VAL_K: 1.2
+    CENTER_JITTER: 0.1
+    MIN_SIDE: 1
+    IMAGE_DIR: 'images'
+    MASK_DIR: 'masks'
+
+AUGMENT:
+  # Order: DeepAugment -> Style Aug -> RandConv -> RandAugment-5 -> normalize
+  # v4: 逐样本门控；DeepAugment 的 CAE 权重扰动仍是每 batch 一次（v5 才改逐图）。
+  P: 0.5
+  APPLY_TEXTURE_RANDOMIZATION: False
+  ONLINE_TEXTURE: True
+  ONLINE_TEXTURE_BEFORE_AUGMENT: True
+  RANDOM_TEXTURE:
+    ALPHA: 0.5
+    PROB: 0.5
+  RANDAUGMENT: True
+  RANDAUGMENT_N: 5
+  APPLY_RANDOM_CONV: True
+  RANDOM_CONV_PROB: 0.5
+  DEEPAUGMENT:
+    ENABLE: True
+    PROB: 0.5
+    WEIGHTS: 'checkpoints/pretrained/deepaugment_cae.pth'
+    INPUT_SIZE: 512
+    # v4 训练时的语义：每 batch 重采样一次 CAE 权重扰动、batch 内共享
+    RESAMPLE_SCOPE: 'batch'
+  # Old fixed-operation switches; ignored when RANDAUGMENT is True.
+  ADJUST_BRIGHTNESS_CONTRAST: False
+  APPLY_BLUR: False
+  APPLY_SOLAR_FLARE: False
+  APPLY_NOISE: False
+  APPLY_RANDOM_ERASE: False
+
+TRAIN:
+  TRAIN_CSV: 'synthetic/labels/train.csv'
+  VAL_CSV: 'synthetic/labels/validation.csv'
+  BEGIN_EPOCH: 0
+  END_EPOCH: 30
+  VALID_FREQ: 5
+  VALID_FRACTION: 0.1
+  IMAGES_PER_GPU: 32
+  OPTIMIZER: 'AdamW'
+  LR: 1.0e-3
+  SCHEDULER: 'cosine'
+  WARMUP_EPOCHS: 1
+  LR_FACTOR: 0.1
+  LR_STEP: [20, 25]
+  GAMMA1: 0.9
+  GAMMA2: 0.999
+  WD: 1.0e-4
+  WORKERS: 8
+  AUGMENT_WORKERS: 8
+  # GPU 增强与 CPU 像素增强跨 batch 重叠；1 表示旧行为（同一 batch 内串行）
+  AUGMENT_PREFETCH: 2
+  AMP_DTYPE: 'bf16'
+
+TEST:
+  TEST_CSV: 'lightbox/labels/lightbox.csv'
+  # 448x448 keypoint-extent RoI，固定尺寸，可批量推理。
+  IMAGES_PER_GPU: 32
+  HEAD: ['heatmap']
+  BBOX_THRESHOLD: 0.0
+  # 论文口径：全部热图峰值 + UDP + plain EPnP，不做置信度筛选和 z/FOV 拒识
+  POSE_PROTOCOL: 'spnv3'
+  # spnv3 协议会强制忽略以下两项（全峰值 + plain EPnP），仅 spnv2 生效
+  HEATMAP_THRESHOLD: 0.5
+  PNP_RANSAC: False
+  SPEED_THRESHOLD_Q: 0.169
+  SPEED_THRESHOLD_T: 2.173e-3
+  PROBE_ENABLE: False
+
+MODEL:
+  BACKBONE:
+    NAME: 'vitpose_vitb16'
+    PRETRAINED: 'checkpoints/pretrained/deit3_base_patch16_224_in22k_ft_in1k.pth'
+    VIT_BACKEND: 'timm'
+    VIT_MODEL_NAME: 'deit3_base_patch16_224'
+  HEAD:
+    NAMES: ['heatmap']
+    LOSS_HEADS: ['heatmap']
+    LOSS_FACTORS: [1.0]
+    LOSS_NUMS: [1]
+    HEATMAP_ARCH: 'vitpose'
+  EFFICIENTDET_PHI: 0
+  USE_GROUPNORM_BACKBONE: True
+  USE_GROUPNORM_HEADS: True
+  GROUPNORM_SIZE: 16
+  FIND_UNUSED_PARAM: False

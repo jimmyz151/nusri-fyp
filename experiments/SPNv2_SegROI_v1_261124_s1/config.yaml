@@ -1,0 +1,159 @@
+# SPNv2 seg-driven ROI v1 stage-1 (s1):
+#   EfficientDet-D3 SPNv2 full-frame model, then a short finetune that adds the
+#   segmentation-mask-driven test-time ROI (TEST.ROI).
+#
+# Status: ABORTED. Training only reached the first epoch start on 2026-11-24
+# 23:11; no checkpoint / test output was produced.  This file is reconstructed
+# field by field from logs/SPNv2_SegROI_v1_261124_s1/train_20261124_23_11_53/
+# config.txt so the run is reproducible.
+#
+# The TEST.ROI block belongs to the `seg_driven_ROI` branch (origin/seg_driven_ROI);
+# the current ViT branch does not define those keys, so loading this config here
+# (without that branch) will warn about unknown TEST.ROI entries.
+#
+# Pipeline:
+#   - stage-1: full-frame 768x512, heatmap + segmentation heads, 5 epoch finetune
+#     from checkpoints/SPNv2_baseline_v1_261113/model_best.pth.tar
+#   - inference: segmentation-mask ROI crop -> second forward -> refined pose
+#     (TEST.ROI: K_LIST / MASK_THRESHOLD / FALLBACK / EDGE_MARGIN)
+#
+# Commands (on the seg_driven_ROI branch, 2 GPUs):
+#   export PY=/opt/data/private/venvs/zz_fyp/bin/python
+#   unset LD_LIBRARY_PATH
+#   CUDA_VISIBLE_DEVICES=0,1 PYTHONUNBUFFERED=1 MPLCONFIGDIR=/tmp/mpl \
+#     $PY src/train.py --cfg configs/SPNv2_SegROI_v1_261124_s1.yaml \
+#     EXP_NAME SPNv2_SegROI_v1_261124_s1 AUTO_RESUME False VERBOSE True
+
+OUTPUT_DIR: 'checkpoints'
+LOG_DIR: 'logs'
+SEED: 2021
+AUTO_RESUME: False
+CUDA: True
+FP16: True
+VERBOSE: True
+EXP_NAME: 'SPNv2_SegROI_v1_261124_s1'
+
+DIST:
+  MULTIPROCESSING_DISTRIBUTED: True
+  BACKEND: 'nccl'
+  RANK: 0
+
+CUDNN:
+  BENCHMARK: True
+  DETERMINISTIC: False
+  ENABLED: True
+
+DATASET:
+  ROOT: '/opt/data/private/SPEED+'
+  DATANAME: 'speedplusv2'
+  CAMERA: 'camera.json'
+  KEYPOINTS: '/opt/data/private/speNet/src/utils/models/tangoPoints.mat'
+  CADMODEL: 'models/tango.ply'
+  IMAGE_SIZE: [1920, 1200]
+  INPUT_SIZE: [768, 512]
+  OUTPUT_SIZE: [4, 8, 16, 32, 64, 128]
+  MAX_NUM_OBJECTS: 1
+  NUM_KEYPOINTS: 11
+  NUM_ANCHORS: 9
+  SIGMA: 2
+  UDP: False
+  ROI:
+    ENABLE: False
+    TRAIN_CACHE: ''
+    VAL_CACHE: ''
+    TEST_CACHE: ''
+    K_MIN: 1.0
+    K_MAX: 1.5
+    VAL_K: 1.2
+    CENTER_JITTER: 0.0
+    MIN_SIDE: 64
+    IMAGE_DIR: 'images'
+    MASK_DIR: 'masks'
+
+AUGMENT:
+  P: 0.5
+  APPLY_TEXTURE_RANDOMIZATION: False
+  ONLINE_TEXTURE: True
+  ONLINE_TEXTURE_BEFORE_AUGMENT: True
+  RANDOM_TEXTURE:
+    ALPHA: 0.5
+    PROB: 0.5
+  ADJUST_BRIGHTNESS_CONTRAST: True
+  APPLY_BLUR: True
+  APPLY_SOLAR_FLARE: True
+  APPLY_RANDOM_ERASE: True
+  APPLY_NOISE: True
+
+TRAIN:
+  TRAIN_CSV: 'synthetic/labels/train.csv'
+  VAL_CSV: 'synthetic/labels/validation.csv'
+  BEGIN_EPOCH: 0
+  END_EPOCH: 5
+  VALID_FREQ: 1
+  VALID_FRACTION: 0.1
+  IMAGES_PER_GPU: 8
+  OPTIMIZER: 'AdamW'
+  LR: 2.0e-4
+  SCHEDULER: 'step'
+  LR_FACTOR: 0.1
+  LR_STEP: [3, 4]
+  GAMMA1: 0.9
+  GAMMA2: 0.999
+  WD: 1.0e-4
+  WORKERS: 8
+  AUGMENT_WORKERS: 4
+
+TEST:
+  TEST_CSV: 'lightbox/labels/lightbox.csv'
+  IMAGES_PER_GPU: 1
+  HEAD: ['heatmap', 'segmentation']
+  BBOX_THRESHOLD: 0.0
+  HEATMAP_THRESHOLD: 0.5
+  SPEED_THRESHOLD_Q: 0.169
+  SPEED_THRESHOLD_T: 2.173e-3
+  PROBE_CSV: 'sunlamp/labels/sunlamp_probe400.csv'
+  PROBE_ENABLE: True
+  PROBE_FREQ: 4
+  PROBE_MIN_FREE_MB: 1024
+  ROI:
+    EDGE_MARGIN: 0.02
+    FALLBACK: True
+    K: 1.2
+    K_LIST: [1.0, 1.2, 1.5, 2.0]
+    MASK_THRESHOLD: 0.5
+    MIN_MASK_PX: 32
+    MIN_SIDE: 64
+    S1_CFG: ''
+    S1_EXP_NAME: ''
+    S2_EXP_NAME: ''
+
+MODEL:
+  BACKBONE:
+    NAME: 'efficientdet_d3'
+    PRETRAINED: None
+    USE_OUTPUT_LN: True
+    EXTRA:
+      EFFICIENTNET_CHANNELS: [24, 32, 48, 136, 384]
+  HEAD:
+    NAMES: ['heatmap', 'segmentation']
+    LOSS_HEADS: ['heatmap', 'segmentation']
+    LOSS_FACTORS: [1.0, 1.0]
+    LOSS_NUMS: [1, 1]
+    POSE_REGRESSION_LOSS: 'transformation'
+  EFFICIENTDET_PHI: 3
+  PRETRAIN_FILE: 'checkpoints/SPNv2_baseline_v1_261113/model_best.pth.tar'
+  PRETRAIN_HEAD_NAMES: ['heatmap', 'efficientpose', 'segmentation']
+  PRETRAIN_STRICT: True
+  USE_GROUPNORM_BACKBONE: False
+  USE_GROUPNORM_HEADS: True
+  GROUPNORM_SIZE: 16
+  FIND_UNUSED_PARAM: False
+
+ODR:
+  IMAGES_PER_BATCH: 4
+  MIN_ENTROPY: False
+  NUM_TRAIN_SAMPLES: 1024
+
+PIN_MEMORY: True
+RESULT_DIR: 'results'
+ROOT: '/opt/data/private/speNet'

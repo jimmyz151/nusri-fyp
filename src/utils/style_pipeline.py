@@ -1,0 +1,227 @@
+"""Apply online style before the existing CPU pixel augmentations.
+
+之前风格化必须发生在像素增强之前，因此在主进程用 GPU 完成风格化；像素增强仍交给
+独立 worker 进程并行执行，并预取多个 batch，使其与 GPU 前向/反向重叠。
+
+调度上只做重叠，不改增强顺序与算子：
+- 风格化在独立 CUDA stream 的后台线程中执行，与当前 batch 的训练计算重叠；
+- 风格化输入从 dataset 的 pinned uint8 直接异步 H2D（等价换算），结果异步写回
+  pinned 缓冲后再交给像素增强 worker，主线程不再等待 GPU 同步点；
+- 像素增强 worker 直接接收 CHW，转置在 worker 内并行完成；
+- 汇总结果写入 pinned 输出，模型原有的 `to(gpu, non_blocking=True)` 才能真异步。
+"""
+
+import multiprocessing as mp
+import random
+from collections import deque
+from contextlib import nullcontext
+from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
+
+import cv2
+import numpy as np
+import torch
+
+from dataset.transforms import build_transforms
+
+_WORKER_TRANSFORMS = None
+
+
+def _init_worker(cfg):
+    global _WORKER_TRANSFORMS
+    # 每个增强子进程只用一个线程：否则 OpenCV/torch 会在每个进程内开满线程，
+    # 与 DataLoader worker、其他 rank 严重超订，反而拖慢整体吞吐。
+    cv2.setNumThreads(1)
+    torch.set_num_threads(1)
+    _WORKER_TRANSFORMS = build_transforms(cfg, is_train=True, defer_online=False)
+
+
+def _augment_one(image, box, scale, seed):
+    # 逐图设种：像素增强流只由 (cfg.SEED, batch, 图内序号) 决定，与进程池
+    # 的调度顺序无关；同一 seed 可复现，不同 seed 的增强流相互独立。
+    random.seed(seed)
+    np.random.seed(seed)
+    cv2.setRNGSeed(seed)
+    # image 为 CHW uint8；转置放在 worker 内，避免主线程为整批再拷一份 HWC。
+    image = np.ascontiguousarray(image.transpose(1, 2, 0))
+    transformed = _WORKER_TRANSFORMS(
+        image=image,
+        bboxes=[box / scale],
+        class_labels=['tango'],
+    )
+    return transformed['image'], np.asarray(transformed['bboxes'][0], dtype=np.float32) * scale
+
+
+def _noop(_token):
+    return None
+
+
+class StyleBeforeAugment:
+    """ GPU 增强（DeepAugment / 风格化）-> 像素增强 -> 归一化，像素增强在子进程中并行完成 """
+
+    def __init__(self, cfg, style_augmentor=None, deepaugment=None,
+                 workers=4, device=None, seed=None, prefetch=1):
+        if style_augmentor is None and deepaugment is None:
+            raise ValueError('StyleBeforeAugment requires at least one augmentor')
+
+        self.style_augmentor = style_augmentor
+        self.deepaugment = deepaugment
+        # 预取 batch 数：>1 时下一个 batch 的 GPU 增强可与当前 batch 的 CPU 像素
+        # 增强并行，否则两者在单个 batch 内串行，训练只能等“GPU 增强 + 像素增强”。
+        self.prefetch = max(1, int(prefetch))
+        # 门控 RNG 独立于全局 random：后台线程里的 DeepAugment 也会消费全局
+        # random，两者交错会让同一 seed 的门控结果不可复现。
+        self.seed = int(seed) if seed is not None else random.randrange(2 ** 31)
+        self.gate_rng = random.Random(self.seed)
+        self._batch_idx = 0
+        self.style_prob = cfg.AUGMENT.RANDOM_TEXTURE.PROB \
+            if style_augmentor is not None else 0.0
+        self.deepaug_prob = cfg.AUGMENT.DEEPAUGMENT.PROB \
+            if deepaugment is not None else 0.0
+
+        if device is None:
+            device = style_augmentor.device if style_augmentor is not None \
+                else deepaugment.device
+        self.device = torch.device(device)
+
+        # 风格化/DeepAugment 独占一条 stream，使 GPU 增强能与训练重叠。
+        self.stream = torch.cuda.Stream(device=self.device) \
+            if self.device.type == 'cuda' else None
+        # 父进程已初始化 CUDA，只能使用 spawn 创建子进程
+        self.pool = ProcessPoolExecutor(
+            max_workers=workers,
+            mp_context=mp.get_context('spawn'),
+            initializer=_init_worker,
+            initargs=(cfg,),
+        )
+        # 单线程负责一次（至多一个）batch 的 GPU 增强 + 提交像素增强，形成预取流水线。
+        self.prepare_pool = ThreadPoolExecutor(
+            max_workers=1, thread_name_prefix='style-prefetch')
+        # 预热：spawn 子进程要重新导入 torch（每个约 10s），若留到第一批提交时
+        # 才创建，第一个 iteration 会被拖到几十秒。这里在训练开始前一次性付掉。
+        list(self.pool.map(_noop, range(workers)))
+
+    @torch.no_grad()
+    def _augment_to_uint8(self, images, style_mask, deepaug_mask):
+        # dataset 送来的 batch 是 pinned uint8；H2D 不阻塞主线程，uint8 -> float
+        # 与 /255 放到 GPU 上完成（数值与 CPU float32 换算一致）。
+        ctx = torch.cuda.stream(self.stream) if self.stream is not None \
+            else nullcontext()
+        with ctx:
+            x = images.to(self.device, non_blocking=True).float().div_(255.0)
+            # 逐样本门控：只对 mask 选中的样本做 GPU 增强，其余保留原图
+            if deepaug_mask is not None and bool(deepaug_mask.any()):
+                idx = deepaug_mask.nonzero(as_tuple=False).squeeze(1).to(self.device)
+                x[idx] = self.deepaugment(x[idx], normalized=False)
+            if style_mask is not None and bool(style_mask.any()):
+                idx = style_mask.nonzero(as_tuple=False).squeeze(1).to(self.device)
+                x[idx] = self.style_augmentor(x[idx], normalized=False)
+            styled = x.clamp(0.0, 1.0).mul(255.0).round().to(torch.uint8)
+            # D2H 到 pinned 缓冲；只在后台线程里同步，不阻塞训练主线程。
+            pinned = torch.empty(
+                styled.shape, dtype=torch.uint8,
+                pin_memory=(self.device.type == 'cuda'))
+            pinned.copy_(styled, non_blocking=True)
+            if self.stream is not None:
+                self.stream.synchronize()
+        return pinned
+
+    def _prepare(self, images, targets, style_mask, deepaug_mask):
+        if images.dtype != torch.uint8 or images.ndim != 4:
+            raise ValueError('Style-first training requires uint8 BCHW images from the loader')
+
+        use_style = style_mask is not None and bool(style_mask.any())
+        use_deepaug = deepaug_mask is not None and bool(deepaug_mask.any())
+        source = self._augment_to_uint8(images, style_mask, deepaug_mask) \
+            if (use_style or use_deepaug) else images
+
+        array = source.numpy()  # CHW uint8；worker 内再转 HWC
+        height, width = array.shape[2:4]
+        scale = np.array([width, height, width, height], dtype=np.float32)
+        boxes = targets['boundingbox'].detach().cpu().numpy()
+
+        # _prepare 只由单个预取线程按 batch 顺序调用，计数器天然无竞争。
+        batch_idx = self._batch_idx
+        self._batch_idx += 1
+        base_seed = self.seed * 1000003
+
+        futures = [
+            self.pool.submit(_augment_one, image, box, scale,
+                             (base_seed + batch_idx * 4096 + i) % (2 ** 31))
+            for i, (image, box) in enumerate(zip(array, boxes))
+        ]
+        return futures, targets
+
+    def _submit(self, images, targets):
+        # 逐样本抽概率：同一 batch 内每张图独立决定是否做 DeepAugment / 风格化
+        n = images.size(0)
+        style_mask = None
+        if self.style_augmentor is not None:
+            style_mask = torch.tensor(
+                [self.gate_rng.random() < self.style_prob for _ in range(n)],
+                dtype=torch.bool)
+        deepaug_mask = None
+        if self.deepaugment is not None:
+            deepaug_mask = torch.tensor(
+                [self.gate_rng.random() < self.deepaug_prob for _ in range(n)],
+                dtype=torch.bool)
+        return self.prepare_pool.submit(
+            self._prepare, images, targets, style_mask, deepaug_mask)
+
+    @staticmethod
+    def _collect(futures, targets):
+        results = [future.result() for future in futures]
+        targets = dict(targets)
+        targets['boundingbox'] = torch.from_numpy(np.stack([box for _, box in results]))
+
+        # 汇总到 pinned 输出，供模型 forward 中现有的 non_blocking H2D 真正异步。
+        images = torch.empty((len(results),) + results[0][0].shape,
+                             dtype=results[0][0].dtype,
+                             pin_memory=torch.cuda.is_available())
+        for i, (image, _) in enumerate(results):
+            images[i].copy_(image)
+        return images, targets
+
+    def wrap(self, loader):
+        """ 预取 `prefetch` 个 batch：当前 batch 的 GPU 增强/像素增强与训练重叠 """
+        return _PrefetchedLoader(self, loader)
+
+    def _iterate(self, loader):
+        iterator = iter(loader)
+        pending = deque()
+
+        # 先填满预取队列。_prepare 由单线程按提交顺序执行，因此 batch 顺序、
+        # 门控 RNG 与逐图种子的消费顺序都与 prefetch=1 时完全一致。
+        for _ in range(self.prefetch):
+            try:
+                images, targets = next(iterator)
+            except StopIteration:
+                break
+            pending.append(self._submit(images, targets))
+
+        while pending:
+            futures, job_targets = pending.popleft().result()
+            try:
+                images, targets = next(iterator)
+            except StopIteration:
+                pass
+            else:
+                pending.append(self._submit(images, targets))
+            yield self._collect(futures, job_targets)
+
+    def close(self):
+        self.prepare_pool.shutdown(wait=False)
+        self.pool.shutdown(wait=False)
+
+
+class _PrefetchedLoader:
+    """ 保留 len()，训练循环仍按 batch 数计算进度 """
+
+    def __init__(self, pipeline, loader):
+        self.pipeline = pipeline
+        self.loader = loader
+
+    def __len__(self):
+        return len(self.loader)
+
+    def __iter__(self):
+        return self.pipeline._iterate(self.loader)

@@ -1,0 +1,200 @@
+# SPNv3-B baseline v4.3: RandAugment-N screening sweep on the v4 recipe.
+#
+# Question: the paper specifies the RandAugment-style block only weakly.
+#   - §5.2 / Table 1 list the 10 Albumentations operation groups but never
+#     state how many are drawn per sample.
+#   - §6.3.6 is the only place that gives a number: "The default baseline only
+#     consists of 5 random augmentations from the Albumentations library".
+#   - How those 5 are realized (with/without replacement, per-op probability,
+#     order) is still not documented, and there is no public SPNv3 code repo
+#     (tpark94 has spnv2 / speedplusbaseline only).
+# This config keeps every v4 field fixed and varies ONLY
+#   AUGMENT.RANDAUGMENT_N.
+#
+# v4 (SPNv3_baseline_v4_261128, N=5) is the paired N=5 control:
+#   SEED 2025, lightbox 2.76385 / 0.06374, sunlamp 3.77740 / 0.08614.
+# Arms (same recipe, same seed, only N differs):
+#   n3  = weaker than the paper's 5
+#   n5  = paper value / v4 control
+#   n7  = stronger, between 5 and all-ops
+#   n10 = all 10 operation groups (upper bound; build.py clamps N to 10)
+# N is the number of distinct operation groups drawn by A.SomeOf(n=N,
+# replace=False, p=1.0); each group's internal OneOf still picks one variant.
+#
+# Hardware / schedule:
+#   two RTX 5090 32GB. Run two arms in parallel, one per card:
+#     round 1: n3 on GPU0, n10 on GPU1
+#     round 2: n7 on GPU0 (+ optional seed-2026 confirmation on GPU1)
+#   Do not start while another 30-epoch run owns a card.
+#
+# Commands (export PY / unset LD_LIBRARY_PATH first, see docs/SOP.md):
+#   CUDA_VISIBLE_DEVICES=0 PYTHONUNBUFFERED=1 MPLCONFIGDIR=/tmp/mpl \
+#   PYTORCH_ALLOC_CONF=expandable_segments:True \
+#     $PY src/train.py --cfg configs/SPNv3_baseline_v4.3_N_261130.yaml \
+#     EXP_NAME SPNv3_baseline_v4.3_N_261130_n3 \
+#     AUGMENT.RANDAUGMENT_N 3 AUTO_RESUME False VERBOSE True
+#
+#   CUDA_VISIBLE_DEVICES=1 PYTHONUNBUFFERED=1 MPLCONFIGDIR=/tmp/mpl \
+#   PYTORCH_ALLOC_CONF=expandable_segments:True \
+#     $PY src/train.py --cfg configs/SPNv3_baseline_v4.3_N_261130.yaml \
+#     EXP_NAME SPNv3_baseline_v4.3_N_261130_n10 \
+#     AUGMENT.RANDAUGMENT_N 10 AUTO_RESUME False VERBOSE True
+#
+#   # n7 round
+#   CUDA_VISIBLE_DEVICES=0 ... EXP_NAME SPNv3_baseline_v4.3_N_261130_n7 \
+#     AUGMENT.RANDAUGMENT_N 7 ...
+#
+#   # optional confirmation of the winner with a second seed
+#   ... EXP_NAME SPNv3_baseline_v4.3_N_261130_n{winner}_s2026 \
+#     AUGMENT.RANDAUGMENT_N {winner} SEED 2026 ...
+#
+# Test (strict spnv3: all peaks + UDP + plain EPnP, no rejection):
+#   $PY src/tools/test.py --cfg configs/SPNv3_baseline_v4.3_N_261130.yaml \
+#     EXP_NAME <arm> TEST.TEST_CSV lightbox/labels/lightbox.csv VERBOSE True
+#   $PY src/tools/test.py ... TEST.TEST_CSV sunlamp/labels/sunlamp.csv
+#   $PY src/tools/test.py ... TEST.TEST_CSV synthetic/labels/validation.csv
+#
+# Decision rule (see experiments/SPNv3_baseline_v4.3_N_261130/notes.md):
+#   - screen: lightbox final_pose <= 0.0585 (>=8% below v4 0.06374) AND
+#     sunlamp final_pose <= 0.0905 (not >5% worse) AND reject=0;
+#   - all arms within +/-0.005 of v4 => N in [3,10] is not a major lever;
+#   - any screen winner must replicate with SEED 2026 before adoption.
+#
+# Local pretrained weights (checkpoints/ is gitignored):
+#   deit3_base_patch16_224_in22k_ft_in1k.pth:
+#     https://dl.fbaipublicfiles.com/deit/deit_3_base_224_21k.pth
+#   deepaugment_cae.pth: see src/utils/deepaugment.py
+#
+# Paper: Park & D'Amico, "Bridging the Domain Gap for Flight-Ready Spaceborne
+#   Vision", J. Spacecraft and Rockets 63(1), 2026, DOI 10.2514/1.A36130
+#   (arXiv:2409.11661).
+
+OUTPUT_DIR: 'checkpoints'
+LOG_DIR: 'logs'
+SEED: 2025
+AUTO_RESUME: True
+CUDA: True
+FP16: True
+VERBOSE: True
+EXP_NAME: 'SPNv3_baseline_v4.3_N_261130'
+
+DIST:
+  MULTIPROCESSING_DISTRIBUTED: False
+  BACKEND: 'nccl'
+  RANK: 0
+
+CUDNN:
+  BENCHMARK: True
+  DETERMINISTIC: False
+  ENABLED: True
+
+DATASET:
+  ROOT: '/opt/data/private/SPEED+'
+  DATANAME: 'speedplusv2'
+  CAMERA: 'camera.json'
+  KEYPOINTS: '/opt/data/private/speNet/src/utils/models/tangoPoints.mat'
+  CADMODEL: 'models/tango.ply'
+  IMAGE_SIZE: [1920, 1200]
+  INPUT_SIZE: [448, 448]
+  OUTPUT_SIZE: [4, 8, 16, 32, 64, 128]
+  MAX_NUM_OBJECTS: 1
+  NUM_KEYPOINTS: 11
+  NUM_ANCHORS: 9
+  SIGMA: 2
+  UDP: True
+  ROI:
+    ENABLE: True
+    # 11 个 2D keypoint 的 min/max 外接框，再 square + 放大；
+    # 训练 xU(1.0,1.5) + 10% 中心抖动，测试 x1.2。
+    BOX_SOURCE: 'keypoints'
+    K_MIN: 1.0
+    K_MAX: 1.5
+    VAL_K: 1.2
+    CENTER_JITTER: 0.1
+    MIN_SIDE: 1
+    IMAGE_DIR: 'images'
+    MASK_DIR: 'masks'
+
+AUGMENT:
+  # Order: DeepAugment -> Style Aug -> RandConv -> RandAugment-N -> normalize
+  # v4: 逐样本门控；CAE 权重扰动每 batch 一次。
+  P: 0.5
+  APPLY_TEXTURE_RANDOMIZATION: False
+  ONLINE_TEXTURE: True
+  ONLINE_TEXTURE_BEFORE_AUGMENT: True
+  RANDOM_TEXTURE:
+    ALPHA: 0.5
+    PROB: 0.5
+  RANDAUGMENT: True
+  # Sweep variable. 5 = paper §6.3.6 value and the v4 control.
+  # Override per arm: AUGMENT.RANDAUGMENT_N 3 / 7 / 10.
+  RANDAUGMENT_N: 5
+  APPLY_RANDOM_CONV: True
+  RANDOM_CONV_PROB: 0.5
+  DEEPAUGMENT:
+    ENABLE: True
+    PROB: 0.5
+    WEIGHTS: 'checkpoints/pretrained/deepaugment_cae.pth'
+    INPUT_SIZE: 512
+    # v4 语义：每 batch 重采样一次 CAE 权重扰动、batch 内共享。
+    RESAMPLE_SCOPE: 'batch'
+  # Old fixed-operation switches; ignored when RANDAUGMENT is True.
+  ADJUST_BRIGHTNESS_CONTRAST: False
+  APPLY_BLUR: False
+  APPLY_SOLAR_FLARE: False
+  APPLY_NOISE: False
+  APPLY_RANDOM_ERASE: False
+
+TRAIN:
+  TRAIN_CSV: 'synthetic/labels/train.csv'
+  VAL_CSV: 'synthetic/labels/validation.csv'
+  BEGIN_EPOCH: 0
+  END_EPOCH: 30
+  VALID_FREQ: 5
+  VALID_FRACTION: 0.1
+  IMAGES_PER_GPU: 32
+  OPTIMIZER: 'AdamW'
+  LR: 1.0e-3
+  SCHEDULER: 'cosine'
+  WARMUP_EPOCHS: 1
+  LR_FACTOR: 0.1
+  LR_STEP: [20, 25]
+  GAMMA1: 0.9
+  GAMMA2: 0.999
+  WD: 1.0e-4
+  WORKERS: 8
+  AUGMENT_WORKERS: 8
+  AUGMENT_PREFETCH: 2
+  AMP_DTYPE: 'bf16'
+
+TEST:
+  TEST_CSV: 'lightbox/labels/lightbox.csv'
+  # 448x448 keypoint-extent RoI，固定尺寸，可批量推理。
+  IMAGES_PER_GPU: 32
+  HEAD: ['heatmap']
+  BBOX_THRESHOLD: 0.0
+  # 论文口径：全部热图峰值 + UDP + plain EPnP，不做置信度筛选和 z/FOV 拒识
+  POSE_PROTOCOL: 'spnv3'
+  HEATMAP_THRESHOLD: 0.5
+  PNP_RANSAC: False
+  SPEED_THRESHOLD_Q: 0.169
+  SPEED_THRESHOLD_T: 2.173e-3
+  PROBE_ENABLE: False
+
+MODEL:
+  BACKBONE:
+    NAME: 'vitpose_vitb16'
+    PRETRAINED: 'checkpoints/pretrained/deit3_base_patch16_224_in22k_ft_in1k.pth'
+    VIT_BACKEND: 'timm'
+    VIT_MODEL_NAME: 'deit3_base_patch16_224'
+  HEAD:
+    NAMES: ['heatmap']
+    LOSS_HEADS: ['heatmap']
+    LOSS_FACTORS: [1.0]
+    LOSS_NUMS: [1]
+    HEATMAP_ARCH: 'vitpose'
+  EFFICIENTDET_PHI: 0
+  USE_GROUPNORM_BACKBONE: True
+  USE_GROUPNORM_HEADS: True
+  GROUPNORM_SIZE: 16
+  FIND_UNUSED_PARAM: False
