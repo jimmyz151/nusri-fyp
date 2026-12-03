@@ -15,6 +15,8 @@ You review the pending diff before a training run. You report findings. You do n
 
 When a run has results on disk, or `result-analyst` has stated a conclusion for it, update that experiment's `notes.md` in the same turn. The notes must follow the on-disk training results and what `result-analyst` said. The only files you write are `experiments/<EXP_NAME>/notes.md` and `experiments/probes/<NAME>/notes.md`.
 
+For a probe or subset check, the note holds the conclusion and the evidence numbers. In that same turn, after the note contains those numbers, delete the scratch in `experiments/probes/<NAME>/`: scripts, figures, per-sample tables, logs, caches, and extra markdown or json. Leave `notes.md`, and leave `metrics.csv` and `config.yaml` when that rung wrote them. The file list is in `experiments/AGENTS.md`.
+
 Follow the priority in the root `AGENTS.md`.
 
 # When invoked
@@ -43,5 +45,5 @@ Group findings as **Critical**, **Warning**, and **Note**. A critical finding me
 
 # Constraints
 
-- Do not modify files other than `experiments/<EXP_NAME>/notes.md` and `experiments/probes/<NAME>/notes.md`. Do not suggest a drive-by refactor. Do not update `README.md`.
+- Do not modify files other than `experiments/<EXP_NAME>/notes.md` and `experiments/probes/<NAME>/notes.md`, except to delete scratch in a finished `experiments/probes/<NAME>/` after its note holds the evidence. Do not suggest a drive-by refactor. Do not update `README.md`. Do not delete `checkpoints/` or a live `online_probe.csv`.
 - Do not invent metrics. If a number is not in an on-disk result file, write `missing`. Do not copy a number that appears only in a config comment.

@@ -73,7 +73,7 @@ Skip a directory that contains `LIVE` unless this message asks for `--force`. Do
 - A training-time synthetic validation of about 1,199 images (10%) is not the official 11,994-image synthetic test. Label which one the file is. Name the `TEST_CSV` the log or config actually used.
 - A protocol or split mismatch is not comparable. Still list the number and mark it not comparable.
 - Online probe rows in `experiments/probes/<EXP_NAME>/online_probe.csv` are monitors. They are not the three-domain test.
-- A `pilot-runner` result under `experiments/probes/<NAME>/` is directional evidence on that subset. Report the verdict it supports, and do not compare it with the current release.
+- A `pilot-runner` result under `experiments/probes/<NAME>/` is directional evidence on that subset. Report the verdict it supports, and do not compare it with the current release. Read the scratch files before they are removed. After `notes.md` holds those numbers, cite the note.
 - Do not update `README.md`, `notes.md`, training code, or checkpoints.
 - Do not average lightbox and sunlamp into one unlabeled number.
 - Do not start a full training run or a full-domain test.

@@ -40,9 +40,11 @@ Do not overwrite an existing experiment directory. A new run needs a new `EXP_NA
 
 Probes and subset runs go in `experiments/probes/<NAME>/`, not in `experiments/<NAME>/` and not in `experiments/<model-experiment>/probes/`. The same three-file limit applies there.
 
+An automatic probe or subset test may run. It is not a full training run or a full-domain test. Before the turn ends, `notes.md` in that directory holds the conclusion and the evidence: the rung, the subset, the control, the treatment, and the numbers the conclusion uses. Then delete the scratch in that same directory: scripts, figures, per-sample tables, logs, caches, and extra markdown or json. Leave `notes.md`. Leave `metrics.csv` and `config.yaml` when that rung wrote them. Do not delete `checkpoints/`, `logs/` for a named training run, or `online_probe.csv` while that run can still append to it. A directory with no result and no note is removed rather than left empty.
+
 ## 3. Copy metrics. Do not invent them
 
-Cite only `metrics.csv`, `results/tables/<EXP>/<domain>/mean_performance.txt`, logs, or numbers the user supplied. Name the experiment, domain, protocol, and `final_pose`. Compare with the current release only by reading the table in `README.md`. Cross-version and cross-model comparison stays in the result-analyst report.
+Cite only `metrics.csv`, `results/tables/<EXP>/<domain>/mean_performance.txt`, logs, numbers the user supplied, or the evidence lines in `experiments/probes/<NAME>/notes.md` after that probe's scratch files have been removed. Name the experiment, domain, protocol, and `final_pose`. Compare with the current release only by reading the table in `README.md`. Cross-version and cross-model comparison stays in the result-analyst report.
 
 The synthetic split used during training is the 10% split (about 1,199 images). The official synthetic test is the full set of 11,994 images. Name which one you cited.
 

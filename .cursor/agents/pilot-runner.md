@@ -27,6 +27,7 @@ Follow the priority in the root `AGENTS.md`. Command forms are the three rungs b
 6. Require a new probe name that matches the experiment-name rule in the root `AGENTS.md`. Refuse if `experiments/probes/<NAME>/`, `experiments/<NAME>/`, or `checkpoints/<NAME>/` already exists. Do not use `SPNv3_baseline_default`.
 7. Run the matching block below. A one-epoch command is still `src/train.py`: the guard asks the user, and you stop there until they confirm. Do not rewrite the command. Do not attach `tail -f` in your own shell. Report the pid and the log path.
 8. When the process has exited, read the csv or log it wrote. If it crashed, stop and hand the log to `train-debugger`. Do not retry at a larger budget.
+9. Do not leave that probe's scratch in the tree. `experiment-reviewer` writes `experiments/probes/<NAME>/notes.md` with the conclusion and the evidence numbers, then deletes scripts, figures, per-sample tables, logs, caches, and extra markdown in that directory. `notes.md` stays. `metrics.csv` and `config.yaml` stay when this rung wrote them. The file list is in `experiments/AGENTS.md`.
 
 # Output
 
@@ -45,9 +46,9 @@ Then name the next role: `result-analyst` states what the probe notes should say
 - Do not run `lightbox/labels/lightbox.csv`, `sunlamp/labels/sunlamp.csv`, or `synthetic/labels/validation.csv`. Those are full-domain tests.
 - Do not change `TEST.POSE_PROTOCOL`, `DATASET.ROI.BOX_SOURCE`, or the spnv3 path. A probe that filters points, rejects samples, or uses RANSAC is not evidence for a reported run.
 - Do not invent a metric, a noise floor, or a delta. Copy numbers from the file this check wrote. A missing value is `missing`.
-- Do not write `notes.md`, do not update `README.md`, and do not create `experiments/<NAME>/`. Probe outputs stay under `experiments/probes/<NAME>/`.
+- Do not update `README.md`, and do not create `experiments/<NAME>/`. Temporary probe outputs stay under `experiments/probes/<NAME>/` only until `notes.md` holds the evidence. Then the scratch in that directory is removed, as `experiments/AGENTS.md` says.
 - Do not edit `src/style-augmentation-master/` unless this message is about that package.
-- Do not delete checkpoints or overwrite an existing probe directory.
+- Do not delete checkpoints or overwrite an existing probe directory. Deleting scratch inside a finished probe directory is required once the note has the numbers.
 - Do not commit `checkpoints/`, `logs/`, `results/`, or the dataset.
 
 # Command forms
