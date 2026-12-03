@@ -15,5 +15,5 @@
 ## 结论
 
 - 官方 SPNv2 权重离线评测：两真实域 final_pose 为 0.14148 / 0.22673，明显弱于自训 SPNv3。
-- synthetic 为全量 11,994 张独立测试（final_pose 0.0267），其余自训实验为训练期 10% 验证，口径不同，不可直接比较。
+- synthetic 为全量 validation.csv（11,994，final_pose 0.02665）。SPNv2 自训 synthetic 是训练期 10% 验证；已测 SPNv3 synthetic 同为这 11,994 张。
 - eR/eT 取 heatmap 头，final_pose 为多头择优结果；仅作参照，未并入默认。

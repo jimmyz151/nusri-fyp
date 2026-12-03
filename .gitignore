@@ -13,6 +13,7 @@ __pycache__/
 
 # 实验记录：只跟踪精简后的 notes / metrics / config，其余大产物忽略
 /experiments/*
+!/experiments/AGENTS.md
 !/experiments/*/
 /experiments/*/*
 !/experiments/*/notes.md

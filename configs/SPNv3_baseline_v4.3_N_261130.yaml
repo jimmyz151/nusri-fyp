@@ -27,7 +27,7 @@
 #     round 2: n7 on GPU0 (+ optional seed-2026 confirmation on GPU1)
 #   Do not start while another 30-epoch run owns a card.
 #
-# Commands (export PY / unset LD_LIBRARY_PATH first, see docs/SOP.md):
+# Commands (export PY / unset LD_LIBRARY_PATH first, see README.md):
 #   CUDA_VISIBLE_DEVICES=0 PYTHONUNBUFFERED=1 MPLCONFIGDIR=/tmp/mpl \
 #   PYTORCH_ALLOC_CONF=expandable_segments:True \
 #     $PY src/train.py --cfg configs/SPNv3_baseline_v4.3_N_261130.yaml \

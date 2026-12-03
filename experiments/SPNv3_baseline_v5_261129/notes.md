@@ -4,7 +4,7 @@
 - 日期：2026-11-29
 - 权重：`checkpoints/SPNv3_baseline_v5_261129/model_best.pth.tar`
 
-## 指标
+## 指标（synthetic：全量 11,994）
 
 | domain | eR [deg] | eT [m] | final_pose | reject |
 | --- | ---: | ---: | ---: | ---: |

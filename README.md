@@ -1,12 +1,8 @@
-# nusri-fyp / SPEED+ 航天器位姿估计
+# 基于分割和热图的航天器位姿估计网络
 
-基于 SPNv2 / SPNv3 的单阶段航天器位姿估计实现。当前发布版本：**v4.5**。
+本项目以 SPEED+ 为 benchmark，用分割与热图做航天器位姿估计，目标是提升跨域位姿估计结果的精度。实现以 SPNv3 为基础进行改造。当前发布版本：**v4.5**。
 
-## 当前版本
-
-- 默认配置：`configs/SPNv3_baseline_default.yaml`
-- 模型：ViT-B/16（DeiT III 224 @448）+ ViTPose 解码头，448×448 keypoint RoI，112×112 热图
-- strict spnv3 指标（`model_best`，全峰值 + UDP + plain EPnP，不筛点、不拒识）：
+`final_pose = eR_HIL [rad] + eT_norm_HIL [-]`，越小越好。下表是 strict spnv3、`model_best`。
 
 | 域 | final_pose |
 | --- | ---: |
@@ -14,42 +10,78 @@
 | lightbox | 0.06139 |
 | sunlamp | 0.08228 |
 
-训练 / 测试的完整流程见 `docs/SOP.md`。
+- 配置：`configs/SPNv3_baseline_default.yaml`
+- 模型：ViT-B/16（DeiT III 224 @448）+ ViTPose 解码头，448×448 keypoint RoI，112×112 热图
 
-## 环境与快速开始
+## 环境
 
 ```bash
 export PY=/opt/data/private/venvs/zz_fyp/bin/python
 unset LD_LIBRARY_PATH
 cd /opt/data/private/speNet
+$PY -c "import torch, yacs, cv2, albumentations; print(torch.__version__, torch.cuda.is_available())"
+```
 
-# 训练（必须覆盖 EXP_NAME）
+虚拟环境是 `/opt/data/private/venvs/zz_fyp`，用 `--system-site-packages` 创建。依赖见 `requirements.txt`。SPEED+ 在仓库外的 `/opt/data/private/SPEED+`。
+
+## 训练
+
+命令行覆盖 `EXP_NAME`。单卡使用 `CUDA_VISIBLE_DEVICES=0`。`DIST.MULTIPROCESSING_DISTRIBUTED` 在代码里默认 `False`。
+
+```bash
 CUDA_VISIBLE_DEVICES=0 PYTHONUNBUFFERED=1 MPLCONFIGDIR=/tmp/mpl \
   $PY src/train.py --cfg configs/SPNv3_baseline_default.yaml \
   EXP_NAME <your_exp> AUTO_RESUME False VERBOSE True
-
-# 测试
-CUDA_VISIBLE_DEVICES=0 $PY src/tools/test.py \
-  --cfg configs/SPNv3_baseline_default.yaml \
-  EXP_NAME <your_exp> VERBOSE True \
-  TEST.TEST_CSV lightbox/labels/lightbox.csv
 ```
 
-SPEED+ 数据集位于仓库外 `/opt/data/private/SPEED+`。依赖安装、断点续训、逐 epoch 权重、TensorBoard / probe 用法见 `docs/SOP.md`。
+多卡必须同时加上 `DIST.MULTIPROCESSING_DISTRIBUTED True`。只写 `CUDA_VISIBLE_DEVICES=0,1` 时仍是单进程。续训保持原来的 `EXP_NAME` 和卡数，并去掉 `AUTO_RESUME False`。
 
-## 分支模型
+训练标量写在 `results/tensorboard/<EXP>/`。
 
-| 分支 | 用途 |
-| --- | --- |
-| `main` | 主分支：发布版本，实验分支直接基于 main 建立并合回 main |
-| `ViT` | ViT backbone 相关实验 |
-| `ConvNeXt` | ConvNeXt backbone 相关实验 |
-| `seg_train` | 分割训练实验 |
-| `seg_keypoint` | 分割 + 关键点联合实验 |
+```bash
+env -u LD_LIBRARY_PATH tensorboard --logdir results/tensorboard \
+  --port 6006 --bind_all --reload_interval 5
+```
 
-## 实验结果
+## 测试
 
-strict spnv3 真实域指标为 `final_pose`（`eR_HIL [rad] + eT_norm_HIL`，越小越好）；synthetic 为全量独立测试的 `final_pose`。
+划分文件用 `labels/` 路径。
+
+```bash
+# lightbox
+CUDA_VISIBLE_DEVICES=0 PYTHONUNBUFFERED=1 \
+  $PY src/tools/test.py --cfg configs/SPNv3_baseline_default.yaml \
+  EXP_NAME <your_exp> VERBOSE True \
+  TEST.TEST_CSV lightbox/labels/lightbox.csv
+
+# sunlamp
+CUDA_VISIBLE_DEVICES=0 PYTHONUNBUFFERED=1 \
+  $PY src/tools/test.py --cfg configs/SPNv3_baseline_default.yaml \
+  EXP_NAME <your_exp> VERBOSE True \
+  TEST.TEST_CSV sunlamp/labels/sunlamp.csv
+
+# synthetic validation
+CUDA_VISIBLE_DEVICES=0 PYTHONUNBUFFERED=1 \
+  $PY src/tools/test.py --cfg configs/SPNv3_baseline_default.yaml \
+  EXP_NAME <your_exp> VERBOSE True \
+  TEST.TEST_CSV synthetic/labels/validation.csv
+```
+
+`TEST.MODEL_FILE` 缺省为该实验的 `model_best.pth.tar`。
+
+## 目录
+
+```
+configs/        实验配置。SPNv3_baseline_default.yaml 是模板
+src/            模型、数据、训练和测试
+experiments/    每次运行的 config.yaml、metrics.csv、notes.md
+```
+
+`checkpoints/`、`logs/`、`results/` 不入库。
+
+## 实验
+
+真实域看 `final_pose`。synthetic 列是全量独立测试的 `final_pose`。
 
 | 实验 | lightbox | sunlamp | synthetic | 状态 |
 | --- | ---: | ---: | ---: | --- |
@@ -64,42 +96,20 @@ strict spnv3 真实域指标为 `final_pose`（`eR_HIL [rad] + eT_norm_HIL`，�
 | SPNv3 ens2（v4+v5） | 0.06157 | 0.07648 | 0.00992 | 2-session 热图集成 |
 | SPNv3 ens3（v3 三 seed） | 0.05960 | 0.07876 | 0.01026 | 3-session 热图集成 |
 
-## 结论
+### 结论
 
 - **v4.5 是当前默认配方**：相对 v4，lightbox −3.7%、sunlamp −4.5%，是广谱小幅收益而非尾部运气；当前最好的真实域单 session。
-- **真实域全局最好结果仍是集成**：ens2 `0.06157 / 0.07648`，ens3 `0.05960 / 0.07876`；2 个 session 已拿到大部分集成收益。
+- **真实域全局最好结果仍是集成**：ens2 `0.06157 / 0.07648`，ens3 `0.05960 / 0.07876`。2 个 session 已拿到大部分集成收益。
 - **以下方向为负结果，不并入默认**：v4.1（384 预训练 @448）、v4.2（GELU + eps 1e-8 + CAE p=0.05 打包）、v4.4（仅 eps=1e-8）、v4.6_mask（出界通道 mask）、v4.6_da（官方 DeepAugment 口径）、v4_rcfloat（上游 float RandConv）。
-- **SPNv2 的 UDP、ConvNeXt、SegROI 方向均已结项/废案**；SPNv2 结果仅作历史记录。
-- **主要剩余问题**：lightbox 近 180° 翻转集中在 heatmap → 2D keypoint 环节，表现为“正确峰存在但 argmax 选到镜像对侧峰”；与弱光强相关，但因果性尚未验证，事后选峰不可修复。
+- **SPNv2 的 UDP、ConvNeXt、SegROI 方向均已结项/废案**。SPNv2 结果仅作历史记录。
+- **主要剩余问题**：lightbox 近 180° 翻转集中在 heatmap 到 2D keypoint 这一步，正确峰存在，argmax 选到镜像对侧峰。与弱光强相关，因果性尚未验证，事后选峰不可修复。
 
-## 实验记录规范
+## 分支
 
-每次实验在 `experiments/<EXP_NAME>/` 下保留三件套：
-
-- `config.yaml`：训练配置快照
-- `metrics.csv`：各域核心指标
-- `notes.md`：≤20 行，只记录配置、三域指标与 1–3 条结论
-
-`notes.md` 模板：
-
-```markdown
-# <EXP_NAME>
-
-- 配置：`configs/<cfg>.yaml`
-- 日期：YYYY-MM-DD
-- 权重：`checkpoints/<EXP>/model_best.pth.tar`
-
-## 指标
-
-| domain | eR [deg] | eT [m] | final_pose | reject |
-| --- | ---: | ---: | ---: | ---: |
-| lightbox | ... | ... | ... | ... |
-| sunlamp | ... | ... | ... | ... |
-| synthetic | ... | ... | ... | ... |
-
-## 结论
-
-- 收益/退化幅度、是否结项、是否并入默认。
-```
-
-大型产物（checkpoints、logs、results、probe CSV、可视化）不入库，按实验名存放在仓库外或忽略目录中。
+| 分支 | 用途 |
+| --- | --- |
+| `main` | 发布版本。实验分支从 main 拉出，再合回 main |
+| `ViT` | ViT backbone |
+| `ConvNeXt` | ConvNeXt backbone |
+| `seg_train` | 分割训练 |
+| `seg_keypoint` | 分割与关键点联合训练 |
