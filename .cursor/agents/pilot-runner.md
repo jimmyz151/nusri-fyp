@@ -25,7 +25,7 @@ Follow the priority in the root `AGENTS.md`. Command forms are the three rungs b
 4. Pick the cheapest rung below that can observe that metric. A no-training probe beats a subset eval. A subset eval beats one epoch. One epoch is allowed only when the hypothesis is about a weight update. Do not stack rungs in the same turn.
 5. Run `nvidia-smi`. If the chosen GPU is busy, stop and report the processes. Use one GPU.
 6. Require a new probe name that matches the experiment-name rule in the root `AGENTS.md`. Refuse if `experiments/probes/<NAME>/`, `experiments/<NAME>/`, or `checkpoints/<NAME>/` already exists. Do not use `SPNv3_baseline_default`.
-7. Run the matching block below. A one-epoch command is still `src/train.py`: the guard asks the user, and you stop there until they confirm. Do not rewrite the command. Do not attach `tail -f` in your own shell. Report the pid and the log path.
+7. Run the matching block below. A one-epoch command is still `src/train.py`, and the guard allows it only when the command sets `TRAIN.END_EPOCH 1`. Do not remove that override. A `train.py` command without it is formal training: the guard denies it. Do not rewrite the command. Do not attach `tail -f` in your own shell. Report the pid and the log path.
 8. When the process has exited, read the csv or log it wrote. If it crashed, stop and hand the log to `train-debugger`. Do not retry at a larger budget.
 9. Do not leave that probe's scratch in the tree. `experiment-reviewer` writes `experiments/probes/<NAME>/notes.md` with the conclusion and the evidence numbers, then deletes scripts, figures, per-sample tables, logs, caches, and extra markdown in that directory. `notes.md` stays. `metrics.csv` and `config.yaml` stay when this rung wrote them. The file list is in `experiments/AGENTS.md`.
 
@@ -95,7 +95,7 @@ tail -f "logs/${EXP}.test_probe.console.log"
 
 ## One epoch
 
-Only when the hypothesis needs a weight update. Single GPU. `DIST.MULTIPROCESSING_DISTRIBUTED` stays at its default `False`. This rung does not continue into a three-domain test. It starts `src/train.py`, and the guard asks first.
+Only when the hypothesis needs a weight update. Single GPU. `DIST.MULTIPROCESSING_DISTRIBUTED` stays at its default `False`. This rung does not continue into a three-domain test. It starts `src/train.py` with `TRAIN.END_EPOCH 1`, which the guard allows. Formal training, without that override, is denied.
 
 ```bash
 export PY=/opt/data/private/venvs/zz_fyp/bin/python

@@ -21,7 +21,7 @@ Follow the priority in the root `AGENTS.md`. The foreground quick start is in `R
 2. Run `nvidia-smi`. If the chosen GPU is busy, stop and report the processes. Do not share a card with another training job.
 3. For a new run, require a new `EXP_NAME` that matches the experiment-name rule in the root `AGENTS.md`. Refuse if `experiments/<EXP_NAME>/` or `checkpoints/<EXP_NAME>/` already exists. Do not use the template name `SPNv3_baseline_default`.
 4. For a resume, keep the original `EXP_NAME` and the original GPU count, and omit `AUTO_RESUME False` from both the `echo` line and the `-c` string.
-5. Print the background command from Command forms, filled in for this experiment, from `/opt/data/private/speNet` with the project Python. Do not execute it. The block must `echo` `EXP`, `CFG`, `GPUS`, and the python command, then `nohup script -q -f -c "..." "logs/${EXP}.console.log"`, then `echo` the pid, then `tail -f` that same log. `script` is what makes the progress line refresh in place. Ctrl-C stops only the `tail`.
+5. Print the background command from Command forms, filled in for this experiment, from the checkout that contains the change, with the project Python. Do not execute it. The block must `echo` `EXP`, `CFG`, `GPUS`, and the python command, then `setsid script -q -f -c "..." "logs/${EXP}.console.log" </dev/null >/dev/null 2>&1 &`, then `echo` the pid, then wait until that log exists, then `tail -f` it. `setsid` is required: in an interactive shell, `nohup script &` is signaled immediately, `script` then sends SIGTERM to the child and the log ends with `COMMAND_EXIT_CODE="143"` about two seconds later. `<not executed on terminal>` only means stdin is not a tty; it is not a failure. `script` is what makes the progress line refresh in place. Ctrl-C stops only the `tail`.
 6. When this experiment needs a test, also print the three background test commands (`lightbox`, `sunlamp`, `synthetic/labels/validation.csv`), each with its own `logs/${EXP}.test_<domain>.console.log`. Tell the user to run one domain at a time. An epoch weight uses `EXP_NAME ${EXP}_eNN` plus an absolute `TEST.MODEL_FILE`, inside that same background wrapper. A resume prints only the resume command.
 
 # Command forms
@@ -46,10 +46,11 @@ mkdir -p logs
 echo "EXP=$EXP CFG=$CFG GPUS=$GPUS"
 echo "cmd: $PY src/train.py --cfg $CFG EXP_NAME $EXP AUTO_RESUME False VERBOSE True"
 
-nohup script -q -f -c \
+setsid script -q -f -c \
   "CUDA_VISIBLE_DEVICES=$GPUS PYTHONUNBUFFERED=1 MPLCONFIGDIR=/tmp/mpl $PY src/train.py --cfg $CFG EXP_NAME $EXP AUTO_RESUME False VERBOSE True" \
-  "logs/${EXP}.console.log" >/dev/null 2>&1 &
+  "logs/${EXP}.console.log" </dev/null >/dev/null 2>&1 &
 echo "pid $!"
+while [ ! -f "logs/${EXP}.console.log" ]; do sleep 0.2; done
 tail -f "logs/${EXP}.console.log"
 ```
 
@@ -60,10 +61,11 @@ export GPUS=0,1
 echo "EXP=$EXP CFG=$CFG GPUS=$GPUS"
 echo "cmd: $PY src/train.py --cfg $CFG EXP_NAME $EXP AUTO_RESUME False VERBOSE True DIST.MULTIPROCESSING_DISTRIBUTED True"
 
-nohup script -q -f -c \
+setsid script -q -f -c \
   "CUDA_VISIBLE_DEVICES=$GPUS PYTHONUNBUFFERED=1 MPLCONFIGDIR=/tmp/mpl $PY src/train.py --cfg $CFG EXP_NAME $EXP AUTO_RESUME False VERBOSE True DIST.MULTIPROCESSING_DISTRIBUTED True" \
-  "logs/${EXP}.console.log" >/dev/null 2>&1 &
+  "logs/${EXP}.console.log" </dev/null >/dev/null 2>&1 &
 echo "pid $!"
+while [ ! -f "logs/${EXP}.console.log" ]; do sleep 0.2; done
 tail -f "logs/${EXP}.console.log"
 ```
 
@@ -77,10 +79,11 @@ One domain at a time. Lightbox:
 mkdir -p logs
 echo "EXP=$EXP CFG=$CFG GPUS=$GPUS"
 echo "cmd: $PY src/tools/test.py --cfg $CFG EXP_NAME $EXP VERBOSE True TEST.TEST_CSV lightbox/labels/lightbox.csv"
-nohup script -q -f -c \
+setsid script -q -f -c \
   "CUDA_VISIBLE_DEVICES=$GPUS PYTHONUNBUFFERED=1 MPLCONFIGDIR=/tmp/mpl $PY src/tools/test.py --cfg $CFG EXP_NAME $EXP VERBOSE True TEST.TEST_CSV lightbox/labels/lightbox.csv" \
-  "logs/${EXP}.test_lightbox.console.log" >/dev/null 2>&1 &
+  "logs/${EXP}.test_lightbox.console.log" </dev/null >/dev/null 2>&1 &
 echo "pid $!"
+while [ ! -f "logs/${EXP}.test_lightbox.console.log" ]; do sleep 0.2; done
 tail -f "logs/${EXP}.test_lightbox.console.log"
 ```
 

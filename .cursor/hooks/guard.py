@@ -3,9 +3,11 @@
 
 只做两件事：
 
-1. 拦截模型自己启动 GPU 训练。shell 里真正执行 train.py
-   （python / torchrun / accelerate / $PY，含 nohup、env 前缀）时返回 ask，
-   用户确认后才会跑。import、nvidia-smi、test.py 这版不拦。
+1. 只拦模型自己的 shell。这个 hook 不经过你在终端里手动执行的命令。
+   模型执行 train.py（python / torchrun / accelerate / $PY，含 nohup、
+   env 前缀、bash -c 和 script -c）时，只有命令行把 TRAIN.END_EPOCH
+   设为 1 才放行，这是单轮探测。没有这个覆盖，或最后一次覆盖不是 1，
+   返回 deny。import、nvidia-smi、probe 脚本和 test.py 不拦。
 2. 文件操作限制在 /opt/data/private 内。
    - Write / StrReplace / Delete / EditNotebook，以及 shell 的改、删、移动、
      cd、重定向：外面的路径直接 deny。
@@ -62,6 +64,7 @@ INTERPRETERS = {
     "source",
 }
 PY_NAMES = {"python", "python3", "python3.12", "torchrun", "accelerate", "$PY", "${PY}"}
+SHELL_LAUNCHERS = {"bash", "sh", "dash", "zsh", "script"}
 MUTATORS = {
     "rm",
     "mv",
@@ -166,11 +169,11 @@ def deny_dataset() -> dict:
     )
 
 
-def ask_train() -> dict:
+def deny_train() -> dict:
     return decide(
-        "ask",
-        "这条命令会启动 GPU 训练（train.py）。模型不能自己开训，确认后才会执行。",
-        "Hook 已拦截训练启动。不要改写命令重试；只有用户确认后才能跑 train.py。",
+        "deny",
+        "已拒绝：正式训练不能由模型启动。TRAIN.END_EPOCH 1 的单轮探测可以直接跑。",
+        "不要执行正式训练的 train.py，也不要把探测改写成更多 epoch。全量训练只由 train-runner 打印命令，交给用户在终端里自己跑；用户手动执行的命令不经过这个 hook。TRAIN.END_EPOCH 1、src/tools/probe_*.py 和子集 test.py 可以执行。",
     )
 
 
@@ -391,6 +394,45 @@ def is_train_script(arg: str) -> bool:
     return os.path.basename(arg) == "train.py"
 
 
+def command_bodies(argv: list[str]) -> list[str]:
+    bodies: list[str] = []
+    i = 1
+    while i < len(argv):
+        arg = argv[i]
+        if arg in {"-c", "--command"} and i + 1 < len(argv):
+            bodies.append(argv[i + 1])
+            i += 2
+            continue
+        if arg.startswith("--command="):
+            bodies.append(arg.split("=", 1)[1])
+        i += 1
+    return bodies
+
+
+def cli_end_epoch(argv: list[str]) -> str | None:
+    found = None
+    i = 0
+    while i < len(argv):
+        arg = argv[i]
+        if arg == "TRAIN.END_EPOCH" and i + 1 < len(argv):
+            found = argv[i + 1]
+            i += 2
+            continue
+        if arg.startswith("TRAIN.END_EPOCH="):
+            found = arg.split("=", 1)[1]
+        i += 1
+    return found
+
+
+def train_decision(argv: list[str]) -> dict | None:
+    """正式训练拒绝。命令行最后一次 TRAIN.END_EPOCH 恰好为 1 时视为单轮探测。"""
+    if not any(is_train_script(arg) for arg in argv[1:]):
+        return None
+    if cli_end_epoch(argv) == "1":
+        return None
+    return deny_train()
+
+
 def embedded_paths(text: str) -> list[str]:
     found = []
     for match in ABS_PATH.finditer(text):
@@ -426,7 +468,7 @@ def command_name(argv: list[str]) -> str:
     return basename(argv[0])
 
 
-def classify_shell(command: str, cwd: str) -> dict | None:
+def classify_shell(command: str, cwd: str, depth: int = 0) -> dict | None:
     try:
         segments = split_segments(command)
     except ValueError:
@@ -434,6 +476,13 @@ def classify_shell(command: str, cwd: str) -> dict | None:
             "deny",
             "已拒绝：这条 shell 命令引号不完整，按外面路径风险拦截。",
             "命令没有解析成功。不要重试这条写法。",
+        )
+
+    if depth > 4:
+        return decide(
+            "deny",
+            "已拒绝：命令嵌套过深。",
+            "不要用多层 -c 包住 train.py。",
         )
 
     decision = None
@@ -461,9 +510,11 @@ def classify_shell(command: str, cwd: str) -> dict | None:
             else:
                 current = resolve(target, current)
             continue
+        if name in SHELL_LAUNCHERS:
+            for body in command_bodies(argv):
+                decision = stronger(decision, classify_shell(body, current, depth + 1))
         if name in PY_NAMES or name in INTERPRETERS:
-            if any(is_train_script(arg) for arg in argv[1:]):
-                decision = stronger(decision, ask_train())
+            decision = stronger(decision, train_decision(argv))
             for arg in argv[1:]:
                 if arg.startswith("-") and "=" not in arg:
                     continue
@@ -634,14 +685,88 @@ def self_test() -> int:
         (
             "shell",
             {"command": "CUDA_VISIBLE_DEVICES=0 $PY src/train.py --cfg configs/a.yaml", "cwd": cwd},
-            "ask",
+            "deny",
         ),
         (
             "shell",
             {"command": "nohup python src/train.py --cfg a.yaml > logs/out.log 2>&1 &", "cwd": cwd},
-            "ask",
+            "deny",
         ),
-        ("shell", {"command": "torchrun src/train.py --cfg a.yaml", "cwd": cwd}, "ask"),
+        ("shell", {"command": "torchrun src/train.py --cfg a.yaml", "cwd": cwd}, "deny"),
+        (
+            "shell",
+            {
+                "command": "CUDA_VISIBLE_DEVICES=0 $PY src/train.py --cfg configs/a.yaml TRAIN.END_EPOCH 1",
+                "cwd": cwd,
+            },
+            "allow",
+        ),
+        (
+            "shell",
+            {
+                "command": "$PY src/train.py --cfg configs/a.yaml TRAIN.END_EPOCH=1",
+                "cwd": cwd,
+            },
+            "allow",
+        ),
+        (
+            "shell",
+            {
+                "command": "$PY src/train.py --cfg configs/a.yaml TRAIN.END_EPOCH 1 TRAIN.END_EPOCH 30",
+                "cwd": cwd,
+            },
+            "deny",
+        ),
+        (
+            "shell",
+            {
+                "command": (
+                    "nohup script -q -f -c "
+                    "\"CUDA_VISIBLE_DEVICES=0 PYTHONUNBUFFERED=1 MPLCONFIGDIR=/tmp/mpl "
+                    "$PY src/train.py --cfg configs/a.yaml EXP_NAME exp AUTO_RESUME False VERBOSE True\" "
+                    "\"logs/exp.console.log\" >/dev/null 2>&1 &"
+                ),
+                "cwd": cwd,
+            },
+            "deny",
+        ),
+        (
+            "shell",
+            {
+                "command": (
+                    "nohup script -q -f -c "
+                    "\"CUDA_VISIBLE_DEVICES=0 PYTHONUNBUFFERED=1 MPLCONFIGDIR=/tmp/mpl "
+                    "$PY src/train.py --cfg configs/a.yaml EXP_NAME probe AUTO_RESUME False "
+                    "VERBOSE True TRAIN.END_EPOCH 1\" "
+                    "\"logs/probe.console.log\" >/dev/null 2>&1 &"
+                ),
+                "cwd": cwd,
+            },
+            "allow",
+        ),
+        (
+            "shell",
+            {
+                "command": (
+                    "echo \"cmd: $PY src/train.py TRAIN.END_EPOCH 1\"; "
+                    "nohup script -q -f -c \"$PY src/train.py --cfg a.yaml\" logs/a.log"
+                ),
+                "cwd": cwd,
+            },
+            "deny",
+        ),
+        (
+            "shell",
+            {"command": "bash -c \"python src/train.py --cfg a.yaml\"", "cwd": cwd},
+            "deny",
+        ),
+        (
+            "shell",
+            {"command": "bash -c \"python src/train.py --cfg a.yaml TRAIN.END_EPOCH 1\"", "cwd": cwd},
+            "allow",
+        ),
+        ("shell", {"command": "$PY src/tools/probe_x.py --cfg a.yaml", "cwd": cwd}, "allow"),
+        ("shell", {"command": "script -c \"nvidia-smi\"", "cwd": cwd}, "allow"),
         ("shell", {"command": "$PY src/tools/test.py --cfg a.yaml", "cwd": cwd}, "allow"),
         ("shell", {"command": "rm -rf /tmp/foo", "cwd": cwd}, "deny"),
         ("shell", {"command": "rm -rf experiments/old", "cwd": cwd}, "allow"),
