@@ -9,7 +9,7 @@
 #
 # Role: second session of the v4.6 recipe. Together with seed 2025 it gives the
 #   seed spread of the DA-protocol change and a second ensemble member next to
-#   SPNv3_baseline (seed 2025, old DA protocol).
+#   zznet_baseline (seed 2025, old DA protocol).
 #
 # Commands:
 #   export PY=/opt/data/private/venvs/zz_fyp/bin/python

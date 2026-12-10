@@ -1,6 +1,6 @@
 # Agent rules
 
-The current release is `SPNv3_baseline` (formerly `SPNv3_baseline_v4.5_gelu_261201`). Its scores and the branch table live in `README.md`. Weights are `checkpoints/SPNv3_baseline/model_best.pth.tar`. `checkpoints/SPNv3_baseline_v4.5_gelu_261201` is a symlink to that directory. `configs/SPNv3_baseline.yaml` is the snapshot. `configs/SPNv3_baseline_default.yaml` is the template, not an experiment name. The quick start lives in `README.md`. Before editing a file, read the nearest `AGENTS.md` above it.
+The current release is `zznet_baseline` (formerly v4.5). Its scores and the branch table live in `README.md`. Weights are `checkpoints/zznet_baseline/model_best.pth.tar`. `checkpoints/SPNv3_baseline_v4.5_gelu_261201` is a symlink to that directory. `configs/zznet_baseline.yaml` is the snapshot. `configs/SPNv3_baseline_default.yaml` is the template, not an experiment name. The quick start lives in `README.md`. Before editing a file, read the nearest `AGENTS.md` above it.
 
 ## Priority
 

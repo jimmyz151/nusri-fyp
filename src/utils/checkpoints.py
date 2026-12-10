@@ -46,10 +46,13 @@ def save_epoch_state(state_dict, epoch, output_dir):
     logger.info('   - Epoch model saved to {}'.format(path))
 
 def load_checkpoint(checkpoint_file, model, optimizer=None, scaler=None, device=torch.device('cpu')):
-    # Load checkpoint if it exists
+    # Load checkpoint if it exists.
     # PyTorch >= 2.6 默认 weights_only=True，会拒绝加载含 numpy 标量的旧 checkpoint，
     # 这里显式设为 False（仅加载本项目自己保存的 checkpoint）。
-    load_dict = torch.load(checkpoint_file, map_location=device, weights_only=False)
+    # 整份先放在 CPU。模型已经在 device 上，load_state_dict 会把权重复制过去；
+    # 优化器的动量也按各参数当前设备恢复。device 不再当作 map_location：
+    # 默认 AdamW 的 step 留在 CPU。搬到 GPU 后，偏差校正会逐参数 .item()，每步都同步。
+    load_dict = torch.load(checkpoint_file, map_location='cpu', weights_only=False)
 
     # Load model checkpoint
     model.load_state_dict(load_dict['state_dict'], strict=True)
@@ -57,12 +60,6 @@ def load_checkpoint(checkpoint_file, model, optimizer=None, scaler=None, device=
     # Load optimizer checkpoint
     if optimizer is not None:
         optimizer.load_state_dict(load_dict['optimizer'])
-
-        # Load manually to CUDA
-        for state in optimizer.state.values():
-            for k, v in state.items():
-                if isinstance(v, torch.Tensor):
-                    state[k] = v.to(device)
 
     # Load scaler
     if scaler is not None:

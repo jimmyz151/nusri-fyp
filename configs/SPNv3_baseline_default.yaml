@@ -1,6 +1,6 @@
 # SPNv3-B canonical default recipe (2026-12-02): single-session best = baseline.
 #
-# This file is a full snapshot of SPNv3_baseline with the
+# This file is a full snapshot of zznet_baseline with the
 # recipe-defining values pinned explicitly (ADAM_EPS legacy 1e-4, DeepAugment
 # batch-level redraw), so later edits to src/config/default.py cannot silently
 # change the recipe.

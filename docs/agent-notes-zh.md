@@ -4,7 +4,7 @@
 
 ## 根 AGENTS.md
 
-当前发布实验名是 `SPNv3_baseline`（原 `SPNv3_baseline_v4.5_gelu_261201`）。分数和分支表在 `README.md`。权重是 `checkpoints/SPNv3_baseline/model_best.pth.tar`。`checkpoints/SPNv3_baseline_v4.5_gelu_261201` 是指向该目录的符号链接。`configs/SPNv3_baseline.yaml` 是这次发布的快照。`configs/SPNv3_baseline_default.yaml` 仍是模板，不是实验名。快速开始也在 `README.md`。改文件之前，先读离该文件最近的 `AGENTS.md`。
+当前发布实验名是 `zznet_baseline`（原 v4.5）。分数和分支表在 `README.md`。权重是 `checkpoints/zznet_baseline/model_best.pth.tar`。`checkpoints/SPNv3_baseline_v4.5_gelu_261201` 是指向该目录的符号链接。`configs/zznet_baseline.yaml` 是这次发布的快照。`configs/SPNv3_baseline_default.yaml` 仍是模板，不是实验名。快速开始也在 `README.md`。改文件之前，先读离该文件最近的 `AGENTS.md`。
 
 优先级：
 
@@ -38,13 +38,13 @@
 
 新配置键要齐四样：`config/default.py` 里的默认值、合法性校验、短注释，以及 `configs/` 里实验 YAML 的同一个键。
 
-`engine/inference.py` 在 `spnv3` 下自行把热图阈值设为 `None`、关闭 RANSAC 和相机拒识。命令行覆盖 `TEST.HEATMAP_THRESHOLD` 或 `TEST.PNP_RANSAC` 不得改变这条路径。`train.py` 的 TensorBoard 写入不得抛异常。在线 probe 只写标量，不得中止训练。长尾可视化是 `src/tools/vis_longtail.py`。
+`engine/inference.py` 在 `spnv3` 下自行把热图阈值设为 `None`、关闭 RANSAC 和相机拒识。命令行覆盖 `TEST.HEATMAP_THRESHOLD` 或 `TEST.PNP_RANSAC` 不得改变这条路径。`train.py` 的 TensorBoard 写入不得抛异常。在线 probe 只写标量，不得中止训练。失败样本抽查是 `src/tools/reviewer.py`。
 
 SPEED+ 在 `/opt/data/private/SPEED+`，按类别分开。官方帧和位姿标签在 `speedplusv2/{synthetic,lightbox,sunlamp}/`：`images/` 是 1920×1200 原图，`images_768x512_RGB/` 是网络输入，`labels/` 是位姿 csv，synthetic 另有 `styles_768x512_RGB/`。`camera.json` 在 `speedplusv2/` 根上。三套 mask 在 `mask_sets/`：`binary_mask` 是前景 mask，各域的 `masks_192x128` 链接到这里；`legrand_surface_mask` 是三个域各自一份表面 mask；`part-level_mask` 是 lava1302 五类部件 mask、`csv_files/` 和 `neus_meshes/`。顶层的旧目录名是链接。不要打开这些图片、mask 和标签。
 
 ## configs/AGENTS.md
 
-`SPNv3_baseline_default.yaml` 是模板。在命令行覆盖 `EXP_NAME`。`SPNv3_baseline.yaml` 是当前发布快照，不回头调参。已完成实验的 YAML 同样是快照。
+`SPNv3_baseline_default.yaml` 是模板。在命令行覆盖 `EXP_NAME`。`zznet_baseline.yaml` 是当前发布快照，不回头调参。已完成实验的 YAML 同样是快照。
 
 一次改动若同时碰到数据、增强、优化器、结构里的两类，停下来问要落哪一类。边界不清楚时同样停。
 
@@ -52,7 +52,7 @@ SPEED+ 在 `/opt/data/private/SPEED+`，按类别分开。官方帧和位姿标�
 
 ## experiments/AGENTS.md
 
-当前发布记录在 `experiments/SPNv3_baseline/`。每个模型实验目录只跟踪 `config.yaml`、`metrics.csv`、`notes.md`。`notes.md` 最多 20 行，由 `experiment-reviewer` 按落盘结果和 `result-analyst` 的结论更新。负结果也要写，并写明相对 README 当前发布版本的变化，以及方向是否结项。项目级负结果汇总在 `README.md` 的「结论」。不要新增 `experiments/SUMMARY.md`。`epoch_ladder.csv` 可以跟踪。不覆盖已有 `metrics.csv` 或 `config.yaml`。
+当前发布记录在 `experiments/zznet_baseline/`。每个模型实验目录只跟踪 `config.yaml`、`metrics.csv`、`notes.md`。`notes.md` 最多 20 行，由 `experiment-reviewer` 按落盘结果和 `result-analyst` 的结论更新。负结果也要写，并写明相对 README 当前发布版本的变化，以及方向是否结项。项目级负结果汇总在 `README.md` 的「结论」。不要新增 `experiments/SUMMARY.md`。`epoch_ladder.csv` 可以跟踪。不覆盖已有 `metrics.csv` 或 `config.yaml`。
 
 探针和子集放 `experiments/probes/<NAME>/`。自动探测可以跑。当次把结论和作为证据的数字写入该目录的 `notes.md`，然后删掉同目录里的脚本、图、逐样本表、日志、缓存和额外 markdown。留下 `notes.md`；该档写出过 `metrics.csv` 和 `config.yaml` 时也留下。不删 `checkpoints/`、具名训练的 `logs/`，也不删仍在追加的 `online_probe.csv`。没有结果也没有笔记的空目录直接去掉。
 

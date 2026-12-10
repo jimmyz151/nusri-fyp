@@ -1,6 +1,6 @@
 # 基于分割和热图的航天器位姿估计网络
 
-本项目以 SPEED+ 为 benchmark，用分割与热图做航天器位姿估计，目标是提升跨域位姿估计结果的精度。实现以 SPNv3 为基础进行改造。当前发布版本：**baseline**。
+本项目以 SPEED+ 为 benchmark，用分割与热图做航天器位姿估计，目标是提升跨域位姿估计结果的精度。实现以 SPNv3 为基础进行改造。当前发布版本：**zznet_baseline**。
 
 `final_pose = eR_HIL [rad] + eT_norm_HIL [-]`，越小越好。下表是 strict spnv3、`model_best`。
 
@@ -105,14 +105,14 @@ experiments/    每次运行的 config.yaml、metrics.csv、notes.md
 | SPNv3 v4.2 | 0.05954 | 0.13024 | 0.01153 | 打包改动，负结果 |
 | SPNv3 v4.3_N | missing | missing | missing | 未开训 |
 | SPNv3 v4.4 | missing | missing | missing | 仅 eps=1e-8，无三域表，负结果结项 |
-| **SPNv3 baseline（默认）** | **0.06139** | **0.08228** | **0.01062** | **当前最佳单 session** |
+| **zznet_baseline（默认）** | **0.06139** | **0.08228** | **0.01062** | **当前最佳单 session** |
 | SPNv3 v5 | 0.06944 | 0.08243 | 0.01020 | ens2 成员 |
 | SPNv3 ens2（v4+v5） | 0.06157 | 0.07648 | 0.00992 | 2-session 热图集成 |
 | SPNv3 ens3（v3 三 seed） | 0.05960 | 0.07876 | 0.01026 | 3-session 热图集成 |
 
 ### 结论
 
-- **baseline 是当前默认配方**（原 v4.5，`SPNv3_baseline`）：相对 v4，lightbox −3.7%、sunlamp −4.5%，是广谱小幅收益而非尾部运气；当前最好的真实域单 session。
+- **zznet_baseline 是当前默认配方**（原 v4.5）：相对 v4，lightbox −3.7%、sunlamp −4.5%，是广谱小幅收益而非尾部运气；当前最好的真实域单 session。
 - **真实域全局最好结果仍是集成**：ens2 `0.06157 / 0.07648`，ens3 `0.05960 / 0.07876`。2 个 session 已拿到大部分集成收益。成员权重已删除，分数留在上表和对应笔记。
 - **以下方向为负结果，不并入默认**：v4.1（384 预训练 @448）、v4.2（GELU + eps 1e-8 + CAE p=0.05 打包）、v4.4（仅 eps=1e-8；无三域表）、v4.6_mask（出界通道 mask；训练日志只到启动，无可用指标）、v4.6_da（官方 DeepAugment 口径）、v4_rcfloat（上游 float RandConv）。
 - **v4.6_da 没有实验目录和权重**。lightbox 数字只出现在 `configs/SPNv3_baseline_default.yaml` 注释：seed 2025 epoch 30 为 0.06616，seed 2026 epoch 28 为 0.06311，对照 baseline 的 0.06139。sunlamp 与 synthetic 为 missing。

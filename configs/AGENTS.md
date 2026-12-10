@@ -5,7 +5,7 @@
 ## 1. Treat closed experiments as snapshots
 
 - `SPNv3_baseline_default.yaml` is the template for a new run. Override `EXP_NAME` on the command line. Do not turn the template into one experiment's identity.
-- `SPNv3_baseline.yaml` is the current release snapshot. Do not retune it.
+- `zznet_baseline.yaml` is the current release snapshot. Do not retune it.
 - A YAML under a finished experiment name is a snapshot. Do not retune it, and do not rewrite a closed negative result to match a later default.
 - If one edit touches more than one of dataset, augmentation, optimizer, and architecture, stop and ask which one to land.
 

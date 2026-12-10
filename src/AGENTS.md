@@ -4,7 +4,7 @@
 
 ## 1. Import the module you changed
 
-Before editing training, inference, RoI, or loss code, read `README.md`, the template `configs/SPNv3_baseline_default.yaml`, and the file you are about to edit. The current release snapshot is `configs/SPNv3_baseline.yaml`; do not retune it. After the edit, import that module from the repository root.
+Before editing training, inference, RoI, or loss code, read `README.md`, the template `configs/SPNv3_baseline_default.yaml`, and the file you are about to edit. The current release snapshot is `configs/zznet_baseline.yaml`; do not retune it. After the edit, import that module from the repository root.
 
 ```bash
 export PY=/opt/data/private/venvs/zz_fyp/bin/python
@@ -47,14 +47,14 @@ Reported runs use `TEST.POSE_PROTOCOL: 'spnv3'`. The yacs fallback in `config/de
 
 `style-augmentation-master/AGENTS.md`.
 
-## 5. Visualization
+## 5. Failure review
 
-`src/tools/vis_longtail.py` writes `results/visualizations/<EXP>/longtail_failures.png` and `.pdf`, four error bins per domain.
+`src/tools/reviewer.py` picks one frame per rotation-error band (30–60°, 60–90°, 90–150°, ≥150°) in each domain. It copies those frames unchanged into `results/review/<EXP>/<domain>/<band>/` and writes their metrics to `results/review/<EXP>/samples.csv`. The frames stay as stored; the tool does not draw on them.
 
 ```bash
 export PY=/opt/data/private/venvs/zz_fyp/bin/python
-$PY src/tools/vis_longtail.py --run <EXP>
-$PY src/tools/vis_longtail.py --run <EXP> --domains sunlamp --head heatmap
+$PY src/tools/reviewer.py --run <EXP>
+$PY src/tools/reviewer.py --run <EXP> --domains sunlamp
 ```
 
 ## 6. SPEED+ categories

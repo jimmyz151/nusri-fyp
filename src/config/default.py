@@ -246,7 +246,7 @@ _C.MODEL.HEAD.LOSS_FACTORS = [1.0]                          # Scaling factors fo
 _C.MODEL.HEAD.LOSS_NUMS = [2]                               # Number of loss items per each prediction head
 _C.MODEL.HEAD.HEATMAP_ARCH = 'efficientdet'                 # 'efficientdet' or 'vitpose'
 _C.MODEL.HEAD.VITPOSE_ACT = 'gelu'                          # ViTPose head activation: 'relu' or 'gelu'
-                                                            # default follows SPNv3_baseline (2026-12-01)
+                                                            # default follows zznet_baseline (2026-12-01)
 _C.MODEL.HEAD.EFFICIENTPOSE_LOSS_FACTOR = None              # Loss scaling factors for EfficientPose head: [cls, bbox, pose]
 _C.MODEL.HEAD.ANCHOR_SCALE = None
 _C.MODEL.HEAD.ANCHOR_RATIO = None

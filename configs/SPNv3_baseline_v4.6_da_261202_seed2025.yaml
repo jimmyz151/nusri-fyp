@@ -1,6 +1,6 @@
 # SPNv3-B baseline v4.6 (seed 2025): baseline + official DeepAugment protocol.
 #
-# v4.6 vs baseline (SPNv3_baseline, formerly v4.5):
+# v4.6 vs baseline (zznet_baseline, formerly v4.5):
 #   Only the DeepAugment application protocol changes; everything else
 #   (GELU head, legacy ADAM_EPS 1e-4, sigma=2, UDP, keypoint RoI, 30 epochs,
 #   AdamW 1e-3, wd 1e-4, warmup 1 + cosine, batch 32, bf16, 224 DeiT III @448)
@@ -23,9 +23,9 @@
 #   v4.6 isolates "official DA protocol" on top of the current default recipe.
 #
 #   Members: this run (seed 2025) + SPNv3_baseline_v4.6_da_261202_seed2026 +
-#   SPNv3_baseline form the baseline/v4.6 ensemble pool.
+#   zznet_baseline form the baseline/v4.6 ensemble pool.
 #
-# Baseline: SPNv3_baseline (same SEED 2025; paired per sample).
+# Baseline: zznet_baseline (same SEED 2025; paired per sample).
 #
 # Commands:
 #   export PY=/opt/data/private/venvs/zz_fyp/bin/python

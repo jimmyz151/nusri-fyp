@@ -1,6 +1,6 @@
 # AGENTS Guidelines for experiments/
 
-`experiments/` is the tracked record of a run. The current release record is `experiments/SPNv3_baseline/`. The quick start stays in `README.md`.
+`experiments/` is the tracked record of a run. The current release record is `experiments/zznet_baseline/`. The quick start stays in `README.md`.
 
 ## 1. One directory, three tracked files
 
