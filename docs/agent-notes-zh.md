@@ -4,7 +4,7 @@
 
 ## 根 AGENTS.md
 
-当前发布版本、分数和分支表在 `README.md`。快速开始也在 `README.md`。改文件之前，先读离该文件最近的 `AGENTS.md`。
+当前发布实验名是 `SPNv3_baseline`（原 `SPNv3_baseline_v4.5_gelu_261201`）。分数和分支表在 `README.md`。权重是 `checkpoints/SPNv3_baseline/model_best.pth.tar`。`checkpoints/SPNv3_baseline_v4.5_gelu_261201` 是指向该目录的符号链接。`configs/SPNv3_baseline.yaml` 是这次发布的快照。`configs/SPNv3_baseline_default.yaml` 仍是模板，不是实验名。快速开始也在 `README.md`。改文件之前，先读离该文件最近的 `AGENTS.md`。
 
 优先级：
 
@@ -44,7 +44,7 @@ SPEED+ 在 `/opt/data/private/SPEED+`，按类别分开。官方帧和位姿标�
 
 ## configs/AGENTS.md
 
-`SPNv3_baseline_default.yaml` 是模板。在命令行覆盖 `EXP_NAME`。已完成实验的 YAML 是快照，不回头调参。
+`SPNv3_baseline_default.yaml` 是模板。在命令行覆盖 `EXP_NAME`。`SPNv3_baseline.yaml` 是当前发布快照，不回头调参。已完成实验的 YAML 同样是快照。
 
 一次改动若同时碰到数据、增强、优化器、结构里的两类，停下来问要落哪一类。边界不清楚时同样停。
 
@@ -52,7 +52,7 @@ SPEED+ 在 `/opt/data/private/SPEED+`，按类别分开。官方帧和位姿标�
 
 ## experiments/AGENTS.md
 
-每个模型实验目录只跟踪 `config.yaml`、`metrics.csv`、`notes.md`。`notes.md` 最多 20 行，由 `experiment-reviewer` 按落盘结果和 `result-analyst` 的结论更新。负结果也要写，并写明相对 README 当前发布版本的变化，以及方向是否结项。项目级负结果汇总在 `README.md` 的「结论」。不要新增 `experiments/SUMMARY.md`。`epoch_ladder.csv` 可以跟踪。不覆盖已有 `metrics.csv` 或 `config.yaml`。
+当前发布记录在 `experiments/SPNv3_baseline/`。每个模型实验目录只跟踪 `config.yaml`、`metrics.csv`、`notes.md`。`notes.md` 最多 20 行，由 `experiment-reviewer` 按落盘结果和 `result-analyst` 的结论更新。负结果也要写，并写明相对 README 当前发布版本的变化，以及方向是否结项。项目级负结果汇总在 `README.md` 的「结论」。不要新增 `experiments/SUMMARY.md`。`epoch_ladder.csv` 可以跟踪。不覆盖已有 `metrics.csv` 或 `config.yaml`。
 
 探针和子集放 `experiments/probes/<NAME>/`。自动探测可以跑。当次把结论和作为证据的数字写入该目录的 `notes.md`，然后删掉同目录里的脚本、图、逐样本表、日志、缓存和额外 markdown。留下 `notes.md`；该档写出过 `metrics.csv` 和 `config.yaml` 时也留下。不删 `checkpoints/`、具名训练的 `logs/`，也不删仍在追加的 `online_probe.csv`。没有结果也没有笔记的空目录直接去掉。
 

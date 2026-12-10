@@ -1,15 +1,15 @@
-# SPNv3-B baseline v4.6 (seed 2026): v4.5 + official DeepAugment protocol.
+# SPNv3-B baseline v4.6 (seed 2026): baseline + official DeepAugment protocol.
 #
 # Same recipe as SPNv3_baseline_v4.6_da_261202_seed2025; only SEED differs.
-# See that config for the full v4.6 vs v4.5 rationale. In short:
-#   v4.5: DEEPAUGMENT.PROB 0.5 + RESAMPLE_SCOPE 'batch'
+# See that config for the full v4.6 vs baseline rationale. In short:
+#   baseline: DEEPAUGMENT.PROB 0.5 + RESAMPLE_SCOPE 'batch'
 #   v4.6: DEEPAUGMENT.PROB 1.0 + RESAMPLE_SCOPE 'image' + RESAMPLE_PROB 0.05
 #         (every training image is DeepAugmented; CAE weight perturbation is
 #          redrawn per image with p=0.05, otherwise reused -- official protocol)
 #
 # Role: second session of the v4.6 recipe. Together with seed 2025 it gives the
 #   seed spread of the DA-protocol change and a second ensemble member next to
-#   SPNv3_baseline_v4.5_gelu_261201 (seed 2025, old DA protocol).
+#   SPNv3_baseline (seed 2025, old DA protocol).
 #
 # Commands:
 #   export PY=/opt/data/private/venvs/zz_fyp/bin/python

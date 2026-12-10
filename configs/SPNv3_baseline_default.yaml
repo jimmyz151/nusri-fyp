@@ -1,6 +1,6 @@
-# SPNv3-B canonical default recipe (2026-12-02): single-session best = v4.5.
+# SPNv3-B canonical default recipe (2026-12-02): single-session best = baseline.
 #
-# This file is a full snapshot of SPNv3_baseline_v4.5_gelu_261201 with the
+# This file is a full snapshot of SPNv3_baseline with the
 # recipe-defining values pinned explicitly (ADAM_EPS legacy 1e-4, DeepAugment
 # batch-level redraw), so later edits to src/config/default.py cannot silently
 # change the recipe.
@@ -83,7 +83,7 @@ DATASET:
 
 AUGMENT:
   # Order: DeepAugment -> Style Aug -> RandConv -> RandAugment-5 -> normalize
-  # 逐样本门控；CAE 权重扰动每 batch 重采样一次（v4 语义，v4.5 实测最佳）。
+  # 逐样本门控；CAE 权重扰动每 batch 重采样一次（v4 语义，baseline 实测最佳）。
   P: 0.5
   APPLY_TEXTURE_RANDOMIZATION: False
   ONLINE_TEXTURE: True
@@ -126,7 +126,7 @@ TRAIN:
   GAMMA1: 0.9
   GAMMA2: 0.999
   WD: 1.0e-4
-  # v4.5 走 legacy 分支（FP16 下 1e-4）；显式钉住，避免默认值变化影响配方。
+  # baseline 走 legacy 分支（FP16 下 1e-4）；显式钉住，避免默认值变化影响配方。
   ADAM_EPS: 1.0e-4
   WORKERS: 8
   AUGMENT_WORKERS: 8

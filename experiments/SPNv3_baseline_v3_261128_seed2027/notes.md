@@ -2,7 +2,7 @@
 
 - 配置：`configs/SPNv3_baseline_v3_261128.yaml`（SEED 2027）
 - 日期：2026-11-28
-- 权重：`checkpoints/SPNv3_baseline_v3_261128_seed2027/model_best.pth.tar`
+- 权重：目录已删除，指标见本笔记。
 
 ## 指标（synthetic：全量 11,994）
 

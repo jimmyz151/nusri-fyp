@@ -1,12 +1,10 @@
 # AGENTS Guidelines for src/
 
-`src/` is the training and test library. `python src/train.py` puts this directory on `sys.path`. Tools do the same through `src/tools/_init_paths.py`. Repository invariants stay in the root `AGENTS.md`.
+`src/` is the training and test library. `python src/train.py` puts this directory on `sys.path`. Tools do the same through `src/tools/_init_paths.py`.
 
 ## 1. Import the module you changed
 
-- Before editing training, inference, RoI, or loss code, read `README.md`, `configs/SPNv3_baseline_default.yaml`, and the file you are about to edit.
-- After the edit, import that module from the repository root.
-- Do not start a full training run or a full-domain test from this tree unless the current message names that job.
+Before editing training, inference, RoI, or loss code, read `README.md`, the template `configs/SPNv3_baseline_default.yaml`, and the file you are about to edit. The current release snapshot is `configs/SPNv3_baseline.yaml`; do not retune it. After the edit, import that module from the repository root.
 
 ```bash
 export PY=/opt/data/private/venvs/zz_fyp/bin/python
@@ -30,22 +28,24 @@ Import the package you edited when that line does not cover it: `config`, `nets`
 | `solver/` | Optimizer, learning-rate schedule, GradScaler |
 | `utils/` | Checkpoints, metrics, postprocess, shared RoI helpers |
 
-A new config key is complete only when `config/default.py` has its default, its validity check, and a short comment, and the experiment YAML under `configs/` sets the same key. `nets/build.py:build_spnv2` is the model factory. `dataset/build.py:build_dataset` selects `SPEEDPLUSDataset` or `ROISPEEDPLUSDataset`.
+A new config key needs a default, a validity check, and a short comment in `config/default.py`. The experiment YAML sets that same key; see `configs/AGENTS.md`. `nets/build.py:build_spnv2` is the model factory. `dataset/build.py:build_dataset` selects `SPEEDPLUSDataset` or `ROISPEEDPLUSDataset`.
 
 Match the surrounding style. Newer files in this tree use short Chinese comments. Edit only files that belong to the task. Leave the existing SLAB copyright headers in place.
 
 ## 3. Keep the strict spnv3 path inside these files
 
+Reported runs use `TEST.POSE_PROTOCOL: 'spnv3'`. The yacs fallback in `config/default.py` is `'spnv2'`. `final_pose = eR_HIL [rad] + eT_norm_HIL [-]`.
+
 - `engine/inference.py`: when `TEST.POSE_PROTOCOL == 'spnv3'`, heatmap threshold is `None`, RANSAC is off, and camera rejection is off. The protocol sets those values itself. A command-line override of `TEST.HEATMAP_THRESHOLD` or `TEST.PNP_RANSAC` must not change this path.
-- `nets/ensemble.py` uses that same postprocess: all peaks, UDP, plain EPnP.
+- `nets/ensemble.py` uses that same postprocess: all peaks, per-axis parabola (UDP in code), plain EPnP, no point filtering, no rejection, and no RANSAC.
 - `DATASET.ROI.BOX_SOURCE` stays `'keypoints'`. The check is in `config/default.py` and `dataset/ROISPEEDPLUSDataset.py`. The test RoI is the min/max box of the 11 keypoints, made square, then scaled by 1.2.
-- Mask RoI, annotation-box RoI, and two-stage crop inference stay removed unless the current message reopens that direction. Record the reopen in the `default.py` comment.
-- TensorBoard writes in `train.py` must not raise. Rank 0 writes `results/tensorboard/<EXP>/`. A write failure warns and training continues. The server command is in `README.md`. Export and tag meanings are in `.cursor/agents/result-analyst.md`.
-- The online probe defaults to on (`TEST.PROBE_ENABLE`). Overrides are `TEST.PROBE_CSV` (`sunlamp/labels/sunlamp_probe400.csv`), `TEST.PROBE_FREQ` (4), and `TEST.PROBE_MIN_FREE_MB` (1024). Every N epochs, rank 0 runs it at batch 1, `no_grad`, `num_workers` 0. It writes scalar metrics only to `experiments/probes/<EXP>/online_probe.csv` and TensorBoard `probe/*`: `heat_eR` / `heat_eT`, `eR_HIL` / `eT_norm_HIL`, `final_pose`, `segm_iou`, `reject`, `fail30`, `median_eR`. It does not save weights, predictions, or per-sample mats. Low memory or any other probe error warns and must not stop training.
+- Mask RoI, annotation-box RoI, and two-stage crop inference stay removed unless the current message reopens that direction. Record the reopen in the `default.py` comment and in `notes.md`.
+- TensorBoard writes in `train.py` must not raise. Rank 0 writes `results/tensorboard/<EXP>/`. A write failure warns and training continues. Tag meanings are in `.cursor/agents/result-analyst.md`. The server command is in `README.md`.
+- The online probe defaults to on (`TEST.PROBE_ENABLE`). Overrides are `TEST.PROBE_CSV` (`sunlamp/labels/sunlamp_probe400.csv`), `TEST.PROBE_FREQ` (4), and `TEST.PROBE_MIN_FREE_MB` (1024). Every N epochs, rank 0 runs it at batch 1, `no_grad`, `num_workers` 0. It writes scalar metrics to `experiments/probes/<EXP>/online_probe.csv` and TensorBoard `probe/*`. It does not save weights, predictions, or per-sample mats. Low memory or any other probe error warns and must not stop training.
 
-## 4. Leave the vendored style augmentor unchanged
+## 4. Vendored style augmentor
 
-Follow `style-augmentation-master/AGENTS.md`. Do not modify that package unless this message is about it.
+`style-augmentation-master/AGENTS.md`.
 
 ## 5. Visualization
 
@@ -59,7 +59,7 @@ $PY src/tools/vis_longtail.py --run <EXP> --domains sunlamp --head heatmap
 
 ## 6. SPEED+ categories
 
-The dataset root is `/opt/data/private/SPEED+` (`DATASET.ROOT`). Do not open, search, or list the image, mask, style, or label files. This section is the category map.
+The dataset root is `/opt/data/private/SPEED+` (`DATASET.ROOT`). This section is the category map.
 
 ### Official frames and pose labels — `speedplusv2/`
 

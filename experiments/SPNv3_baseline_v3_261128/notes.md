@@ -2,7 +2,7 @@
 
 - 配置：`configs/SPNv3_baseline_v3_261128.yaml`
 - 日期：2026-11-27
-- 权重：`checkpoints/SPNv3_baseline_v3_261128/model_best.pth.tar`
+- 权重：目录已删除，指标见本笔记。
 
 ## 指标（synthetic：全量 11,994）
 
@@ -16,4 +16,4 @@
 
 - SPNv3 主 session（seed 2021）：final_pose 0.01137 / 0.06175 / 0.08483。
 - 相对 v2 提升 lightbox −48.6%、sunlamp −39.6%，来自 sigma=2 + 逐样本增强 + RoI 一致的组合。
-- 作为基线保留并用于 ens3；单 session 未并入默认（默认采用 v4.5）。
+- 作为基线保留并用于 ens3；单 session 未并入默认（默认采用 baseline）。

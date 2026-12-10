@@ -15,4 +15,4 @@
 ## 结论
 
 - 相对 v4 的唯一变量是 AdamW eps 1e-4 → 1e-8。`results/tables` 与 `logs` 没有三域测试文件。
-- README 将其列为负结果并结项，未并入默认。相对当前发布 v4.5 的三域差：missing。
+- README 将其列为负结果并结项，未并入默认。相对当前发布 baseline 的三域差：missing。

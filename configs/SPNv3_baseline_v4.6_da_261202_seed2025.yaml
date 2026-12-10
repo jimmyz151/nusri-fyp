@@ -1,12 +1,12 @@
-# SPNv3-B baseline v4.6 (seed 2025): v4.5 + official DeepAugment protocol.
+# SPNv3-B baseline v4.6 (seed 2025): baseline + official DeepAugment protocol.
 #
-# v4.6 vs v4.5 (SPNv3_baseline_v4.5_gelu_261201):
+# v4.6 vs baseline (SPNv3_baseline, formerly v4.5):
 #   Only the DeepAugment application protocol changes; everything else
 #   (GELU head, legacy ADAM_EPS 1e-4, sigma=2, UDP, keypoint RoI, 30 epochs,
 #   AdamW 1e-3, wd 1e-4, warmup 1 + cosine, batch 32, bf16, 224 DeiT III @448)
-#   is v4.5 field by field.
+#   is baseline field by field.
 #
-#   v4.5 / v4:  AUGMENT.DEEPAUGMENT.PROB 0.5 (each sample is augmented with
+#   baseline / v4:  AUGMENT.DEEPAUGMENT.PROB 0.5 (each sample is augmented with
 #               p=0.5) and RESAMPLE_SCOPE 'batch' (CAE weight perturbation
 #               redrawn once per forward, shared by the whole batch).
 #   v4.6:       DeepAugment applies to every training image (the official
@@ -17,15 +17,15 @@
 #               -> DEEPAUGMENT.PROB 1.0, RESAMPLE_SCOPE 'image',
 #                  RESAMPLE_PROB 0.05.
 #
-#   Rationale: v4.2 bundled GELU + eps + DA p=0.05 and v4.4/v4.5 showed the
+#   Rationale: v4.2 bundled GELU + eps + DA p=0.05 and v4.4/baseline showed the
 #   eps and GELU effects separately; the DA protocol itself was never tested
 #   in isolation, and v5 only tested per-image redraw at the 0.5 gate.
 #   v4.6 isolates "official DA protocol" on top of the current default recipe.
 #
 #   Members: this run (seed 2025) + SPNv3_baseline_v4.6_da_261202_seed2026 +
-#   SPNv3_baseline_v4.5_gelu_261201 form the v4.5/v4.6 ensemble pool.
+#   SPNv3_baseline form the baseline/v4.6 ensemble pool.
 #
-# Baseline: SPNv3_baseline_v4.5_gelu_261201 (same SEED 2025; paired per sample).
+# Baseline: SPNv3_baseline (same SEED 2025; paired per sample).
 #
 # Commands:
 #   export PY=/opt/data/private/venvs/zz_fyp/bin/python

@@ -1,8 +1,8 @@
-# SPNv3_baseline_v4.5_gelu_261201
+# SPNv3_baseline
 
-- 配置：`configs/SPNv3_baseline_v4.5_gelu_261201.yaml`（canonical：`configs/SPNv3_baseline_default.yaml`）
+- 配置：`configs/SPNv3_baseline.yaml`（canonical：`configs/SPNv3_baseline_default.yaml`；原名 `SPNv3_baseline_v4.5_gelu_261201`）
 - 日期：2026-12-01
-- 权重：`checkpoints/SPNv3_baseline_v4.5_gelu_261201/model_best.pth.tar`
+- 权重：`checkpoints/SPNv3_baseline/model_best.pth.tar`
 
 ## 指标（synthetic：全量 11,994）
 

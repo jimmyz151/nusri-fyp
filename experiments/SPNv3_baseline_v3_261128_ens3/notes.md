@@ -2,7 +2,7 @@
 
 - 配置：`configs/SPNv3_baseline_v3_261128_ens3.yaml`
 - 日期：2026-11-28
-- 权重：`checkpoints/SPNv3_baseline_v3_261128{,_seed2026,_seed2027}/model_best.pth.tar`（3 成员）
+- 权重：目录已删除，指标见本笔记。
 
 ## 指标（synthetic：全量 11,994）
 
@@ -16,4 +16,4 @@
 
 - 3-session 热图平均（seed 2021/2026/2027）：final_pose 0.01026 / 0.05960 / 0.07876。
 - 相对单 session 均值：lightbox −9.6%、sunlamp −8.4%、synthetic −11.9%。
-- 已完成；未并入默认（默认仍为 v4.5）。
+- 已完成；未并入默认（默认仍为 baseline）。

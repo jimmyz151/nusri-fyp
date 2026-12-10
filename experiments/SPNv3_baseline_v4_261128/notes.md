@@ -2,7 +2,7 @@
 
 - 配置：`configs/SPNv3_baseline_v4_261128.yaml`
 - 日期：2026-11-28
-- 权重：`checkpoints/SPNv3_baseline_v4_261128/model_best.pth.tar`
+- 权重：目录已删除，指标见本笔记。
 
 ## 指标
 

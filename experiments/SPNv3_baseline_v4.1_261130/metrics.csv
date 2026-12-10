@@ -1,0 +1,16 @@
+domain,head,metric,value
+lightbox,heatmap,eR_deg,3.24782
+lightbox,heatmap,eT_m,0.09962
+lightbox,heatmap,pose,0.07264
+lightbox,heatmap,reject,0
+lightbox,final,final_pose,0.07264
+sunlamp,heatmap,eR_deg,3.83197
+sunlamp,heatmap,eT_m,0.11130
+sunlamp,heatmap,pose,0.08549
+sunlamp,heatmap,reject,0
+sunlamp,final,final_pose,0.08549
+synthetic,heatmap,eR_deg,0.41272
+synthetic,heatmap,eT_m,0.01571
+synthetic,heatmap,pose,0.01012
+synthetic,heatmap,reject,0
+synthetic,final,final_pose,0.01012

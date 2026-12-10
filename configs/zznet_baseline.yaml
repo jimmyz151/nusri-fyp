@@ -1,6 +1,6 @@
-# SPNv3-B baseline v4.5: v4 + GELU head activation (single variable).
+# SPNv3_baseline: v4 + GELU head activation (single variable). Formerly v4.5.
 #
-# v4.5 vs v4 (SPNv3_baseline_v4_261128):
+# baseline vs v4 (SPNv3_baseline_v4_261128):
 #   Only MODEL.HEAD.VITPOSE_ACT: 'relu' -> 'gelu'.
 #   Paper §6.2: "The NORM and activation layers for BiFPN and prediction heads
 #   all follow those used in the respective backbone NN."  A ViT backbone is
@@ -20,21 +20,21 @@
 #   unset LD_LIBRARY_PATH
 #   CUDA_VISIBLE_DEVICES=1 PYTHONUNBUFFERED=1 MPLCONFIGDIR=/tmp/mpl \
 #   PYTORCH_ALLOC_CONF=expandable_segments:True \
-#     $PY src/train.py --cfg configs/SPNv3_baseline_v4.5_gelu_261201.yaml \
-#     EXP_NAME SPNv3_baseline_v4.5_gelu_261201 AUTO_RESUME False VERBOSE True
+#     $PY src/train.py --cfg configs/SPNv3_baseline.yaml \
+#     EXP_NAME SPNv3_baseline AUTO_RESUME False VERBOSE True
 #
 #   # Strict spnv3 test (all peaks + subpixel + plain EPnP), batch 32
 #   CUDA_VISIBLE_DEVICES=1 $PY src/tools/test.py \
-#     --cfg configs/SPNv3_baseline_v4.5_gelu_261201.yaml \
-#     EXP_NAME SPNv3_baseline_v4.5_gelu_261201 VERBOSE True \
+#     --cfg configs/SPNv3_baseline.yaml \
+#     EXP_NAME SPNv3_baseline VERBOSE True \
 #     TEST.TEST_CSV lightbox/labels/lightbox.csv
 #   CUDA_VISIBLE_DEVICES=1 $PY src/tools/test.py \
-#     --cfg configs/SPNv3_baseline_v4.5_gelu_261201.yaml \
-#     EXP_NAME SPNv3_baseline_v4.5_gelu_261201 VERBOSE True \
+#     --cfg configs/SPNv3_baseline.yaml \
+#     EXP_NAME SPNv3_baseline VERBOSE True \
 #     TEST.TEST_CSV sunlamp/labels/sunlamp.csv
 #   CUDA_VISIBLE_DEVICES=1 $PY src/tools/test.py \
-#     --cfg configs/SPNv3_baseline_v4.5_gelu_261201.yaml \
-#     EXP_NAME SPNv3_baseline_v4.5_gelu_261201 VERBOSE True \
+#     --cfg configs/SPNv3_baseline.yaml \
+#     EXP_NAME SPNv3_baseline VERBOSE True \
 #     TEST.TEST_CSV synthetic/labels/validation.csv
 
 OUTPUT_DIR: 'checkpoints'
@@ -44,7 +44,7 @@ AUTO_RESUME: True
 CUDA: True
 FP16: True
 VERBOSE: True
-EXP_NAME: 'SPNv3_baseline_v4.5_gelu_261201'
+EXP_NAME: 'SPNv3_baseline'
 
 DIST:
   MULTIPROCESSING_DISTRIBUTED: False

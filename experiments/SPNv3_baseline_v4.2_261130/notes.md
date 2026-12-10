@@ -16,4 +16,4 @@
 
 - 打包改动：head 激活 GELU + AdamW eps 1e-8 + DeepAugment 逐图 p=0.05 重采样。
 - 相对 v4：lightbox −6.6%、sunlamp +51.2%，sunlamp 严重退化，整体混合且不可单独归因。
-- 按打包负结果结项归档，未并入默认（仅 GELU 后续在 v4.5 单独验证）。
+- 按打包负结果结项归档，未并入默认（仅 GELU 后续在 baseline 单独验证）。
