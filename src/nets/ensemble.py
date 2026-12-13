@@ -1,8 +1,8 @@
 """SPNv3 多 session 热图集成（论文 † 口径）。
 
-论文 † 是“3 个 session 的热图逐样本平均后再取峰值 + UDP + EPnP”，而不是对
+论文 † 是“3 个 session 的热图逐样本平均后再取峰值 + Huang UDP + EPnP”，而不是对
 各自解算出的 pose 求平均。因此这里在 head 输出层做逐元素平均，之后仍走
-`do_valid` 的 spnv3 后处理（全部峰值 + UDP + plain EPnP），与单模型评测完全
+`do_valid` 的 spnv3 后处理（全部峰值 + Huang UDP + plain EPnP），与单模型评测完全
 同一条路径。
 """
 
@@ -32,10 +32,6 @@ class HeadEnsemble(nn.Module):
 
         merged = []
         for per_head in zip(*outs):
-            if isinstance(per_head[0], torch.Tensor):
+                # The other heads were removed on 2026-12-13; only heatmap remains.
                 merged.append(torch.stack(per_head, dim=0).mean(dim=0))
-            else:
-                # efficientpose 等 head 返回 tensor 元组：逐项平均
-                merged.append(type(per_head[0])(
-                    torch.stack(v, dim=0).mean(dim=0) for v in zip(*per_head)))
         return merged

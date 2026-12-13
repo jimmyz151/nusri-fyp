@@ -1,0 +1,311 @@
+"""CPU-only SPNv3 regression checks. No training job, downloads or SPEED+ files."""
+import csv
+import json
+import random
+import tempfile
+import unittest
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
+
+import cv2
+import numpy as np
+import torch
+from scipy.io import loadmat
+from scipy.spatial.transform import Rotation
+
+import _init_paths
+from config import cfg, update_config
+from dataset import get_dataloader
+from dataset.transforms.build import _randaugment_ops
+from engine.inference import do_valid
+from engine.trainer import do_train
+from nets import build_spnv2, HeadEnsemble
+from solver import adjust_learning_rate, get_optimizer
+from tools.test import resolve_weights
+from tools import preprocess
+from tools.audit_spnv3 import check_split, pose_breakdown, summary
+from tools.plan_spnv3 import make_jobs
+from tools import zznet_s
+from utils.deepaugment import _channel_mix_matrix, _distort_latent, CAE, OnlineDeepAugmentor
+from utils.metrics import speed_score
+from utils.postprocess import project_keypoints
+from utils.style_augment import OnlineStyleAugmentor
+from utils.style_pipeline import StyleBeforeAugment
+from utils.utils import load_tango_3d_keypoints
+
+
+def recipe(*opts):
+    c = cfg.clone()
+    update_config(c, SimpleNamespace(cfg='configs/zznet-S-baseline.yaml',
+                  opts=['CUDA', 'False', 'PIN_MEMORY', 'False', 'TRAIN.WORKERS', '0',
+                        'MODEL.BACKBONE.PRETRAINED', 'None', 'VERBOSE', 'False', *opts]))
+    return c
+
+
+class Fixed(torch.nn.Module):
+    def __init__(self, hm):
+        super().__init__()
+        self.hm = hm
+
+    def forward(self, x, **kw):
+        return [self.hm.expand(len(x), -1, -1, -1)]
+
+
+class Checks(unittest.TestCase):
+    def setUp(self):
+        random.seed(41)
+        torch.manual_seed(41)
+        np.random.seed(41)
+
+    def test_small(self):
+        c, _ = zznet_s.recipe('base', 2025)
+        c.defrost()
+        c.MODEL.BACKBONE.PRETRAINED = None  # 仅离线结构检查
+        c.freeze()
+        model = build_spnv2(c)
+        self.assertEqual(sum(p.numel() for p in model.backbone.parameters()), 21674496)
+        self.assertEqual(sum(p.numel() for p in model.parameters()), 22725003)
+        self.assertFalse(any(isinstance(m, (torch.nn.modules.batchnorm._BatchNorm,
+                                            torch.nn.GroupNorm)) for m in model.modules()))
+        head, = model.heads
+        for layer, width in ((head.deconv1, 384), (head.deconv2, 128)):
+            self.assertEqual(tuple(layer.weight.shape), (width, 128, 4, 4))
+            self.assertIsNone(layer.bias)
+            self.assertAlmostEqual(layer.weight.std().item(), .001, delta=.00002)
+        self.assertIsInstance(head.act1, torch.nn.GELU)
+        self.assertIsInstance(head.norm1.norm, torch.nn.LayerNorm)
+        shapes = []
+        def capture(module, inputs, output):
+            shapes.append(tuple(output.shape))
+        hooks = [m.register_forward_hook(capture) for m in
+                 (model.backbone.model.norm, head.deconv1, head.deconv2)]
+        with torch.no_grad():
+            hm, = model(torch.rand(1, 3, 448, 448))
+        for hook in hooks:
+            hook.remove()
+        self.assertEqual(shapes, [(1, 785, 384), (1, 128, 56, 56), (1, 128, 112, 112)])
+        self.assertEqual(tuple(hm.shape), (1, 11, 112, 112))
+        x, y = torch.rand(2, 3, 64, 64), torch.rand(2, 11, 16, 16)
+        with torch.no_grad():
+            expected = (model(x)[0] - y).square().sum() / 22
+        loss, _ = model(x, is_train=True, heatmap=y)
+        torch.testing.assert_close(loss, expected)
+        loss.backward()
+        for name, p in model.named_parameters():
+            self.assertIsNotNone(p.grad, name)
+            self.assertTrue(torch.isfinite(p.grad).all(), name)
+        for p in (model.backbone.model.patch_embed.proj.weight, head.head.weight):
+            self.assertGreater(p.grad.abs().max().item(), 0.)
+        opt = get_optimizer(c, model)
+        params = {id(p) for group in opt.param_groups for p in group['params']}
+        for key, p in model.named_parameters():
+            self.assertIn(id(p), params, key)
+        self.assertEqual(opt.param_groups[0]['eps'], 1e-4)
+        adjust_learning_rate(opt, 29, c)
+        self.assertAlmostEqual(opt.param_groups[0]['lr'], 0.0005 * (1 + np.cos(np.pi*28/29)))
+
+    def test_small_recipe(self):
+        base, _ = zznet_s.recipe('base', 2025)
+        for name, change in zznet_s.ARMS.items():
+            if name == 'base':
+                continue
+            variant, _ = zznet_s.recipe(name, 2025)
+            expected = base.clone()
+            expected.defrost()
+            expected.merge_from_list(['EXP_NAME', variant.EXP_NAME, *change])
+            self.assertEqual(expected, variant)
+            expected.EXP_NAME = base.EXP_NAME
+            self.assertNotEqual(expected, base)
+        for key, value in [('MODEL.BACKBONE.VIT_MODEL_NAME', 'deit3_base_patch16_224'),
+                           ('TEST.ENSEMBLE_MODELS', "['a','b']"), ('TEST.PROBE_ENABLE','True'),
+                           ('MODEL.HEAD.VITPOSE_INIT', 'unknown')]:
+            with self.assertRaises(ValueError):
+                update_config(cfg.clone(), SimpleNamespace(cfg=zznet_s.CONFIG, opts=[key,value]))
+        with patch('numpy.random.randint', return_value=np.array([0,2])):
+            shift = _channel_mix_matrix(32, 8, 'cpu', shift_only=True)
+            old = _channel_mix_matrix(32, 8, 'cpu')
+        torch.testing.assert_close(shift.sum((1,2,3)), torch.ones(32))
+        torch.testing.assert_close(old.sum((1,2,3)), torch.full((32,), 2.))
+        with tempfile.TemporaryDirectory() as temp:
+            base.defrost()
+            base.OUTPUT_DIR = temp
+            final = Path(temp)/base.EXP_NAME/'model_final.pth.tar'
+            final.parent.mkdir()
+            final.touch()
+            self.assertEqual(resolve_weights(base), [str(final)])
+
+    def test_augment(self):
+        z = -torch.ones(1, 32, 8, 8)
+        z[:, :, 1, 2] = 1
+        expected = (z + 1) / 2
+        self.assertFalse(torch.equal(_distort_latent(z, 5), expected))
+        torch.testing.assert_close(_distort_latent(z, 5, True), expected)
+        flare = _randaugment_ops(True)[-1]
+        data = dict(image=np.zeros((448,448,3), np.uint8), bboxes=[[.2,.3,.4,.6]])
+        f = flare.get_params_dependent_on_targets(data)
+        self.assertTrue(89 <= f['flare_center_x'] <= 179 and 134 <= f['flare_center_y'] <= 268)
+        self.assertGreater(flare(**data)['image'].max(), 0)
+        with tempfile.TemporaryDirectory() as tmp:
+            file = Path(tmp)/'cae.pt'
+            torch.save(CAE().state_dict(), file)
+            da = OnlineDeepAugmentor(file, 1., 'cpu', 64, resample_scope='batch',
+                                     skip_global_flip=True)
+            sa = OnlineStyleAugmentor(device='cpu')
+            c = recipe('AUGMENT.DEFAULT_FLARE','True','AUGMENT.RANDOM_TEXTURE.PROB','1.0',
+                       'AUGMENT.DEEPAUGMENT.PROB','1.0')
+            pipeline = StyleBeforeAugment(c, sa, da, workers=1, device='cpu', seed=10)
+            calls = []
+            for name, mod in [('cae', da.cae), ('style', sa.ghiasi)]:
+                mod.register_forward_hook(lambda m, x, y, n=name: calls.append(n))
+            try:
+                batch = torch.randint(256, (2,3,64,64), dtype=torch.uint8)
+                boxes = torch.tensor([[4.,8.,50.,49.]]).repeat(2,1)
+                out, targets = next(iter(pipeline.wrap([(batch, {'boundingbox': boxes})])))
+                self.assertEqual(calls, ['cae','cae','style'])
+                self.assertEqual(da.latent_counts.sum(), 2)
+                self.assertEqual(out.dtype, torch.float32)
+                self.assertTrue(torch.isfinite(out).all() and out.std() > 0)
+                torch.testing.assert_close(targets['boundingbox'], boxes)
+            finally:
+                pipeline.close()
+
+    def test_pose_breakdown(self):
+        r = np.array([151., 21., 30., 31.])
+        t = np.array([2., 15., 1., .1])
+        p = np.deg2rad(r) + t
+        row = pose_breakdown(p, r, t)
+        self.assertEqual((row['fail30'], row['fail150'], row['t_only_count']), (2, 1, 1))
+        self.assertEqual(row['t_max_index0'], 1)
+        self.assertAlmostEqual(row['tail_contribution'], (p[0] + p[3])/4)
+        self.assertAlmostEqual(row['t_only_contribution'], p[1]/4)
+        self.assertAlmostEqual(row['other_contribution'], p[2]/4)
+
+    def test_geometry_and_scoring(self):
+        xyz = load_tango_3d_keypoints('src/utils/models/tangoPoints.mat')
+        K = np.array([[2750.,0,960],[0,2750.,600],[0,0,1.]])
+        dist = np.array([-.12,.06,.002,-.001,0.01])
+        camera = dict(cameraMatrix=K, distCoeffs=dist)
+        rot = Rotation.from_rotvec([.32,-.21,.51])
+        q = rot.as_quat()[[3,0,1,2]]
+        t = np.array([.38,-.3,6.4])
+        px = cv2.projectPoints(xyz, rot.as_rotvec(), t, K, dist)[0].reshape(-1,2)
+        np.testing.assert_allclose(px, project_keypoints(q,t,K,dist,xyz).T, atol=.001)
+        with tempfile.TemporaryDirectory() as tmp:
+            c = recipe('DATASET.ROOT', tmp, 'DATASET.ROI.KEEP_KEYPOINTS','True',
+                       'TEST.PNP_RANSAC','True','TEST.HEATMAP_THRESHOLD','100.0',
+                       'TRAIN.IMAGES_PER_GPU','1')
+            uv = px / [1920,1200]
+            for path in (c.TRAIN.TRAIN_CSV, c.TEST.TEST_CSV):
+                root = Path(tmp)/c.DATASET.DATANAME
+                target = root/path
+                target.parent.mkdir(parents=True)
+                images = target.parent.parent/'images'
+                images.mkdir()
+                with target.open('w',newline='') as fh:
+                    for name in ('toy.png','toy2.png'):
+                        cv2.imwrite(str(images/name), np.zeros((1200,1920), np.uint8))
+                        csv.writer(fh).writerow([name, *uv.min(0), *uv.max(0), *q, *t, 0, 0, *uv.ravel()])
+            train = get_dataloader(c, 'train').dataset
+            with patch('random.uniform', side_effect=lambda lo, hi: lo):
+                _, raw = train[0]
+            self.assertTrue((raw['keypoints'] >= -1e-6).all())
+            self.assertTrue((raw['keypoints'] <= 447/448 + 1e-6).all())
+            # 同一极限平移，r 只改变出框点的监督，保留原图像仿射。
+            crops = []
+            for reflect in ('True', 'False'):
+                variant = recipe('DATASET.ROOT', tmp, 'DATASET.ROI.REFLECT_KEYPOINTS', reflect)
+                ds = get_dataloader(variant, 'train').dataset
+                with patch('random.uniform', side_effect=lambda lo, hi: lo):
+                    crops.append(ds[0][1])
+            base, no_fold = crops
+            for key in ('roi_affine', 'keypoints'):
+                torch.testing.assert_close(base[key], no_fold[key])
+            outside = (base['keypoints'] > 1).any(dim=1)
+            self.assertTrue(outside.any())
+            torch.testing.assert_close(base['heatmap'][~outside], no_fold['heatmap'][~outside])
+            self.assertGreater(base['heatmap'][outside].max(), no_fold['heatmap'][outside].max())
+            loader = get_dataloader(c, 'test')
+            images, labels = next(iter(loader))
+            gt = labels['keypoints'][0].numpy()
+            hm = torch.from_numpy(train.target_generators[0](gt))
+            model = HeadEnsemble([Fixed(hm*0.5), Fixed(hm*1.5)])
+            torch.testing.assert_close(model(images)[0][0], hm)
+            with patch('cv2.solvePnPRansac', side_effect=AssertionError('RANSAC')):
+                score = do_valid(0,c,model,loader,camera,xyz,log_dir=tmp,show_progress=False)
+            self.assertLess(score, .001)
+            mat = loadmat(Path(tmp)/'lightbox'/'per_sample_performance.mat')
+            summary(Path(tmp)/'lightbox', 2)
+            self.assertLess(mat['dark_error_px'].max(), .05)
+            np.testing.assert_allclose(mat['points_original_px'][0], px, atol=.1)
+            with patch('cv2.solvePnP',return_value=(False,None,None)), self.assertRaises(RuntimeError):
+                do_valid(0,c,model,loader,camera,xyz,show_progress=False)
+            self.assertEqual(speed_score(t,-q,t,q,theta_q=.169,theta_t=.002173)[2], 0.)
+            t2 = t + [0,0,.005]
+            self.assertEqual(speed_score(t2,q,t,q,theta_q=.169,theta_t=.002173)[2],0.)
+            self.assertGreater(speed_score(t2,q,t,q,applyThreshold=False)[2],0.)
+
+    def test_preprocessing(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            xyz_file = Path('src/utils/models/tangoPoints.mat').resolve()
+            root = Path(tmp)/'speedplusv2'
+            (root/'sunlamp').mkdir(parents=True)
+            K = np.array([[2700.,0,960],[0,2700.,600],[0,0,1.]])
+            dist = np.zeros(5)
+            camera = dict(cameraMatrix=K.tolist(), distCoeffs=dist.tolist(),
+                          Nu=1920, Nv=1200, ppx=.00001, fx=.027)
+            (root/'camera.json').write_text(json.dumps(camera))
+            label = dict(filename='toy.png', q_vbs2tango_true=[1.,0,0,0],
+                         r_Vo2To_vbs_true=[.1,.2,7.])
+            (root/'sunlamp/test.json').write_text(json.dumps([label]))
+            args = ['preprocess.py','--cfg','configs/zznet-S-baseline.yaml',
+                    '--jsonfile','sunlamp/test.json','--labels-only',
+                    'DATASET.ROOT',tmp,'DATASET.KEYPOINTS',str(xyz_file)]
+            with patch('sys.argv',args), patch.object(preprocess,'cfg',cfg.clone()):
+                preprocess.main()
+                with self.assertRaises(FileExistsError):
+                    preprocess.main()
+            self.assertFalse((root/'sunlamp/images_448x448_RGB').exists())
+            check_split(root,'sunlamp','test',1,K,dist,load_tango_3d_keypoints(xyz_file),
+                        np.array([1920,1200]))
+
+    def test_warmup_and_clip(self):
+        class Scalar(torch.nn.Module):
+            def __init__(self):
+                super().__init__()
+                self.w = torch.nn.Parameter(torch.ones(()))
+
+            def forward(self, x, **kwargs):
+                y = self.w * 5
+                return y, {'hmap': y.detach()}
+
+        for cap in (0.,1.):
+            model = Scalar()
+            c = recipe('TRAIN.CLIP_GRAD_NORM',str(cap))
+            opt = get_optimizer(c, model)
+            lrs = []
+            opt.register_step_pre_hook(lambda obj, a, k: lrs.append(obj.param_groups[0]['lr']))
+            stats, _ = do_train(0,c,model,[(torch.ones(1),{})]*2,opt)
+            self.assertEqual(lrs,[.0005,.001])
+            self.assertEqual(stats['clip_fraction'],cap)
+            self.assertAlmostEqual(float(model.w.grad), cap or 5., places=5)
+
+    def test_guards(self):
+        with self.assertRaises(ValueError):
+            list(make_jobs('jr', 'train', [2025]))
+        for key, value in [('DATASET.UDP','False'), ('TEST.POSE_PROTOCOL','typo'),
+                           ('TRAIN.CLIP_GRAD_NORM','-1.0')]:
+            with self.assertRaises(ValueError):
+                recipe(key, value)
+        with tempfile.TemporaryDirectory() as tmp:
+            c = recipe('OUTPUT_DIR',tmp,'TEST.MODEL_FILE','missing.pth')
+            best = Path(tmp)/c.EXP_NAME/'model_best.pth.tar'
+            best.parent.mkdir()
+            best.touch()
+            with self.assertRaises(FileNotFoundError):
+                resolve_weights(c)
+
+
+if __name__ == '__main__':
+    torch.set_num_threads(4)
+    unittest.main(verbosity=2)

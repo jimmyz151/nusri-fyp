@@ -12,8 +12,6 @@ from os.path import join
 from pathlib import Path
 from yacs.config import CfgNode as CN
 
-from .efficientdet import EFFICIENTDET_EXTRAS
-
 _C = CN()
 
 # ------------------------------------------------------------------------------ #
@@ -54,23 +52,24 @@ _C.DATASET = CN()
 _C.DATASET.ROOT      = '/opt/data/private/SPEED+'  # Parent of speedplusv2/
 _C.DATASET.DATANAME  = 'speedplusv2'                         # Dataset name
 _C.DATASET.CAMERA    = 'camera.json'                        # .json file containing camera parameters
-_C.DATASET.KEYPOINTS = '/opt/data/private/speNet/utils/models/tangoPoints.mat'  # [3 x N] keypoints (m)
-_C.DATASET.CADMODEL  = 'models/tango.ply'                   # .ply file containing target 3D model
+_C.DATASET.KEYPOINTS = '/opt/data/private/zznet/src/utils/models/tangoPoints.mat'  # [3 x N] keypoints (m)
+_C.DATASET.CADMODEL  = 'models/tango.ply'                   # Legacy: CAD model path, unused by the heatmap path
 
 # - Dataset characteristics
 _C.DATASET.NUM_KEYPOINTS   = 11                             # Number of keypoints to detect
-_C.DATASET.NUM_ANCHORS     = 9                              # Number of anchors for bounding box
-_C.DATASET.MAX_NUM_OBJECTS = 1                              # Duh
+_C.DATASET.NUM_ANCHORS     = 9                              # Legacy anchor count, unused after the 2026-12-13 cleanup
+_C.DATASET.MAX_NUM_OBJECTS = 1                              # Legacy single-object count
 
 # - I/O
 _C.DATASET.IMAGE_SIZE  = [1920, 1200]                       # Original image size [W, H]
 _C.DATASET.INPUT_SIZE  = [768, 512]                         # Input size to CNN [W, H]
-_C.DATASET.OUTPUT_SIZE = [4, 8, 16, 32]                     # Reduce factor w.r.t. input_size at each feature level
+_C.DATASET.OUTPUT_SIZE = [4]                                # Stride of the heatmap target w.r.t. input
 
 # - Head-specific
 _C.DATASET.SIGMA = 2                                        # Heatmap Gaussian kernel parameter
-_C.DATASET.UDP   = False                                    # Unbiased data processing: sub-pixel
-                                                            # heatmap target & parabola decoding
+_C.DATASET.UDP   = False                                    # Huang UDP: unit-length scale (size-1)
+                                                            # and DARK on the log-heatmap.
+                                                            # False keeps integer heatmap peaks.
 
 # - ROI crops (official GT RoI: min/max box of the 11 projected keypoints)
 _C.DATASET.ROI = CN()
@@ -80,9 +79,19 @@ _C.DATASET.ROI.K_MIN        = 1.0                           # Training expand fa
 _C.DATASET.ROI.K_MAX        = 1.5                           # Training expand factor, upper bound
 _C.DATASET.ROI.VAL_K        = 1.2                           # Deterministic expand factor for validation
 _C.DATASET.ROI.CENTER_JITTER = 0.0                          # Training center shift, fraction of box side
+_C.DATASET.ROI.KEEP_KEYPOINTS = False                      # 训练平移只用可容纳全部点的余量
+_C.DATASET.ROI.REFLECT_KEYPOINTS = True                     # Fold out-of-RoI points with reflect-101.
+                                                            # False keeps the Gaussian center outside
+                                                            # and writes only the overlapping tail.
+_C.DATASET.ROI.CROP_BORDER  = 'reflect101'                  # crop_resize pad: 'reflect101' or
+                                                            # 'constant' (fill 0). Labels stay on
+                                                            # REFLECT_KEYPOINTS. Ignored when
+                                                            # CROP_MODE is 'krn'.
+_C.DATASET.ROI.CROP_MODE    = 'warp'                        # 'warp': affine pad. 'krn': int(),
+                                                            # clamp into the frame, resized_crop.
 _C.DATASET.ROI.MIN_SIDE     = 64                            # Minimum ROI side in original pixels
 _C.DATASET.ROI.IMAGE_DIR    = 'images'                      # Original-resolution images
-_C.DATASET.ROI.MASK_DIR     = 'masks'                       # Original-resolution masks
+_C.DATASET.ROI.MASK_DIR     = 'masks'                       # Legacy mask folder, unused by the heatmap path
 
 # ------------------------------------------------------------------------------ #
 # Training-related parameters
@@ -102,13 +111,14 @@ _C.TRAIN.WD        = 0.0001                                 # Weight decay facto
 _C.TRAIN.GAMMA1    = 0.9                                    # Momentum factor
 _C.TRAIN.GAMMA2    = 0.0                                    # Secondary momentum factor for Adam optimizers
 _C.TRAIN.ADAM_EPS  = None                                   # Adam/AdamW eps; None keeps the legacy 1e-4 when FP16
+_C.TRAIN.CLIP_GRAD_NORM = 1.0                               # 全局梯度范数上限，0.0 仅记录
 
 # - Epochs
 _C.TRAIN.BEGIN_EPOCH = 0
 _C.TRAIN.END_EPOCH   = 100
 _C.TRAIN.VALID_FREQ  = 20
 _C.TRAIN.VALID_FRACTION = None                              # Fraction of validation set on which inference is conducted
-_C.TRAIN.SAVE_LAST_EPOCHS = 0                               # 0: only best/final; N>0: also save model_e{NN}.pth.tar for the last N epochs
+_C.TRAIN.SAVE_LAST_EPOCHS = 0                               # 0: only best/final; N>0: also archive model_e{NN}.pth.tar for the last N epochs. Does not select the reported weight.
 
 # - Batches
 _C.TRAIN.IMAGES_PER_GPU = 32                                # Batch size PER GPU, NOT across all GPUs!
@@ -116,10 +126,11 @@ _C.TRAIN.SHUFFLE        = True
 _C.TRAIN.WORKERS        = 4
 _C.TRAIN.AUGMENT_WORKERS = 4                                # 进程数，用于 style-first 的像素增强
 _C.TRAIN.AUGMENT_PREFETCH = 1                               # 预取 batch 数：>1 时下一批的 GPU 增强与当前批的像素增强重叠
-_C.TRAIN.FREEZE_BACKBONE = False                            # 微调探针：冻结骨干特征，只训练 neck/heads
+_C.TRAIN.FREEZE_BACKBONE = False                            # 微调探针：冻结骨干特征，只训练 head（ViT 路径不支持）
 
 # - TensorBoard (rank 0 only, results/tensorboard/<EXP_NAME>; failure never stops training)
 _C.TRAIN.TENSORBOARD = True
+_C.TRAIN.TENSORBOARD_ALL = False                             # False: 只写关键曲线（见 train.py TB_KEY_TAGS）；True: 记录全部标量
 
 # - Mixed precision
 _C.TRAIN.AMP_DTYPE = 'fp16'                                  # 'fp16' or 'bf16'
@@ -158,14 +169,24 @@ _C.AUGMENT.FORCE_GRAYSCALE_INPUT = False
 # - RandAugment-style random operation subset (SPNv3)
 _C.AUGMENT.RANDAUGMENT   = False                            # Use N random operations from the SPNv3 table
 _C.AUGMENT.RANDAUGMENT_N = 5                                # Number of operations per training sample
+_C.AUGMENT.DEFAULT_FLARE = False                            # 表 1 原生光斑参数，仅将中心限制在框内
 
 # - RandConv (random convolution blending, SPNv3)
 _C.AUGMENT.APPLY_RANDOM_CONV = False
 _C.AUGMENT.RANDOM_CONV_PROB  = 0.5
+_C.AUGMENT.RANDCONV_FIRST    = False                    # True: RandConv before DeepAugment and Style.
+                                                        # Kernel stays RandomConv. Default keeps
+                                                        # DeepAugment -> Style -> RandConv.
+_C.AUGMENT.RANDCONV_MIX      = False                    # True: Xu RC_mix (kxk x 3x3, N(0, 1/(3k^2)),
+                                                        # alpha ~ U(0,1), no whitening).
+                                                        # After style on [0, 1], unless RANDCONV_FIRST
+                                                        # (then on the original uint8 frame).
 
 # - DeepAugment (CAE weight perturbation, SPNv3)
 _C.AUGMENT.DEEPAUGMENT = CN()
 _C.AUGMENT.DEEPAUGMENT.ENABLE     = False
+_C.AUGMENT.DEEPAUGMENT.SKIP_GLOBAL_FLIP = False             # option 5 保留二值化，跳过全通道翻转
+_C.AUGMENT.DEEPAUGMENT.SHIFT_ONLY = False                   # option 8 仅平移，旧实验另叠加中心值
 _C.AUGMENT.DEEPAUGMENT.PROB       = 0.5
 _C.AUGMENT.DEEPAUGMENT.WEIGHTS    = 'checkpoints/pretrained/deepaugment_cae.pth'
 _C.AUGMENT.DEEPAUGMENT.INPUT_SIZE = 512                     # CAE was trained at 512x512
@@ -182,16 +203,19 @@ _C.AUGMENT.DEEPAUGMENT.RESAMPLE_SCOPE = 'image'             # 'image': resample 
 # ------------------------------------------------------------------------------ #
 _C.TEST = CN()
 _C.TEST.MODEL_FILE = ''                                     # Location of model weights (.pth.tar) w.r.t. OUTPUT_DIR
-                                                            # If not provided, the default path is constructed according to
-                                                            #       EXP_NAME/model_best.pth.tar
+                                                            # If not provided: model_final.pth.tar for zznet-S
+                                                            #       (vitpose_vits16), model_best.pth.tar otherwise
 _C.TEST.ENSEMBLE_MODELS = []                                # 多 session 热图集成（论文 †）：权重列表；非空时忽略 MODEL_FILE
+_C.TEST.ENSEMBLE_DIAGNOSTIC = False                         # 仅诊断：为 zznet-S 放行热图集成。要求 EXP_NAME 含
+                                                            # '_ensdiag'、POSE_PROTOCOL=spnv3 且其余仍是单模型口径；
+                                                            # 结果写入同名诊断目录，不进 report 的上报口径
 _C.TEST.IMAGES_PER_GPU = 1                                  # Batch size (only 1 is supported)
 _C.TEST.HEAD = ['heatmap']                                  # Which prediction heads to evaluate?
 _C.TEST.HEATMAP_THRESHOLD = 0.5                             # Keypoints detection threshold
 _C.TEST.PNP_RANSAC = False                                  # Robust PnP (RANSAC); False = official SPNv2 protocol (plain EPnP)
 _C.TEST.POSE_PROTOCOL = 'spnv2'                             # 'spnv2': 阈值筛点 + z/FOV 拒识（旧口径）
-                                                            # 'spnv3': 论文口径（全热图峰值 + UDP + EPnP，不拒识）
-_C.TEST.BBOX_THRESHOLD    = 0.5                             # Bounding box detection threshold
+                                                            # 'spnv3': 论文口径（全热图峰值 + Huang UDP + EPnP，不拒识）
+_C.TEST.BBOX_THRESHOLD    = 0.5                             # Legacy bbox threshold, unused after the cleanup
 _C.TEST.TEST_CSV = 'lightbox/splits/lightbox.csv'           # CSV file to containing images to test on
 
 # - Thresholds for SPEED metric (SPEED+ lightbox, sunlamp)
@@ -205,12 +229,12 @@ _C.TEST.PROBE_FREQ = 4                                      # run every N epochs
 _C.TEST.PROBE_MIN_FREE_MB = 1024                            # skip probe if GPU free memory is below this
 
 # ------------------------------------------------------------------------------ #
-# ODR-related parameters
+# Legacy ODR parameters (the adapter was removed on 2026-12-13)
 # ------------------------------------------------------------------------------ #
 _C.ODR = CN()
-_C.ODR.MIN_ENTROPY       = False                            # Perform ODR?
-_C.ODR.NUM_TRAIN_SAMPLES = 1024                             # Total number of samples to observe
-_C.ODR.IMAGES_PER_BATCH  = 4                                # Batch size for updating BN layer statistics
+_C.ODR.MIN_ENTROPY       = False                            # Legacy, no-op
+_C.ODR.NUM_TRAIN_SAMPLES = 1024                             # Legacy, no-op
+_C.ODR.IMAGES_PER_BATCH  = 4                                # Legacy, no-op
 
 # ------------------------------------------------------------------------------ #
 # Model-related parameters
@@ -219,24 +243,25 @@ _C.MODEL = CN()
 _C.MODEL.PRETRAIN_FILE     = None                           # Path to pre-trained model to load
 _C.MODEL.PRETRAIN_STRICT   = True                           # 是否严格匹配 PRETRAIN_FILE 的 state_dict
 _C.MODEL.PRETRAIN_HEAD_NAMES = None                         # 源权重的头顺序，用于按名字重排 heads.<i>
-_C.MODEL.EFFICIENTDET_PHI  = 0                              # EfficientNet scaling parameter
+_C.MODEL.EFFICIENTDET_PHI  = 0                              # Legacy, no-op
 _C.MODEL.FIND_UNUSED_PARAM = False                          # See find_unused_parameters argument of
                                                             # torch.nn.parallel.DistributedDataParallel
 
-# - Normalization layers
-_C.MODEL.USE_GROUPNORM_BACKBONE = False                     # Use GroupNorm in the backbone?
-_C.MODEL.USE_GROUPNORM_HEADS    = False                     # Use GroupNorm in the prediction heads?
-_C.MODEL.GROUPNORM_SIZE = 16                                # Group size in the prediction heads
-                                                            # - For backbone, size is fixed depending on PHI
+# - Normalization layers (legacy, no-op on the ViT path)
+_C.MODEL.USE_GROUPNORM_BACKBONE = False                     # Legacy, no-op
+_C.MODEL.USE_GROUPNORM_HEADS    = False                     # Legacy, no-op
+_C.MODEL.GROUPNORM_SIZE = 16                                # Legacy, no-op
 
 # - Backbone
 _C.MODEL.BACKBONE = CN()
-_C.MODEL.BACKBONE.NAME = 'efficientdet_d3'                  # Name of the backbone: 'efficientdet_d#'
-_C.MODEL.BACKBONE.PRETRAINED = None                         # Pre-trained model for the backbone only
-_C.MODEL.BACKBONE.USE_OUTPUT_LN = True                      # ConvNeXt: 是否在各级输出后加 LN 再送 BiFPN
+_C.MODEL.BACKBONE.NAME = 'vitpose_vits16'                   # 'vitpose_vits16' (main) or 'vitpose_vitb16' (history)
+_C.MODEL.BACKBONE.PRETRAINED = None                         # Local checkpoint (.pth/.safetensors) or timm tag
+_C.MODEL.BACKBONE.USE_OUTPUT_LN = True                      # Legacy, no-op
 _C.MODEL.BACKBONE.VIT_BACKEND = 'timm'                      # ViTPose: 'timm' or 'torchvision'
-_C.MODEL.BACKBONE.VIT_MODEL_NAME = 'deit3_base_patch16_224' # timm architecture name
-_C.MODEL.BACKBONE.EXTRA = CN(new_allowed=True)
+_C.MODEL.BACKBONE.VIT_MODEL_NAME = 'deit3_small_patch16_224' # timm architecture name
+_C.MODEL.BACKBONE.POS_EMBED_ANTIALIAS = True                # timm bicubic 14x14 -> 28x28 antialias.
+                                                            # False is the DeiT resize without antialias.
+_C.MODEL.BACKBONE.EXTRA = CN(new_allowed=True)              # Legacy, unused after the cleanup
 
 # - Heads
 _C.MODEL.HEAD = CN()
@@ -244,13 +269,17 @@ _C.MODEL.HEAD.NAMES = ['heatmap']                           # Prediction heads t
 _C.MODEL.HEAD.LOSS_HEADS = ['heatmap']                      # Prediction heads to TRAIN and compute loss
 _C.MODEL.HEAD.LOSS_FACTORS = [1.0]                          # Scaling factors for losses from each prediction heads
 _C.MODEL.HEAD.LOSS_NUMS = [2]                               # Number of loss items per each prediction head
-_C.MODEL.HEAD.HEATMAP_ARCH = 'efficientdet'                 # 'efficientdet' or 'vitpose'
+_C.MODEL.HEAD.HEATMAP_ARCH = 'vitpose'                      # Only 'vitpose' after the 2026-12-13 cleanup
 _C.MODEL.HEAD.VITPOSE_ACT = 'gelu'                          # ViTPose head activation: 'relu' or 'gelu'
-                                                            # default follows zznet_baseline (2026-12-01)
-_C.MODEL.HEAD.EFFICIENTPOSE_LOSS_FACTOR = None              # Loss scaling factors for EfficientPose head: [cls, bbox, pose]
-_C.MODEL.HEAD.ANCHOR_SCALE = None
-_C.MODEL.HEAD.ANCHOR_RATIO = None
-_C.MODEL.HEAD.POSE_REGRESSION_LOSS = 'transformation'       # Pose regression loss -- 'transformation' or 'speed'
+_C.MODEL.HEAD.VITPOSE_DECONV_KERNEL = 4                     # transposed-conv kernel: 2 (pad 0) or 4 (pad 1)
+                                                            # 4 matches the paper's 22.7M parameter count
+_C.MODEL.HEAD.VITPOSE_DECONV_BIAS = False                   # ConvTranspose2d bias, before LayerNorm.
+                                                            # False matches the ViTPose head.
+_C.MODEL.HEAD.VITPOSE_INIT = 'torch'                        # 'torch' or 'vitpose' (normal std=0.001)
+_C.MODEL.HEAD.EFFICIENTPOSE_LOSS_FACTOR = None              # Legacy, no-op
+_C.MODEL.HEAD.ANCHOR_SCALE = None                           # Legacy, no-op
+_C.MODEL.HEAD.ANCHOR_RATIO = None                           # Legacy, no-op
+_C.MODEL.HEAD.POSE_REGRESSION_LOSS = 'transformation'       # Legacy, no-op
 
 
 def update_config(cfg, args):
@@ -258,20 +287,11 @@ def update_config(cfg, args):
     cfg.merge_from_file(args.cfg)
     cfg.merge_from_list(args.opts)
 
-    # Load backbone model extras
-    if 'efficientdet' in cfg.MODEL.BACKBONE.NAME:
-        assert 'efficientdet_d' in cfg.MODEL.BACKBONE.NAME, \
-            "Only efficientdet's are supported at the moment."
-        cfg.MODEL.BACKBONE.EXTRA = EFFICIENTDET_EXTRAS[cfg.MODEL.BACKBONE.NAME]
-    elif 'convnext_bifpn' in cfg.MODEL.BACKBONE.NAME:
-        # ConvNeXt-T 自带 96/192/384/768 通道表，无需 EXTRA
-        pass
-    elif 'vitpose' in cfg.MODEL.BACKBONE.NAME:
-        # ViT-B/16 的通道表在 backbone 内部固定
-        pass
-    else:
+    # The 2026-12-13 cleanup leaves a single ViT + heatmap path.
+    if 'vitpose' not in cfg.MODEL.BACKBONE.NAME:
         raise AssertionError(
-            "Only efficientdet / convnext_bifpn / vitpose backbones are supported at the moment.")
+            "Only vitpose_vits16 (main) and vitpose_vitb16 (history) are supported; "
+            "the EfficientDet / ConvNeXt / BiFPN backbones were removed.")
 
     # Full paths to auxiliary files
     cfg.DATASET.CAMERA    = join(cfg.DATASET.ROOT, cfg.DATASET.DATANAME, cfg.DATASET.CAMERA)
@@ -291,6 +311,36 @@ def update_config(cfg, args):
             "AUGMENT.DEEPAUGMENT.RESAMPLE_SCOPE must be 'image' or 'batch'")
 
     # Assert types
+    roi = cfg.DATASET.ROI
+    for name, value in (
+        ('KEEP_KEYPOINTS', roi.KEEP_KEYPOINTS),
+        ('DEFAULT_FLARE', cfg.AUGMENT.DEFAULT_FLARE),
+        ('SKIP_GLOBAL_FLIP', cfg.AUGMENT.DEEPAUGMENT.SKIP_GLOBAL_FLIP),
+        ('SHIFT_ONLY', cfg.AUGMENT.DEEPAUGMENT.SHIFT_ONLY),
+    ):
+        if not isinstance(value, bool):
+            raise ValueError(f'{name} must be boolean')
+    if roi.KEEP_KEYPOINTS and not (roi.ENABLE and roi.CROP_MODE == 'warp'
+                                   and 1 <= roi.K_MIN <= roi.K_MAX and roi.CENTER_JITTER > 0):
+        raise ValueError('KEEP_KEYPOINTS requires warp RoI, jitter and K_MAX >= K_MIN >= 1')
+    if cfg.AUGMENT.DEFAULT_FLARE and not cfg.AUGMENT.RANDAUGMENT:
+        raise ValueError('DEFAULT_FLARE requires RANDAUGMENT')
+    if cfg.AUGMENT.DEEPAUGMENT.SKIP_GLOBAL_FLIP and not cfg.AUGMENT.DEEPAUGMENT.ENABLE:
+        raise ValueError('SKIP_GLOBAL_FLIP requires DEEPAUGMENT')
+    if cfg.AUGMENT.DEEPAUGMENT.SHIFT_ONLY and not cfg.AUGMENT.DEEPAUGMENT.ENABLE:
+        raise ValueError('SHIFT_ONLY requires DEEPAUGMENT')
+    if not 0 <= cfg.TRAIN.CLIP_GRAD_NORM < float('inf'):
+        raise ValueError('CLIP_GRAD_NORM must be finite and nonnegative')
+    if cfg.TEST.POSE_PROTOCOL not in ('spnv2', 'spnv3'):
+        raise ValueError('Unknown TEST.POSE_PROTOCOL')
+    if cfg.TEST.POSE_PROTOCOL == 'spnv3':
+        if not (cfg.DATASET.UDP and roi.ENABLE and roi.VAL_K == 1.2
+                and cfg.TEST.HEAD == ['heatmap'] and cfg.DATASET.NUM_KEYPOINTS == 11):
+            raise ValueError('spnv3 requires UDP, 11 keypoints, heatmap only and RoI x1.2')
+        if (cfg.TEST.SPEED_THRESHOLD_Q, cfg.TEST.SPEED_THRESHOLD_T) != (0.169, 0.002173):
+            raise ValueError('spnv3 requires the SPEED+ HIL thresholds from Eq. 4')
+        if cfg.DATASET.SIGMA <= 0:
+            raise ValueError('Heatmap sigma must be positive')
     if not isinstance(cfg.DATASET.OUTPUT_SIZE, (list, tuple)):
         cfg.DATASET.OUTPUT_SIZE = [cfg.DATASET.OUTPUT_SIZE]
     if not isinstance(cfg.MODEL.HEAD.NAMES, (list, tuple)):
@@ -298,18 +348,34 @@ def update_config(cfg, args):
     if not isinstance(cfg.MODEL.HEAD.LOSS_FACTORS, (list, tuple)):
         cfg.MODEL.HEAD.LOSS_FACTORS = [cfg.MODEL.HEAD.LOSS_FACTORS]
 
-    if cfg.MODEL.HEAD.POSE_REGRESSION_LOSS not in ['speed', 'transformation']:
-        raise ValueError('Pose regression loss must be either transformation or speed')
-
     if cfg.DATASET.ROI.BOX_SOURCE != 'keypoints':
         raise ValueError(
             "DATASET.ROI.BOX_SOURCE must be 'keypoints' (official GT bbox = "
             "11-keypoint min/max); the mask / annotation-box RoI has been removed")
+    if not isinstance(cfg.DATASET.ROI.REFLECT_KEYPOINTS, bool):
+        raise ValueError('DATASET.ROI.REFLECT_KEYPOINTS must be True or False')
+    if str(cfg.DATASET.ROI.CROP_BORDER) not in ('reflect101', 'constant'):
+        raise ValueError(
+            "DATASET.ROI.CROP_BORDER must be 'reflect101' or 'constant'")
+    if str(cfg.DATASET.ROI.CROP_MODE) not in ('warp', 'krn'):
+        raise ValueError("DATASET.ROI.CROP_MODE must be 'warp' or 'krn'")
+    if str(cfg.DATASET.ROI.CROP_MODE) == 'krn' and cfg.DATASET.ROI.REFLECT_KEYPOINTS:
+        raise ValueError(
+            "DATASET.ROI.CROP_MODE 'krn' keeps out-of-frame axes outside "
+            "[0, 1]; set DATASET.ROI.REFLECT_KEYPOINTS False")
 
-    if cfg.MODEL.HEAD.HEATMAP_ARCH not in ['efficientdet', 'vitpose']:
-        raise ValueError("MODEL.HEAD.HEATMAP_ARCH must be 'efficientdet' or 'vitpose'")
+    if cfg.MODEL.HEAD.HEATMAP_ARCH != 'vitpose':
+        raise ValueError("MODEL.HEAD.HEATMAP_ARCH must be 'vitpose'")
+    if cfg.MODEL.HEAD.NAMES != ['heatmap'] or cfg.MODEL.HEAD.LOSS_HEADS != ['heatmap']:
+        raise ValueError('Only a single heatmap head is supported')
     if cfg.MODEL.HEAD.VITPOSE_ACT not in ['relu', 'gelu']:
         raise ValueError("MODEL.HEAD.VITPOSE_ACT must be 'relu' or 'gelu'")
+    if int(cfg.MODEL.HEAD.VITPOSE_DECONV_KERNEL) not in (2, 4):
+        raise ValueError('MODEL.HEAD.VITPOSE_DECONV_KERNEL must be 2 or 4')
+    if not isinstance(cfg.MODEL.HEAD.VITPOSE_DECONV_BIAS, bool):
+        raise ValueError('MODEL.HEAD.VITPOSE_DECONV_BIAS must be True or False')
+    if cfg.MODEL.HEAD.VITPOSE_INIT not in ('torch', 'vitpose'):
+        raise ValueError("MODEL.HEAD.VITPOSE_INIT must be 'torch' or 'vitpose'")
     if cfg.TRAIN.ADAM_EPS is not None and float(cfg.TRAIN.ADAM_EPS) <= 0:
         raise ValueError('TRAIN.ADAM_EPS must be positive or None')
 
@@ -318,13 +384,66 @@ def update_config(cfg, args):
         raise ValueError('HEATMAP_ARCH=vitpose requires a vitpose backbone')
 
     if 'vitpose' in cfg.MODEL.BACKBONE.NAME:
+        if cfg.DATASET.OUTPUT_SIZE[0] != 4 or any(s <= 0 or s % 16 for s in cfg.DATASET.INPUT_SIZE):
+            raise ValueError('ViTPose requires stride 4 targets and inputs divisible by 16')
         if cfg.MODEL.HEAD.HEATMAP_ARCH != 'vitpose':
             raise ValueError('vitpose backbone requires HEATMAP_ARCH=vitpose')
         if cfg.MODEL.BACKBONE.VIT_BACKEND not in ['timm', 'torchvision']:
             raise ValueError("MODEL.BACKBONE.VIT_BACKEND must be 'timm' or 'torchvision'")
 
+    if cfg.TEST.ENSEMBLE_DIAGNOSTIC:
+        # 诊断闸门：显式打开才放行 zznet-S 的热图集成；名称带标记，保证与上报目录可区分。
+        # 这不是放宽上报口径——不打开此键时，下面的单模型约束完全不变。
+        if cfg.MODEL.BACKBONE.NAME != 'vitpose_vits16':
+            raise ValueError('ENSEMBLE_DIAGNOSTIC is for zznet-S only; '
+                             'B runs use plain ENSEMBLE_MODELS')
+        if not cfg.TEST.ENSEMBLE_MODELS:
+            raise ValueError('ENSEMBLE_DIAGNOSTIC requires ENSEMBLE_MODELS')
+        if '_ensdiag' not in cfg.EXP_NAME:
+            raise ValueError("ENSEMBLE_DIAGNOSTIC requires '_ensdiag' in EXP_NAME; "
+                             'reported runs stay single-model')
+
+    if cfg.MODEL.BACKBONE.NAME == 'vitpose_vits16':
+        bb, head = cfg.MODEL.BACKBONE, cfg.MODEL.HEAD
+        if bb.VIT_BACKEND != 'timm' or bb.VIT_MODEL_NAME != 'deit3_small_patch16_224':
+            raise ValueError('vitpose_vits16 requires timm deit3_small_patch16_224')
+        if bb.PRETRAINED and not str(bb.PRETRAINED).endswith(('.pth', '.safetensors')):
+            raise ValueError('Use the pinned DeiT III S .pth or .safetensors file')
+        if (cfg.TEST.POSE_PROTOCOL != 'spnv3'
+                or (cfg.TEST.ENSEMBLE_MODELS and not cfg.TEST.ENSEMBLE_DIAGNOSTIC)
+                or cfg.TEST.PROBE_ENABLE or cfg.ODR.MIN_ENTROPY
+                or head.NAMES != ['heatmap'] or head.LOSS_HEADS != ['heatmap']
+                or head.LOSS_FACTORS != [1.0] or cfg.MODEL.PRETRAIN_FILE
+                or cfg.TRAIN.FREEZE_BACKBONE):
+            raise ValueError('zznet-S requires a single fully fine-tuned heatmap model, '
+                             'strict spnv3, no HIL probe, ODR or ensemble')
+        if (cfg.TRAIN.TRAIN_CSV != 'synthetic/labels/train.csv'
+                or cfg.TRAIN.VAL_CSV != 'synthetic/labels/validation.csv'):
+            raise ValueError('zznet-S training and validation require synthetic splits')
+
     if cfg.TRAIN.AMP_DTYPE not in ['fp16', 'bf16']:
         raise ValueError("TRAIN.AMP_DTYPE must be 'fp16' or 'bf16'")
+
+    if not isinstance(cfg.AUGMENT.RANDCONV_FIRST, bool):
+        raise ValueError('AUGMENT.RANDCONV_FIRST must be True or False')
+    if cfg.AUGMENT.RANDCONV_FIRST:
+        if not cfg.AUGMENT.APPLY_RANDOM_CONV:
+            raise ValueError('RANDCONV_FIRST requires APPLY_RANDOM_CONV')
+        if not (cfg.AUGMENT.DEEPAUGMENT.ENABLE or
+                cfg.AUGMENT.ONLINE_TEXTURE_BEFORE_AUGMENT):
+            raise ValueError(
+                'RANDCONV_FIRST requires DeepAugment or style-before augment')
+    if not isinstance(cfg.AUGMENT.RANDCONV_MIX, bool):
+        raise ValueError('AUGMENT.RANDCONV_MIX must be True or False')
+    if cfg.AUGMENT.RANDCONV_MIX:
+        if not cfg.AUGMENT.APPLY_RANDOM_CONV:
+            raise ValueError('RANDCONV_MIX requires APPLY_RANDOM_CONV')
+        if not (cfg.AUGMENT.DEEPAUGMENT.ENABLE or
+                cfg.AUGMENT.ONLINE_TEXTURE_BEFORE_AUGMENT):
+            raise ValueError(
+                'RANDCONV_MIX requires DeepAugment or style-before augment')
+    if not isinstance(cfg.MODEL.BACKBONE.POS_EMBED_ANTIALIAS, bool):
+        raise ValueError('MODEL.BACKBONE.POS_EMBED_ANTIALIAS must be True or False')
 
     if cfg.AUGMENT.ONLINE_TEXTURE_BEFORE_AUGMENT:
         if not cfg.AUGMENT.ONLINE_TEXTURE:

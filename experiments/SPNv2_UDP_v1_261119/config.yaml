@@ -19,7 +19,7 @@ DATASET:
   ROOT: '/opt/data/private/SPEED+'
   DATANAME: 'speedplusv2'
   CAMERA: 'camera.json'
-  KEYPOINTS: '/opt/data/private/speNet/src/utils/models/tangoPoints.mat'
+  KEYPOINTS: '/opt/data/private/zznet/src/utils/models/tangoPoints.mat'
   CADMODEL: 'models/tango.ply'
   IMAGE_SIZE: [1920, 1200]
   INPUT_SIZE: [768, 512]

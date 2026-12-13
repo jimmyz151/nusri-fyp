@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
-"""speNet hooks 初版。
+"""zznet hooks 初版。
 
 只做两件事：
 
 1. 只拦模型自己的 shell。这个 hook 不经过你在终端里手动执行的命令。
-   模型执行 train.py（python / torchrun / accelerate / $PY，含 nohup、
-   env 前缀、bash -c 和 script -c）时，只有命令行把 TRAIN.END_EPOCH
-   设为 1 才放行，这是单轮探测。没有这个覆盖，或最后一次覆盖不是 1，
-   返回 deny。import、nvidia-smi、probe 脚本和 test.py 不拦。
+   模型执行 train.py 或 test.py（python / torchrun / accelerate / $PY，含
+   nohup、setsid、env 前缀、bash -c 和 script -c）时返回 ask，用户确认后
+   才会跑。单轮 TRAIN.END_EPOCH 1 同样要确认。import、nvidia-smi 和不训练
+   的 probe 脚本不拦。
 2. 文件操作限制在 /opt/data/private 内。
    - Write / StrReplace / Delete / EditNotebook，以及 shell 的改、删、移动、
      cd、重定向：外面的路径直接 deny。
@@ -50,7 +50,7 @@ IMAGE_EXTS = {".jpg", ".jpeg", ".png", ".bmp", ".tif", ".tiff", ".webp", ".gif"}
 RECURSIVE_READERS = {"find", "rg", "grep", "egrep", "fgrep", "tree"}
 SEARCH_TOOLS = {"Grep", "Glob"}
 
-WRAPPERS = {"nohup", "nice", "time", "stdbuf", "env", "command"}
+WRAPPERS = {"nohup", "nice", "time", "stdbuf", "env", "command", "setsid"}
 INTERPRETERS = {
     "python",
     "python3",
@@ -169,11 +169,11 @@ def deny_dataset() -> dict:
     )
 
 
-def deny_train() -> dict:
+def ask_run(kind: str) -> dict:
     return decide(
-        "deny",
-        "已拒绝：正式训练不能由模型启动。TRAIN.END_EPOCH 1 的单轮探测可以直接跑。",
-        "不要执行正式训练的 train.py，也不要把探测改写成更多 epoch。全量训练只由 train-runner 打印命令，交给用户在终端里自己跑；用户手动执行的命令不经过这个 hook。TRAIN.END_EPOCH 1、src/tools/probe_*.py 和子集 test.py 可以执行。",
+        "ask",
+        f"这条命令会启动{kind}，确认后才会跑。",
+        "可以执行训练或测试。这条命令已暂停，等用户确认。不要改写命令绕过，也不要再启动一份。",
     )
 
 
@@ -388,10 +388,15 @@ def strip_prefix(argv: list[str]) -> list[str]:
     return argv[i:]
 
 
-def is_train_script(arg: str) -> bool:
+def run_kind(arg: str) -> str | None:
     if arg.startswith("-") or any(char in arg for char in " \n\"'"):
-        return False
-    return os.path.basename(arg) == "train.py"
+        return None
+    base = os.path.basename(arg)
+    if base == "train.py":
+        return "训练"
+    if base == "test.py":
+        return "测试"
+    return None
 
 
 def command_bodies(argv: list[str]) -> list[str]:
@@ -409,28 +414,13 @@ def command_bodies(argv: list[str]) -> list[str]:
     return bodies
 
 
-def cli_end_epoch(argv: list[str]) -> str | None:
-    found = None
-    i = 0
-    while i < len(argv):
-        arg = argv[i]
-        if arg == "TRAIN.END_EPOCH" and i + 1 < len(argv):
-            found = argv[i + 1]
-            i += 2
-            continue
-        if arg.startswith("TRAIN.END_EPOCH="):
-            found = arg.split("=", 1)[1]
-        i += 1
-    return found
-
-
-def train_decision(argv: list[str]) -> dict | None:
-    """正式训练拒绝。命令行最后一次 TRAIN.END_EPOCH 恰好为 1 时视为单轮探测。"""
-    if not any(is_train_script(arg) for arg in argv[1:]):
-        return None
-    if cli_end_epoch(argv) == "1":
-        return None
-    return deny_train()
+def run_decision(argv: list[str]) -> dict | None:
+    """train.py 与 test.py 都先询问。单轮探测也不例外。"""
+    for arg in argv[1:]:
+        kind = run_kind(arg)
+        if kind:
+            return ask_run(kind)
+    return None
 
 
 def embedded_paths(text: str) -> list[str]:
@@ -514,7 +504,7 @@ def classify_shell(command: str, cwd: str, depth: int = 0) -> dict | None:
             for body in command_bodies(argv):
                 decision = stronger(decision, classify_shell(body, current, depth + 1))
         if name in PY_NAMES or name in INTERPRETERS:
-            decision = stronger(decision, train_decision(argv))
+            decision = stronger(decision, run_decision(argv))
             for arg in argv[1:]:
                 if arg.startswith("-") and "=" not in arg:
                     continue
@@ -671,7 +661,7 @@ def main() -> None:
 
 
 def self_test() -> int:
-    cwd = "/opt/data/private/speNet"
+    cwd = "/opt/data/private/zznet"
     cases = [
         ("shell", {"command": "nvidia-smi", "cwd": cwd}, "allow"),
         (
@@ -685,21 +675,21 @@ def self_test() -> int:
         (
             "shell",
             {"command": "CUDA_VISIBLE_DEVICES=0 $PY src/train.py --cfg configs/a.yaml", "cwd": cwd},
-            "deny",
+            "ask",
         ),
         (
             "shell",
             {"command": "nohup python src/train.py --cfg a.yaml > logs/out.log 2>&1 &", "cwd": cwd},
-            "deny",
+            "ask",
         ),
-        ("shell", {"command": "torchrun src/train.py --cfg a.yaml", "cwd": cwd}, "deny"),
+        ("shell", {"command": "torchrun src/train.py --cfg a.yaml", "cwd": cwd}, "ask"),
         (
             "shell",
             {
                 "command": "CUDA_VISIBLE_DEVICES=0 $PY src/train.py --cfg configs/a.yaml TRAIN.END_EPOCH 1",
                 "cwd": cwd,
             },
-            "allow",
+            "ask",
         ),
         (
             "shell",
@@ -707,7 +697,7 @@ def self_test() -> int:
                 "command": "$PY src/train.py --cfg configs/a.yaml TRAIN.END_EPOCH=1",
                 "cwd": cwd,
             },
-            "allow",
+            "ask",
         ),
         (
             "shell",
@@ -715,7 +705,7 @@ def self_test() -> int:
                 "command": "$PY src/train.py --cfg configs/a.yaml TRAIN.END_EPOCH 1 TRAIN.END_EPOCH 30",
                 "cwd": cwd,
             },
-            "deny",
+            "ask",
         ),
         (
             "shell",
@@ -728,7 +718,20 @@ def self_test() -> int:
                 ),
                 "cwd": cwd,
             },
-            "deny",
+            "ask",
+        ),
+        (
+            "shell",
+            {
+                "command": (
+                    "setsid script -q -f -c "
+                    "\"CUDA_VISIBLE_DEVICES=0 PYTHONUNBUFFERED=1 MPLCONFIGDIR=/tmp/mpl "
+                    "$PY src/train.py --cfg configs/a.yaml EXP_NAME exp AUTO_RESUME False VERBOSE True\" "
+                    "\"logs/exp.console.log\" </dev/null >/dev/null 2>&1 &"
+                ),
+                "cwd": cwd,
+            },
+            "ask",
         ),
         (
             "shell",
@@ -742,7 +745,7 @@ def self_test() -> int:
                 ),
                 "cwd": cwd,
             },
-            "allow",
+            "ask",
         ),
         (
             "shell",
@@ -753,21 +756,34 @@ def self_test() -> int:
                 ),
                 "cwd": cwd,
             },
-            "deny",
+            "ask",
         ),
+        ("shell", {"command": "echo cmd: $PY src/train.py --cfg a.yaml", "cwd": cwd}, "allow"),
         (
             "shell",
             {"command": "bash -c \"python src/train.py --cfg a.yaml\"", "cwd": cwd},
-            "deny",
+            "ask",
         ),
         (
             "shell",
             {"command": "bash -c \"python src/train.py --cfg a.yaml TRAIN.END_EPOCH 1\"", "cwd": cwd},
-            "allow",
+            "ask",
         ),
         ("shell", {"command": "$PY src/tools/probe_x.py --cfg a.yaml", "cwd": cwd}, "allow"),
         ("shell", {"command": "script -c \"nvidia-smi\"", "cwd": cwd}, "allow"),
-        ("shell", {"command": "$PY src/tools/test.py --cfg a.yaml", "cwd": cwd}, "allow"),
+        ("shell", {"command": "$PY src/tools/test.py --cfg a.yaml", "cwd": cwd}, "ask"),
+        (
+            "shell",
+            {
+                "command": (
+                    "setsid script -q -f -c "
+                    "\"$PY src/tools/test.py --cfg configs/a.yaml TEST.TEST_CSV lightbox/labels/lightbox.csv\" "
+                    "\"logs/exp.test_lightbox.console.log\" </dev/null >/dev/null 2>&1 &"
+                ),
+                "cwd": cwd,
+            },
+            "ask",
+        ),
         ("shell", {"command": "rm -rf /tmp/foo", "cwd": cwd}, "deny"),
         ("shell", {"command": "rm -rf experiments/old", "cwd": cwd}, "allow"),
         ("shell", {"command": "cp README.md /usr/local/bin/README.md", "cwd": cwd}, "deny"),
@@ -778,7 +794,7 @@ def self_test() -> int:
         ("shell", {"command": "echo hi > logs/a.txt 2>&1", "cwd": cwd}, "allow"),
         ("shell", {"command": "echo hi > /tmp/out.txt 2>&1", "cwd": cwd}, "deny"),
         ("shell", {"command": "cd /tmp", "cwd": cwd}, "deny"),
-        ("shell", {"command": "cd /opt/data/private/speNet && pwd", "cwd": "/opt/data/private"}, "allow"),
+        ("shell", {"command": "cd /opt/data/private/zznet && pwd", "cwd": "/opt/data/private"}, "allow"),
         ("shell", {"command": "ls", "cwd": "/tmp"}, "deny"),
         (
             "shell",
@@ -807,7 +823,7 @@ def self_test() -> int:
             {"tool_name": "Write", "tool_input": {"path": "/opt/data/private_evil/a"}, "cwd": cwd},
             "deny",
         ),
-        ("read", {"file_path": "/opt/data/private/speNet/README.md"}, "allow"),
+        ("read", {"file_path": "/opt/data/private/zznet/README.md"}, "allow"),
         ("read", {"file_path": "/etc/passwd"}, "deny"),
         (
             "read",

@@ -1,29 +1,39 @@
 '''
-ViT-B/16 backbone for SPNv3-B (ViTPose-style pose head input).
+ViT-S/16 and ViT-B/16 backbones for SPNv3.
 
 The backbone outputs a single 1/16-resolution feature map.  The heatmap head
 (``heads/vitpose.py``) upsamples it twice to 1/4 resolution.
 
 Supported weight backends:
-  - ``timm``         : DeiT III / ViT-B/16 checkpoints (paper recipe)
+  - ``timm``         : DeiT III / ViT-S or ViT-B checkpoints
   - ``torchvision``  : vit_b_16 IMAGENET1K_V1
-Both can load either a pretrained tag (downloaded at runtime) or a local
-checkpoint file.  Local files are preferred so that training does not depend
-on network access.
+Small training pins one local checkpoint (``.pth`` or ``.safetensors``) and
+verifies its SHA-256 before loading. Base also supports pretrained tags.
+Evaluation loads a full fine-tuned state dict separately.
 '''
 
 from __future__ import absolute_import
 from __future__ import division
 from __future__ import print_function
 
+import hashlib
 import os
 import logging
+import types
 
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
 logger = logging.getLogger(__name__)
+
+# Pinned DeiT III Small 22K->1K sources. Keyed by file extension.
+#   .safetensors: timm/deit3_small_patch16_224.fb_in22k_ft_in1k/model.safetensors
+#   .pth        : server copy of the same weights, used by the main config.
+SMALL_SHA256 = {
+    '.safetensors': 'cc3c9d42e1c3ede9731d1c0f3fcc5e3523322e2243e29e2cfe7519673e40c68a',
+    '.pth': '7936e7042985f488f71bc6ba469ce740886783ba13ca674fef5013786a14584f',
+}
 
 
 def _resolve_path(root, path):
@@ -53,9 +63,66 @@ def _extract_state_dict(obj):
     return state
 
 
-def _load_local_weights(model, path, tag='backbone'):
-    state = _extract_state_dict(torch.load(path, map_location='cpu',
-                                          weights_only=False))
+def _pos_embed_no_antialias(self, x):
+    """timm ``_pos_embed`` with bicubic resize and ``antialias=False``."""
+    from timm.layers.pos_embed import resample_abs_pos_embed
+
+    to_cat = []
+    if self.cls_token is not None:
+        to_cat.append(self.cls_token.expand(x.shape[0], -1, -1))
+    if self.reg_token is not None:
+        to_cat.append(self.reg_token.expand(x.shape[0], -1, -1))
+
+    if self.pos_embed is None:
+        return torch.cat(to_cat + [x.view(x.shape[0], -1, x.shape[-1])], dim=1)
+
+    if self.dynamic_img_size:
+        b, h, w, _c = x.shape
+        prev_grid_size = self.patch_embed.grid_size
+        pos_embed = resample_abs_pos_embed(
+            self.pos_embed,
+            new_size=(h, w),
+            old_size=prev_grid_size,
+            num_prefix_tokens=0 if self.no_embed_class else self.num_prefix_tokens,
+            antialias=False,
+        )
+        x = x.view(b, -1, _c)
+    else:
+        pos_embed = self.pos_embed
+
+    if self.no_embed_class:
+        x = x + pos_embed
+        if to_cat:
+            x = torch.cat(to_cat + [x], dim=1)
+    else:
+        if to_cat:
+            x = torch.cat(to_cat + [x], dim=1)
+        x = x + pos_embed
+
+    return self.pos_drop(x)
+
+
+def _load_local_weights(model, path, tag='backbone', expected_hash=None):
+    if expected_hash:
+        digest = hashlib.sha256()
+        with open(path, 'rb') as f:
+            for block in iter(lambda: f.read(1024 * 1024), b''):
+                digest.update(block)
+        if digest.hexdigest() != expected_hash:
+            raise ValueError(f'{tag}: unexpected pretrained SHA256 {digest.hexdigest()} for {path}')
+        logger.info('   - Pretrained SHA256: %s', expected_hash)
+    if path.endswith('.safetensors'):
+        from safetensors.torch import load_file
+        state = _extract_state_dict(load_file(path, device='cpu'))
+    else:
+        state = _extract_state_dict(torch.load(path, map_location='cpu',
+                                              weights_only=False))
+    if expected_hash:
+        # 仅去掉 ImageNet 分类器。位置表、LayerScale 等必须逐键匹配。
+        state = {k: v for k, v in state.items() if not k.startswith('head.')}
+        model.load_state_dict(state, strict=True)
+        logger.info('   - %s weights loaded from %s', tag, path)
+        return
     missing, unexpected = model.load_state_dict(state, strict=False)
     # Classification heads are intentionally absent when num_classes=0.
     missing = [k for k in missing if not k.startswith('head.')]
@@ -68,22 +135,35 @@ def _load_local_weights(model, path, tag='backbone'):
     logger.info(f'   - {tag} weights loaded from {path}')
 
 
+def _verify_small(model):
+    # 仅凭输出通道无法区分 DeiT、DeiT III 和自定义 ViT。
+    if not (model.embed_dim == 384 and tuple(model.patch_embed.patch_size) == (16, 16)
+            and len(model.blocks) == 12 and model.num_prefix_tokens == 1
+            and model.no_embed_class and tuple(model.pos_embed.shape) == (1, 196, 384)
+            and isinstance(model.norm, nn.LayerNorm)
+            and all(b.attn.num_heads == 6 and b.mlp.fc1.out_features == 1536
+                    and isinstance(b.mlp.act, nn.GELU)
+                    and hasattr(b.ls1, 'gamma') and hasattr(b.ls2, 'gamma')
+                    for b in model.blocks)):
+        raise ValueError('Expected DeiT III Small/16 with 12 blocks, 6 heads and a 14x14 position grid')
+
+
 class ViTPoseBackbone(nn.Module):
-    """ViT-B/16 encoder returning a single 1/16 feature map."""
+    """ViT encoder returning a single 1/16 feature map."""
 
     def __init__(self, cfg, scaled_parameters):
         super(ViTPoseBackbone, self).__init__()
 
         backend = cfg.MODEL.BACKBONE.VIT_BACKEND
+        small = cfg.MODEL.BACKBONE.NAME == 'vitpose_vits16'
         pretrained = cfg.MODEL.BACKBONE.PRETRAINED
         pretrained_path = _resolve_path(cfg.ROOT, pretrained) \
             if isinstance(pretrained, str) else pretrained
 
-        if isinstance(pretrained, str) and pretrained and \
-                pretrained != 'imagenet' and not os.path.isfile(pretrained_path) and \
-                ('/' in pretrained or pretrained.endswith(('.pth', '.pt', '.bin'))):
-            raise FileNotFoundError(
-                f'ViT pretrained checkpoint not found: {pretrained_path}')
+        if small and backend != 'timm':
+            raise ValueError('ViT-S/16 requires the timm DeiT III backbone')
+        if small and pretrained and not os.path.isfile(pretrained_path):
+            raise FileNotFoundError(f'DeiT III Small checkpoint not found: {pretrained_path}')
 
         if backend == 'timm':
             import timm
@@ -95,20 +175,33 @@ class ViTPoseBackbone(nn.Module):
                 model = timm.create_model(model_name, pretrained=False,
                                           num_classes=0,
                                           dynamic_img_size=True)
-                _load_local_weights(model, pretrained_path, tag='ViT-B/16')
+                expected = SMALL_SHA256.get(os.path.splitext(pretrained_path)[1]) \
+                    if small else None
+                if small and expected is None:
+                    raise ValueError(
+                        f'ViT-S/16 needs a pinned .pth or .safetensors checkpoint: {pretrained_path}')
+                _load_local_weights(model, pretrained_path, tag=model_name,
+                                    expected_hash=expected)
             elif pretrained:
                 tag = None if pretrained == 'imagenet' else pretrained
                 model = timm.create_model(tag or model_name, pretrained=True,
                                           num_classes=0,
                                           dynamic_img_size=True)
-                logger.info(f'   - ViT-B/16 timm weights: {tag or model_name}')
+                logger.info(f'   - timm weights: {tag or model_name}')
             else:
                 model = timm.create_model(model_name, pretrained=False,
                                           num_classes=0,
                                           dynamic_img_size=True)
 
+            if small:
+                _verify_small(model)
+            if not cfg.MODEL.BACKBONE.POS_EMBED_ANTIALIAS:
+                model._pos_embed = types.MethodType(_pos_embed_no_antialias, model)
             self.model = model
             self.embed_dim = int(model.embed_dim)
+            logger.info('   - timm %s, width=%d, depth=%d, heads=%d',
+                        model_name, self.embed_dim, len(model.blocks),
+                        model.blocks[0].attn.num_heads)
 
         elif backend == 'torchvision':
             from torchvision.models import vit_b_16
@@ -144,11 +237,11 @@ class ViTPoseBackbone(nn.Module):
             return feat
 
         # forward_features returns [B, N(+1), C]; drop the class token.
-        if feat.shape[1] == (x.shape[-2] // 16) * (x.shape[-1] // 16) + 1:
-            feat = feat[:, 1:]
+        h, w = x.shape[-2] // 16, x.shape[-1] // 16
+        feat = feat[:, self.model.num_prefix_tokens:]
         b, n, c = feat.shape
-        h = int(round(n ** 0.5))
-        w = n // h
+        if n != h * w:
+            raise ValueError(f'Expected {h}x{w} patch tokens, got {n}')
         return feat.transpose(1, 2).reshape(b, c, h, w)
 
     def _forward_torchvision(self, x):

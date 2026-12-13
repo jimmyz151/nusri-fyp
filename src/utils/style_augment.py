@@ -47,7 +47,7 @@ class OnlineStyleAugmentor(nn.Module):
         checkpoint_dir = Path(styleaug.__file__).resolve().parent / 'checkpoints'
         transformer = torch.load(checkpoint_dir / 'checkpoint_transformer.pth',
                                 map_location='cpu', weights_only=False)
-        self.ghiasi.load_state_dict(transformer['state_dict_ghiasi'], strict=False)
+        self.ghiasi.load_state_dict(transformer['state_dict_ghiasi'], strict=True)
 
         embeddings = torch.load(checkpoint_dir / 'checkpoint_embeddings.pth',
                                 map_location='cpu', weights_only=False)

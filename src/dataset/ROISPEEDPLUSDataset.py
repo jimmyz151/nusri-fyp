@@ -4,8 +4,11 @@ ROI-cropped SPEED+ dataset for SPNv3.
 The ROI is the official GT bounding box used by
 ``speedplusbaseline/preprocess.py``: the min/max box of the 11 projected 2D
 keypoints.  It contains every keypoint by construction, including projections
-that fall outside the image (``crop_resize`` pads with reflection).  The old
-mask / annotation-box RoI and the legacy S1 mask-box cache were removed.
+that fall outside the image.  ``CROP_MODE=warp`` pads with reflection or a
+constant.  ``CROP_MODE=krn`` truncates the expanded box with ``int()``,
+clamps it into the frame, and resizes that rectangle (speedplusbaseline
+``RandomCrop``).  The old mask / annotation-box RoI and the legacy S1
+mask-box cache were removed.
 
 Training samples use a random expand factor in
 [DATASET.ROI.K_MIN, DATASET.ROI.K_MAX].  Validation uses a deterministic
@@ -23,11 +26,11 @@ import random
 import cv2
 import numpy as np
 import torch
-from torchvision.transforms.functional import to_tensor
 
 from utils.roi import (
     square_expand_box, shift_box, crop_resize,
-    mask_crop_resize, points_to_crop, bbox_to_crop,
+    points_to_crop, bbox_to_crop,
+    krn_resized_crop,
 )
 from .SPEEDPLUSDataset import SPEEDPLUSDataset
 
@@ -44,7 +47,6 @@ class ROISPEEDPLUSDataset(SPEEDPLUSDataset):
 
         self.roi = cfg.DATASET.ROI
         self.imagefolder = self.roi.IMAGE_DIR
-        self.maskfolder = self.roi.MASK_DIR
 
         if self.roi.BOX_SOURCE != 'keypoints':
             raise ValueError(
@@ -62,16 +64,6 @@ class ROISPEEDPLUSDataset(SPEEDPLUSDataset):
         if image is None:
             raise FileNotFoundError(f'Could not read image "{imgpath}"')
         return image
-
-    def _load_mask(self, index):
-        imgpath = join(self.root, self.domain, self.maskfolder,
-                       self.csv.iloc[index, 0])
-        data = cv2.imread(imgpath, cv2.IMREAD_GRAYSCALE)
-        if data is None:
-            raise FileNotFoundError(f'Could not read mask "{imgpath}"')
-        data[data > 128] = 255
-        data[data <= 128] = 0
-        return data
 
     def _roi_box(self, anno):
         """Official GT RoI in original-image pixels.
@@ -100,6 +92,8 @@ class ROISPEEDPLUSDataset(SPEEDPLUSDataset):
 
         anno = self._load_annotations(index) if self.load_labels else None
         image = self._load_image(index)
+        if image.shape[:2] != tuple(reversed(self.image_size)):
+            raise ValueError(f'Unexpected source resolution at index {index}: {image.shape}')
         raw_box = self._roi_box(anno)
         width, height = self.image_size
 
@@ -109,24 +103,35 @@ class ROISPEEDPLUSDataset(SPEEDPLUSDataset):
 
             jitter = float(self.roi.CENTER_JITTER) * (box[2] - box[0])
             if jitter > 0:
-                box = shift_box(box,
-                                random.uniform(-jitter, jitter),
-                                random.uniform(-jitter, jitter))
+                if self.roi.KEEP_KEYPOINTS:
+                    # 只在训练时限制平移。保证极值点落在 0..W-1、0..H-1。
+                    size = np.asarray(self.input_size, dtype=np.float64)
+                    span = raw_box[2:] - raw_box[:2]
+                    side = max(box[2] - box[0], np.max(span * size / (size - 1)))
+                    margin = (side * (size - 1) / size - span) / 2
+                    bounds = np.clip(margin, 0, jitter)
+                    offset = [random.uniform(-d, d) for d in bounds]
+                    origin = raw_box[:2] - margin + offset
+                    box = np.r_[origin, origin + side]
+                else:
+                    box = shift_box(box, random.uniform(-jitter, jitter),
+                                    random.uniform(-jitter, jitter))
         else:
             box = square_expand_box(raw_box, self.roi.VAL_K, self.roi.MIN_SIDE)
 
-        image_crop, affine = crop_resize(image, box, self.input_size)
+        crop_mode = str(self.roi.CROP_MODE)
+        if crop_mode == 'krn':
+            image_crop, affine = krn_resized_crop(
+                image, box, self.input_size, width, height)
+        else:
+            border = str(self.roi.CROP_BORDER)
+            image_crop, affine = crop_resize(
+                image, box, self.input_size, border_mode=border)
 
         if not self.load_labels:
             if self.transforms is not None:
                 image_crop = self.transforms(image=image_crop)['image']
             return image_crop
-
-        if self.load_masks:
-            mask = self._load_mask(index)
-            mask = mask_crop_resize(mask, box, self.output_size)
-            mask = np.where(mask > 127, 255, 0).astype(np.uint8)[:, :, None]
-            anno['mask'] = to_tensor(mask)
 
         keypoints_px = anno['keypoints'] * np.array([width, height], dtype=np.float32)
         # bbox target / style region = official GT box (keypoint extent), not
@@ -146,8 +151,9 @@ class ROISPEEDPLUSDataset(SPEEDPLUSDataset):
                 class_labels=['tango'],
             )
             image_crop = transformed['image']
-            # The bbox is unused by heatmap/segmentation losses; Albumentations
-            # may drop it when the ROI excludes the annotated box entirely.
+            # The bbox is only used to restrict the style/flare center; it is
+            # not a loss target. Albumentations may drop it when the ROI
+            # excludes the annotated box entirely.
             if len(transformed['bboxes']) == 0:
                 anno['boundingbox'] = np.array(
                     [0.0, 0.0, 1.0, 1.0], dtype=np.float32)
@@ -169,8 +175,6 @@ class ROISPEEDPLUSDataset(SPEEDPLUSDataset):
             'keypoints':      torch.from_numpy(anno['keypoints']),
             'roi_affine':     torch.tensor(affine, dtype=torch.float32),
         }
-        if self.load_masks:
-            targets['mask'] = anno['mask']
 
         if self.is_train:
             for i, h in enumerate(self.head_names):
@@ -178,5 +182,7 @@ class ROISPEEDPLUSDataset(SPEEDPLUSDataset):
                     heatmap = self.target_generators[i](anno['keypoints'])
                     targets['heatmap'] = torch.from_numpy(
                         heatmap.astype(np.float32))
+                else:
+                    raise ValueError(f'{h} is not a valid head name')
 
         return image_crop, targets

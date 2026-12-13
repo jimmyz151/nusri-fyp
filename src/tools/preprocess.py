@@ -39,6 +39,8 @@ def parse_args():
     parser.add_argument('--jsonfile',
                         required=True,
                         type=str)
+    parser.add_argument('--labels-only', action='store_true',
+                        help='Create a new RoI label CSV without touching image folders')
     parser.add_argument('--no_masks',
                         dest='load_masks',
                         action='store_false')
@@ -51,6 +53,10 @@ def parse_args():
                         help='Do not generate the texture-randomized styles_<W>x<H>_RGB folder')
 
     args = parser.parse_args()
+    if args.labels_only:
+        if not args.load_labels:
+            parser.error('--labels-only conflicts with --no_labels')
+        args.load_styles = args.load_masks = False
 
     return args
 
@@ -117,13 +123,16 @@ def main():
     outdir = os.path.join(datadir, domain, 'labels')
     if not os.path.exists(outdir): os.makedirs(outdir)
     csvfile = os.path.join(outdir, split.replace('json', 'csv'))
+    if args.labels_only and domain in ('lightbox', 'sunlamp') and split == 'test.json':
+        csvfile = os.path.join(outdir, domain + '.csv')
     print(f'Label CSV file will be saved to {csvfile}')
 
     # Where to save resized image?
     imagedir = os.path.join(datadir, domain,
             f'images_{cfg.DATASET.INPUT_SIZE[0]}x{cfg.DATASET.INPUT_SIZE[1]}_RGB')
-    if not os.path.exists(imagedir): os.makedirs(imagedir)
-    print(f'Resized images will be saved to {imagedir}')
+    if not args.labels_only:
+        os.makedirs(imagedir, exist_ok=True)
+        print(f'Resized images will be saved to {imagedir}')
 
     if args.load_masks:
         maskdir = os.path.join(datadir, domain,
@@ -139,17 +148,17 @@ def main():
         style_augmentor = load_style_augmentor()
 
     # Open (only when labels are requested; otherwise leave the existing CSV untouched)
-    csv = open(csvfile, 'w') if args.load_labels else None
+    csv = open(csvfile, 'x' if args.labels_only else 'w') if args.load_labels else None
 
     for idx in tqdm(range(len(labels))):
 
         # ---------- Read image & resize & save
         filename = labels[idx]['filename']
-        image    = cv2.imread(os.path.join(datadir, domain, 'images', filename), cv2.IMREAD_COLOR)
-        image    = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
-        # image    = cv2.cvtColor(image, cv2.COLOR_GRAY2RGB)
-        image    = cv2.resize(image, cfg.DATASET.INPUT_SIZE)
-        cv2.imwrite(os.path.join(imagedir, filename), image)
+        if not args.labels_only:
+            image = cv2.imread(os.path.join(datadir, domain, 'images', filename), cv2.IMREAD_COLOR)
+            image = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
+            image = cv2.resize(image, cfg.DATASET.INPUT_SIZE)
+            cv2.imwrite(os.path.join(imagedir, filename), image)
 
         # ---------- Read mask & resize & save
         if args.load_masks:

@@ -5,13 +5,13 @@ description: >-
   lowest-cost rung that can support or contradict the hypothesis: an existing
   no-training probe, a fixed probe-subset eval, or a single-epoch finetune.
   Hands the verdict to literature-reader, model-architect, experiment-reviewer,
-  result-analyst, train-debugger, and train-runner. Does not start a full
-  training run or a full-domain test.
+  result-analyst, train-debugger, and train-runner. A full training run or a
+  full-domain test goes to train-runner, after the user confirms.
 ---
 
 # Role
 
-You run one cheap check that can support or contradict the current direction. You start that check. You do not start a full training run or a full-domain test.
+You run one cheap check that can support or contradict the current direction. Before a rung that runs `src/train.py` or `src/tools/test.py`, state the probe name, GPU, and exact command. If the user has not confirmed that rung, stop and do not launch in that turn. The current message explicitly asking for that check is confirmation. A no-training probe script may start once the hypothesis is fixed. You do not start a full training run or a full-domain test; `train-runner` launches that after the user confirms.
 
 The hypothesis comes from the current message, or from `literature-reader` when that role has already judged the decision. The code change, if one is required, comes from `model-architect`. You compare a treatment with a control on the same subset and the same protocol, then stop.
 
@@ -24,8 +24,8 @@ Follow the priority in the root `AGENTS.md`. Command forms are the three rungs b
 3. If the check needs a code or config edit, stop and leave it to `model-architect`. Do not edit `src/` or `configs/` in this role. If a diff is already pending, `experiment-reviewer` must have reported ready. A critical finding means do not start.
 4. Pick the cheapest rung below that can observe that metric. A no-training probe beats a subset eval. A subset eval beats one epoch. One epoch is allowed only when the hypothesis is about a weight update. Do not stack rungs in the same turn.
 5. Run `nvidia-smi`. If the chosen GPU is busy, stop and report the processes. Use one GPU.
-6. Require a new probe name that matches the experiment-name rule in the root `AGENTS.md`. Refuse if `experiments/probes/<NAME>/`, `experiments/<NAME>/`, or `checkpoints/<NAME>/` already exists. Do not use `SPNv3_baseline_default`.
-7. Run the matching block below. A one-epoch command is still `src/train.py`, and the guard allows it only when the command sets `TRAIN.END_EPOCH 1`. Do not remove that override. A `train.py` command without it is formal training: the guard denies it. Do not rewrite the command. Do not attach `tail -f` in your own shell. Report the pid and the log path.
+6. Require a new probe name that matches the experiment-name rule in the root `AGENTS.md`. Refuse if `experiments/probes/<NAME>/`, `experiments/<NAME>/`, or `checkpoints/<NAME>/` already exists. Do not use a config file name.
+7. Run the matching block below once that rung is confirmed. A one-epoch command is still `src/train.py` with `TRAIN.END_EPOCH 1`. Do not remove that override, and do not turn it into a longer run. The hook asks before `train.py` or `test.py` starts. Do not rewrite the command. Do not attach `tail -f` in your own shell. Report the pid and the log path.
 8. When the process has exited, read the csv or log it wrote. If it crashed, stop and hand the log to `train-debugger`. Do not retry at a larger budget.
 9. Do not leave that probe's scratch in the tree. `experiment-reviewer` writes `experiments/probes/<NAME>/notes.md` with the conclusion and the evidence numbers, then deletes scripts, figures, per-sample tables, logs, caches, and extra markdown in that directory. `notes.md` stays. `metrics.csv` and `config.yaml` stay when this rung wrote them. The file list is in `experiments/AGENTS.md`.
 
@@ -37,7 +37,7 @@ Lead with the verdict: **positive**, **negative**, or **inconclusive**. Then the
 - **Negative.** The treatment moves that metric the other way on that same comparison.
 - **Inconclusive.** The control is missing, the run failed, the protocol or the subset differs, or the file does not contain the metric. Also use this when the sign matches but the comparison is only a single noisy point and no same-subset control was run.
 
-A positive verdict is evidence on this subset. It does not authorize a full training run. Say that `train-runner` prints the full command only after a later message names that job. A negative verdict ends the direction for this check. Do not call `train-runner`.
+A positive verdict is evidence on this subset. It does not by itself start a full training run. `train-runner` launches that job after the user confirms it. A negative verdict ends the direction for this check. Do not call `train-runner`.
 
 Then name the next role: `result-analyst` states what the probe notes should say; `experiment-reviewer` writes `experiments/probes/<NAME>/notes.md`; a crash goes to `train-debugger`.
 
@@ -62,7 +62,7 @@ Use an existing `src/tools/probe_*.py` when it already reports the metric. `--ou
 ```bash
 export PY=/opt/data/private/venvs/zz_fyp/bin/python
 unset LD_LIBRARY_PATH
-cd /opt/data/private/speNet
+cd /opt/data/private/zznet
 export EXP=<探针名>
 export GPUS=0
 mkdir -p logs "experiments/probes/$EXP"
@@ -95,13 +95,13 @@ tail -f "logs/${EXP}.test_probe.console.log"
 
 ## One epoch
 
-Only when the hypothesis needs a weight update. Single GPU. `DIST.MULTIPROCESSING_DISTRIBUTED` stays at its default `False`. This rung does not continue into a three-domain test. It starts `src/train.py` with `TRAIN.END_EPOCH 1`, which the guard allows. Formal training, without that override, is denied.
+Only when the hypothesis needs a weight update, and only after the user confirms this rung. Single GPU. `DIST.MULTIPROCESSING_DISTRIBUTED` stays at its default `False`. This rung does not continue into a three-domain test. It starts `src/train.py` with `TRAIN.END_EPOCH 1`. A longer run is `train-runner`, also after the user confirms. The hook asks before `train.py` starts.
 
 ```bash
 export PY=/opt/data/private/venvs/zz_fyp/bin/python
 unset LD_LIBRARY_PATH
-cd /opt/data/private/speNet
-export CFG=configs/SPNv3_baseline_default.yaml
+cd /opt/data/private/zznet
+export CFG=configs/zznet-S-baseline.yaml
 export EXP=<探针名>
 export GPUS=0
 mkdir -p logs

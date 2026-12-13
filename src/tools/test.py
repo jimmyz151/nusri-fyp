@@ -43,24 +43,44 @@ def parse_args():
 
     return args
 
+def resolve_weights(cfg):
+    """显式指定的文件必须存在，不允许把拼错的 epoch 偷换为 best。"""
+    if cfg.TEST.ENSEMBLE_MODELS:
+        if cfg.TEST.MODEL_FILE:
+            raise ValueError('Specify either MODEL_FILE or ENSEMBLE_MODELS')
+        paths = [osp.join(cfg.ROOT, p) for p in cfg.TEST.ENSEMBLE_MODELS]
+        if len(set(map(osp.realpath, paths))) != len(paths):
+            raise ValueError('Duplicate ensemble member')
+    else:
+        default = ('model_final.pth.tar' if cfg.MODEL.BACKBONE.NAME == 'vitpose_vits16'
+                   else 'model_best.pth.tar')
+        relative = cfg.TEST.MODEL_FILE or osp.join(cfg.EXP_NAME, default)
+        paths = [osp.join(cfg.OUTPUT_DIR, relative)]
+    for path in paths:
+        if not osp.isfile(path):
+            raise FileNotFoundError(path)
+    return paths
+
+
 def main(cfg):
     args = parse_args()
     update_config(cfg, args)
 
     # Load model(s) to test
-    ensemble_files = [p if osp.isabs(p) else osp.join(cfg.ROOT, p)
-                      for p in cfg.TEST.ENSEMBLE_MODELS]
+    weights = resolve_weights(cfg)
+    ensemble_files = weights if cfg.TEST.ENSEMBLE_MODELS else []
     if not ensemble_files:
-        test_model = osp.join(cfg.OUTPUT_DIR, cfg.TEST.MODEL_FILE)
-        if not osp.exists(test_model) or osp.isdir(test_model):
-            test_model = osp.join(cfg.OUTPUT_DIR, cfg.EXP_NAME, 'model_best.pth.tar')
         cfg.defrost()
-        cfg.TEST.MODEL_FILE = test_model
+        cfg.TEST.MODEL_FILE = weights[0]
         cfg.freeze()
 
     # Logger & directories
     logger, output_dir, _ = create_logger_directories(cfg, 'test')
     result_dir = osp.join(cfg.RESULT_DIR, 'tables', cfg.EXP_NAME)
+    if cfg.MODEL.BACKBONE.NAME == 'vitpose_vits16':
+        domain_dir = osp.join(result_dir, cfg.TEST.TEST_CSV.split('/')[0])
+        if osp.lexists(domain_dir):
+            raise FileExistsError(f'Existing zznet-S evaluation: {domain_dir}')
 
     # Set all seeds & cudNN
     set_seeds_cudnn(cfg, seed=cfg.SEED)
@@ -74,10 +94,17 @@ def main(cfg):
         logger.warning('CUDA requested but unavailable; running on CPU (slow)')
 
     # Complete network
+    # 全模型严格加载，推理无需再读取预训练权重或联网。
+    init_cfg = cfg.clone()
+    init_cfg.defrost()
+    if 'vitpose' in cfg.MODEL.BACKBONE.NAME:
+        init_cfg.MODEL.BACKBONE.PRETRAINED = None
+    init_cfg.MODEL.PRETRAIN_FILE = None
+    init_cfg.freeze()
     if ensemble_files:
         members = []
         for path in ensemble_files:
-            member = build_spnv2(cfg)
+            member = build_spnv2(init_cfg)
             member.load_state_dict(torch.load(path, map_location='cpu'), strict=True)
             members.append(member)
             logger.info('   - Ensemble member loaded from {}'.format(path))
@@ -85,7 +112,7 @@ def main(cfg):
         logger.info('   - Ensemble: per-head mean over {} sessions (paper †)'
                     .format(len(members)))
     else:
-        model = build_spnv2(cfg)
+        model = build_spnv2(init_cfg)
 
         # Load checkpoint
         if cfg.TEST.MODEL_FILE:

@@ -17,7 +17,8 @@ import numpy as np
 import torch
 
 from utils.utils       import AverageMeter, ProgressMeter
-from utils.postprocess import solve_pose_from_heatmaps, rot_6d_to_matrix
+from utils.postprocess import (solve_pose_from_heatmaps,
+                               heatmap_to_input_pixel, project_keypoints)
 from utils.metrics import *
 from utils.visualize import *
 
@@ -38,6 +39,25 @@ def _get_metric_unit(name):
 
     return ''
 
+def _pose_diagnostics(hm, points, q, t, camera, xyz, size, affine, target):
+    """只在解算完成后比较各阶段，所有距离统一为输入 crop 像素。"""
+    _, h, w = hm.shape
+    idx = hm.reshape(len(hm), -1).argmax(1).numpy()
+    peak = heatmap_to_input_pixel(np.stack((idx % w, idx // w), 1), size, (w, h), True)
+    scale, origin = np.asarray(affine).reshape(2, 2)
+    refined = (points.numpy() - origin) * scale
+    reproj = (project_keypoints(q, t, camera['cameraMatrix'],
+                                camera['distCoeffs'], xyz).T - origin) * scale
+    gt = target.numpy() * size
+    return {
+        'peak_error_px': np.linalg.norm(peak - gt, axis=1),
+        'dark_error_px': np.linalg.norm(refined - gt, axis=1),
+        'dark_step_px': np.linalg.norm(refined - peak, axis=1),
+        'reprojection_px': np.linalg.norm(reproj - refined, axis=1),
+        'points_original_px': points.numpy(),
+    }
+
+
 def do_valid(epoch, cfg, model, data_loader, camera, keypts_true_3D,
                 valid_fraction=None, log_dir=None, device=torch.device('cpu'),
                 phase='Validation', save_artifacts=True, return_metrics=False,
@@ -55,10 +75,6 @@ def do_valid(epoch, cfg, model, data_loader, camera, keypts_true_3D,
     metric_names = []
     if 'heatmap' in cfg.TEST.HEAD:
         metric_names += ['heat_eR', 'heat_eT', 'heat_eR_HIL', 'heat_eT_norm_HIL', 'heat_pose']
-    if 'efficientpose' in cfg.TEST.HEAD:
-        metric_names += ['effi_iou', 'effi_eR', 'effi_eT', 'effi_eR_HIL', 'effi_eT_norm_HIL', 'effi_pose']
-    if 'segmentation' in cfg.TEST.HEAD:
-        metric_names += ['segm_iou']
 
     metric_names += ['final_pose']
 
@@ -71,18 +87,18 @@ def do_valid(epoch, cfg, model, data_loader, camera, keypts_true_3D,
     # Predictions
     # heatmaps = []  # 注释：全量测试时累积会占 ~7GB 内存导致 OOM，不再缓存
     h_reject = []
+    diagnostics = {}
     q_hmap   = []
     t_hmap   = []
-    R_reg    = []
-    t_reg    = []
-    bbox_reg = []
 
     # Check validation set fraction
     num_batches = len(data_loader)
-    if valid_fraction:
+    if not num_batches:
+        raise ValueError('Empty evaluation split')
+    if valid_fraction is not None:
         assert valid_fraction <= 1 and valid_fraction > 0, \
             'valid_fraction must be within (0, 1]'
-        num_batches = int(len(data_loader) * valid_fraction)
+        num_batches = max(1, int(len(data_loader) * valid_fraction))
 
     prefix = "{} {:02d}/{:02d}".format(phase, epoch+1, cfg.TRAIN.END_EPOCH) \
                  if phase == 'Validation' else phase
@@ -95,7 +111,7 @@ def do_valid(epoch, cfg, model, data_loader, camera, keypts_true_3D,
     # switch to eval mode
     model.eval()
 
-    # SPNv3 论文口径：全热图峰值 + UDP + plain EPnP，不做置信度筛选和相机拒识。
+    # SPNv3 论文口径：全热图峰值 + Huang UDP + plain EPnP，不做置信度筛选和相机拒识。
     # 该口径下 PnP 参数由协议强制指定，不再读取 HEATMAP_THRESHOLD / PNP_RANSAC，
     # 避免命令行覆盖导致口径漂移。
     paper_protocol = cfg.TEST.POSE_PROTOCOL == 'spnv3'
@@ -129,16 +145,14 @@ def do_valid(epoch, cfg, model, data_loader, camera, keypts_true_3D,
                 q_gt      = targets['quaternion'][b].numpy()
                 R_gt      = targets['rotationmatrix'][b].numpy()
                 t_gt      = targets['translation'][b].numpy()
-                if 'efficientpose' in cfg.TEST.HEAD:
-                    bbox_gt = targets['boundingbox'][b].numpy()
-                if 'segmentation' in cfg.TEST.HEAD:
-                    mask_gt = targets['mask'][b].numpy()
 
                 # Seg-driven ROI: heatmaps live in crop coordinates; the affine
                 # maps them back to the original camera frame before PnP.
                 roi_affine = None
                 if 'roi_affine' in targets:
                     roi_affine = tuple(float(v) for v in targets['roi_affine'][b])
+                if paper_protocol and roi_affine is None:
+                    raise ValueError('SPNv3 requires crop-to-camera affine')
 
                 # Post-process outputs for each task
                 for i, name in enumerate(cfg.TEST.HEAD):
@@ -147,8 +161,9 @@ def do_valid(epoch, cfg, model, data_loader, camera, keypts_true_3D,
                     reject = False
 
                     if name == 'heatmap':
+                        hm = outputs[i][b].cpu()
                         keypts_pr, q_pr, t_pr, reject = solve_pose_from_heatmaps(
-                            outputs[i][b].cpu(),
+                            hm,
                             cfg.DATASET.INPUT_SIZE if roi_affine is not None
                             else cfg.DATASET.IMAGE_SIZE,
                             heatmap_threshold,
@@ -157,8 +172,11 @@ def do_valid(epoch, cfg, model, data_loader, camera, keypts_true_3D,
                             roi_affine=roi_affine,
                             use_ransac=use_ransac,
                             camera_check=camera_check,
+                            sigma=cfg.DATASET.SIGMA,
                         )
 
+                        if reject and paper_protocol:
+                            raise RuntimeError(f"EPnP failed for {targets['imgpath'][b]}")
                         if not reject:
                             err_q = error_orientation(q_pr, q_gt, 'quaternion') # [deg]
                             err_t = error_translation(t_pr, t_gt)
@@ -169,6 +187,16 @@ def do_valid(epoch, cfg, model, data_loader, camera, keypts_true_3D,
                                 theta_t=cfg.TEST.SPEED_THRESHOLD_T)
                             # speed_q 即论文 E_R*，单位弧度；不再转角度
                             err_q_hil = speed_q
+                            if paper_protocol:
+                                if not np.isfinite(speed):
+                                    raise ValueError(f"Invalid score for {targets['imgpath'][b]}")
+                                if save_artifacts and log_dir is not None:
+                                    row = _pose_diagnostics(
+                                        hm, keypts_pr, q_pr, t_pr, camera, keypts_true_3D,
+                                        cfg.DATASET.INPUT_SIZE, roi_affine, targets['keypoints'][b])
+                                    row['filename'] = targets['imgpath'][b]
+                                    for key, value in row.items():
+                                        diagnostics.setdefault(key, []).append(value)
                         else:
                             q_pr = t_pr = None
                             err_q_hil = None
@@ -184,48 +212,8 @@ def do_valid(epoch, cfg, model, data_loader, camera, keypts_true_3D,
                         result = {'_eR': err_q, '_eT': err_t, '_eR_HIL': err_q_hil,
                                   '_eT_norm_HIL': speed_t, '_pose': speed}
 
-                    elif name == 'segmentation':
-                        mask_pr = outputs[i][b].sigmoid().cpu().numpy()
-                        mask_pr[mask_pr > 0.5]  = 1
-                        mask_pr[mask_pr <= 0.5] = 0
-
-                        iou = segment_iou(mask_pr[0], mask_gt)
-
-                        # Metrics
-                        result = {'_iou': iou}
-
-                    elif name == 'efficientpose':
-                        classification, bbox_prediction, \
-                            rotation_raw, translation = outputs[i]
-                        cls_argmax = torch.argmax(classification[b])
-
-                        # Bbox
-                        bbox_pr = bbox_prediction[b,cls_argmax].squeeze().cpu().numpy()
-                        R_pr    = rot_6d_to_matrix(rotation_raw[b,cls_argmax,:]).squeeze().cpu().numpy()
-                        t_pr    = translation[b,cls_argmax].squeeze().cpu().numpy()
-
-                        # IoU metric for bounding boxes
-                        iou = np.squeeze(bbox_iou(bbox_pr, bbox_gt, x1y1x2y2=True))
-
-                        # Pose metric(s)
-                        err_q = error_orientation(R_pr, R_gt, 'rotationmatrix') # [deg]
-                        err_t = error_translation(t_pr, t_gt)
-                        speed_t, speed_q, speed = speed_score(t_pr, R_pr, t_gt, R_gt,
-                            representation='rotationmatrix',
-                            applyThreshold=domain in ['lightbox', 'sunlamp'],
-                            theta_q=cfg.TEST.SPEED_THRESHOLD_Q,
-                            theta_t=cfg.TEST.SPEED_THRESHOLD_T)
-
-                        # Save & record
-                        if save_artifacts:
-                            R_reg.append(R_pr)
-                            t_reg.append(t_pr)
-                            bbox_reg.append(bbox_pr)
-
-                        # Metrics
-                        result = {'_iou': iou, '_eR': err_q, '_eT': err_t,
-                                  '_eR_HIL': speed_q, '_eT_norm_HIL': speed_t,
-                                  '_pose': speed}
+                    else:
+                        raise ValueError(f'{name} head is not supported; only heatmap remains')
 
                     # Update metrics of this head
                     if not reject:
@@ -235,19 +223,15 @@ def do_valid(epoch, cfg, model, data_loader, camera, keypts_true_3D,
 
                 # Final pose score（论文 E_pose*：旋转项取弧度，与式 (5) 一致）
                 if not ('heatmap' in cfg.TEST.HEAD and h_reject[-1]):
-                    if 'efficientpose' in cfg.TEST.HEAD:
-                        head = 'heat' if 'heatmap' in cfg.TEST.HEAD else 'effi'
-                        pose_r = per_sample_metrics[f'{head}_eR_HIL'][-1]
-                        pose_t = per_sample_metrics['effi_eT_norm_HIL'][-1]
-                    else:
-                        pose_r = per_sample_metrics['heat_eR_HIL'][-1]
-                        pose_t = per_sample_metrics['heat_eT_norm_HIL'][-1]
+                    pose_r = per_sample_metrics['heat_eR_HIL'][-1]
+                    pose_t = per_sample_metrics['heat_eT_norm_HIL'][-1]
                     final_pose = pose_r + pose_t
                     metrics['final_pose'].update(final_pose, 1)
                     per_sample_metrics['final_pose'].append(final_pose)
 
-        # Elapsed time
-        batch_time.update((time.time() - start)*1000)
+        # Full step, including the wait for this batch. Elapsed time and ETA
+        # on the progress line are this average, so it has to match the clock.
+        batch_time.update((time.time() - end)*1000)
         end = time.time()
 
         if cfg.VERBOSE and show_progress:
@@ -260,6 +244,9 @@ def do_valid(epoch, cfg, model, data_loader, camera, keypts_true_3D,
             break
 
     # ----- Write results
+    if paper_protocol and valid_fraction is None and hasattr(data_loader, 'dataset'):
+        if metrics['final_pose'].count != len(data_loader.dataset):
+            raise RuntimeError('Incomplete SPNv3 evaluation, refusing to publish partial mean')
     if log_dir is not None and save_artifacts:
         if '/' in cfg.DATASET.DATANAME:
             partition = cfg.DATASET.DATANAME.split('/')[-1]
@@ -303,6 +290,12 @@ def do_valid(epoch, cfg, model, data_loader, camera, keypts_true_3D,
                 results_mat['h_reject'] = sum(h_reject)
 
         per_sample_metrics["h_reject"] = h_reject
+        per_sample_metrics.update(diagnostics)
+        if paper_protocol:
+            results_mat['count'] = metrics['final_pose'].count
+            results_mat['heat_eR_HIL_deg'] = np.rad2deg(metrics['heat_eR_HIL'].avg)
+            results_str += [f"Samples: {results_mat['count']}\n",
+                            f"E_q* [deg]: {results_mat['heat_eR_HIL_deg']:.6f}\n"]
 
         # Final pose
         final_values = np.asarray(per_sample_metrics['final_pose'], dtype=np.float64)
@@ -339,7 +332,7 @@ def do_valid(epoch, cfg, model, data_loader, camera, keypts_true_3D,
         # 注释：heatmap 头被拒的样本 q_pr/t_pr 为 None，savemat 无法序列化，改用 NaN 占位后再保存
         heat_q = [np.full(4, np.nan, dtype=np.float64) if q is None else q for q in q_hmap]
         heat_t = [np.full(3, np.nan, dtype=np.float64) if t is None else t for t in t_hmap]
-        savemat(predfn, {'heat_q': heat_q, 'heat_t': heat_t, 'effi_R': R_reg, 'effi_t': t_reg, 'bbox': bbox_reg, 'reject': h_reject}, appendmat=False)
+        savemat(predfn, {'heat_q': heat_q, 'heat_t': heat_t, 'reject': h_reject}, appendmat=False)
         logger.info(f'Pose predictions saved to {predfn}')
 
     score = metrics['final_pose'].avg

@@ -26,7 +26,8 @@ def save_checkpoint(states, is_best, is_final, output_dir, filename='checkpoint.
             states['best_state_dict'],
             join(output_dir, 'model_best.pth.tar')
         )
-        logger.info('   - Best model saved to {}'.format(join(output_dir, 'model_best.pth.tar')))
+        logger.info('   - Best model saved to {} (epoch {})'.format(
+            join(output_dir, 'model_best.pth.tar'), states.get('epoch')))
 
     if is_final:
         torch.save(
@@ -38,8 +39,9 @@ def save_checkpoint(states, is_best, is_final, output_dir, filename='checkpoint.
 def save_epoch_state(state_dict, epoch, output_dir):
     """Save a plain state_dict for one epoch (loadable by tools/test.py).
 
-    Used by TRAIN.SAVE_LAST_EPOCHS to keep the last N epochs for offline
-    model selection on the target domain.
+    Used by TRAIN.SAVE_LAST_EPOCHS to keep the last N epochs on disk.
+    The reported weight is model_final for zznet-S and model_best for the
+    historical B line.
     """
     path = join(output_dir, 'model_e{:02d}.pth.tar'.format(epoch))
     torch.save(state_dict, path)

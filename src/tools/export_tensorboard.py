@@ -21,6 +21,17 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 OUT_ROOT = os.path.join(ROOT, 'results', 'tensorboard')
 
 NUM = r'[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?'
+
+# 与 src/train.py 的 TB_KEY_TAGS 保持一致：只导出关键曲线，避免面板堆积无关指标。
+KEY_TAGS = {
+    'train/hmap',
+    'val/final_pose',
+    'val/heat_eR',
+    'val/heat_eT_norm_HIL',
+    'probe/final_pose',
+    'probe/heat_eR',
+    'opt/lr',
+}
 SUMMARY_RE = re.compile(
     rf'Epoch\s+(\d+)/\d+\s+train summary.*?hmap\s+({NUM})(?:.*?seg\s+({NUM}))?')
 VAL_OLD_RE = re.compile(
@@ -213,7 +224,8 @@ def export(exp: str) -> bool:
                 tag = {'val_final': 'val/final_pose', 'val_heat_eR': 'val/heat_eR',
                        'val_effi_eT': 'val/effi_eT', 'train_ms': 'perf/ms_per_batch',
                        'lr': 'opt/lr'}.get(k, 'train/' + k.replace('train_', ''))
-                writer.add_scalar(tag, v, step)
+                if tag in KEY_TAGS:
+                    writer.add_scalar(tag, v, step)
 
     ladder = read_ladder(exp)
     source_map = {
@@ -229,6 +241,8 @@ def export(exp: str) -> bool:
     for r in ladder:
         step = int(r.get('epoch', 1))
         for tag, keys in source_map.items():
+            if tag not in KEY_TAGS:
+                continue
             for k in keys:
                 if k in r:
                     writer.add_scalar(tag, r[k], step)

@@ -142,6 +142,7 @@ class ProgressMeter(object):
 
     def _format(self, batch):
         progress = 100.0 * batch / self.num_batches
+        # timer is the full step (data wait + compute), so this is wall time.
         elapsed = self.timer.avg * batch / 1000.0
         # A single sample is too noisy to give a meaningful ETA
         eta = '--:--' if batch <= 1 else \

@@ -35,8 +35,21 @@ def shift_box(box, dx, dy):
     return box
 
 
-def crop_resize(image, box, out_size, interpolation=cv2.INTER_LINEAR):
+def _warp_border(border_mode):
+    mode = str(border_mode)
+    if mode == 'reflect101':
+        return cv2.BORDER_REFLECT_101, None
+    if mode == 'constant':
+        return cv2.BORDER_CONSTANT, 0
+    raise ValueError(
+        "crop border must be 'reflect101' or 'constant', got %r" % (border_mode,))
+
+
+def crop_resize(image, box, out_size, interpolation=cv2.INTER_LINEAR,
+                border_mode='reflect101'):
     """Crop `box` from `image` and resize to `out_size` with one affine warp.
+
+    `border_mode` is `reflect101` (default) or `constant` (fill 0).
 
     Returns:
         out, (sx, sy, ox, oy)
@@ -51,11 +64,11 @@ def crop_resize(image, box, out_size, interpolation=cv2.INTER_LINEAR):
 
     mat = np.array([[sx, 0.0, -x1 * sx],
                     [0.0, sy, -y1 * sy]], dtype=np.float64)
-    out = cv2.warpAffine(
-        image, mat, (out_w, out_h),
-        flags=interpolation,
-        borderMode=cv2.BORDER_REFLECT_101,
-    )
+    border, border_value = _warp_border(border_mode)
+    warp_kwargs = dict(flags=interpolation, borderMode=border)
+    if border_value is not None:
+        warp_kwargs['borderValue'] = border_value
+    out = cv2.warpAffine(image, mat, (out_w, out_h), **warp_kwargs)
     return out, (sx, sy, x1, y1)
 
 
@@ -80,10 +93,52 @@ def bbox_to_crop(box_px, affine, out_size):
     return out[0]
 
 
-def mask_crop_resize(mask, box, out_size):
-    """Nearest-neighbour crop + resize for a binary mask."""
-    out, _ = crop_resize(
-        mask, box, out_size,
-        interpolation=cv2.INTER_NEAREST,
-    )
-    return out
+def krn_clamp_edges(box, width, height):
+    """Truncate each edge with int(), then clamp into the image.
+
+    Order matches speedplusbaseline ``RandomCrop``: round toward zero first,
+    then clip. Out-of-frame pixels are dropped. Nothing is reflected or filled.
+    A window that misses the image entirely becomes a 1px strip on that border
+    so the later resize is defined.
+    """
+    x1, y1, x2, y2 = [float(v) for v in np.asarray(box, dtype=np.float64).reshape(4)]
+    width = int(width)
+    height = int(height)
+    xmin = max(0, int(x1))
+    xmax = min(width, int(x2))
+    ymin = max(0, int(y1))
+    ymax = min(height, int(y2))
+    if xmax <= xmin:
+        if int(x2) <= 0:
+            xmin, xmax = 0, min(1, width)
+        else:
+            xmax = width
+            xmin = max(0, width - 1)
+    if ymax <= ymin:
+        if int(y2) <= 0:
+            ymin, ymax = 0, min(1, height)
+        else:
+            ymax = height
+            ymin = max(0, height - 1)
+    return xmin, xmax, ymin, ymax
+
+
+def krn_resized_crop(image, box, out_size, width, height,
+                     interpolation=cv2.INTER_LINEAR):
+    """Clamp `box` into the frame and resize that rectangle to `out_size`.
+
+    Returns:
+        out, (sx, sy, ox, oy)
+        where original = crop_pixel / (sx, sy) + (ox, oy), and (ox, oy) is
+        the clamped integer origin. Keypoints divide by the clamped width
+        and height, so an axis can stay outside [0, 1].
+    """
+    out_w, out_h = int(out_size[0]), int(out_size[1])
+    xmin, xmax, ymin, ymax = krn_clamp_edges(box, width, height)
+    crop = image[ymin:ymax, xmin:xmax]
+    out = cv2.resize(crop, (out_w, out_h), interpolation=interpolation)
+    side_x = float(xmax - xmin)
+    side_y = float(ymax - ymin)
+    sx = out_w / side_x
+    sy = out_h / side_y
+    return out, (sx, sy, float(xmin), float(ymin))

@@ -12,7 +12,6 @@ import torch
 import numpy as np
 import random
 
-from .SPEEDPLUSDataset  import SPEEDPLUSDataset
 from .ROISPEEDPLUSDataset import ROISPEEDPLUSDataset
 from .transforms        import *
 from .target_generators import HeatmapGenerator
@@ -36,19 +35,20 @@ def build_dataset(cfg, split='train', load_labels=True):
         for h in cfg.MODEL.HEAD.LOSS_HEADS:
             if h == 'heatmap': g = HeatmapGenerator(
                 [int(in_size/cfg.DATASET.OUTPUT_SIZE[0]) for in_size in cfg.DATASET.INPUT_SIZE],
-                cfg.DATASET.NUM_KEYPOINTS, cfg.DATASET.SIGMA, udp=cfg.DATASET.UDP
+                cfg.DATASET.NUM_KEYPOINTS, cfg.DATASET.SIGMA, udp=cfg.DATASET.UDP,
+                input_size=cfg.DATASET.INPUT_SIZE,
+                reflect_roi=cfg.DATASET.ROI.REFLECT_KEYPOINTS,
             )
             else:
-                g = None
+                raise ValueError(f'{h} is not a valid head name; only heatmap remains')
 
             target_generators.append(g)
     else:
         target_generators = None
 
-    if cfg.DATASET.ROI.ENABLE:
-        dataset = ROISPEEDPLUSDataset(cfg, split, transforms, target_generators)
-    else:
-        dataset = SPEEDPLUSDataset(cfg, split, transforms, target_generators)
+    if not cfg.DATASET.ROI.ENABLE:
+        raise ValueError('The heatmap path requires DATASET.ROI.ENABLE')
+    dataset = ROISPEEDPLUSDataset(cfg, split, transforms, target_generators)
 
     return dataset
 
@@ -82,7 +82,7 @@ def get_dataloader(cfg, split='train', distributed=False, load_labels=True):
         batch_size=images_per_gpu,
         shuffle=shuffle,
         num_workers=num_workers,
-        pin_memory=True,
+        pin_memory=cfg.PIN_MEMORY,
         drop_last=(split == 'train'),
         worker_init_fn=_seed_worker,
         sampler=train_sampler

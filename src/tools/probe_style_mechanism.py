@@ -1,5 +1,6 @@
 """No-training style/order probe for SPNv3.
 
+Historical B-line probe; the current main line is zznet-S (see TODO.md).
 Applies the actual online style augmentor and the actual RandConv/RandAugment
 pipeline to a fixed set of crops, then measures:
   - pose error (heatmap + EPnP)
@@ -141,7 +142,8 @@ def make_dataset(csv_path, out_res, num_keypts):
     cfg.TEST.TEST_CSV = csv_path
     cfg.freeze()
     gen = HeatmapGenerator(out_res, num_keypts,
-                           cfg.DATASET.SIGMA, udp=cfg.DATASET.UDP)
+                           cfg.DATASET.SIGMA, udp=cfg.DATASET.UDP,
+                           input_size=cfg.DATASET.INPUT_SIZE)
     return ROISPEEDPLUSDataset(cfg, split='test', transforms=None,
                                target_generators=[gen])
 
@@ -161,7 +163,7 @@ def union_flips(perf_mat, perf_mats):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument('--cfg', default='configs/SPNv3_baseline_v3_261128.yaml')
+    parser.add_argument('--cfg', default='docs/history/configs/SPNv3_baseline_v3_261128.yaml')
     parser.add_argument('--ckpt', default='checkpoints/SPNv3_baseline_v3_261128/model_best.pth.tar')
     parser.add_argument('--perf-mat', default='results/tables/SPNv3_baseline_v3_261128/lightbox/per_sample_performance.mat')
     parser.add_argument('--perf-mats', nargs='*', default=[

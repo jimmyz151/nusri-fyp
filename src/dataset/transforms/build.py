@@ -16,7 +16,18 @@ from .coarsedropout  import CoarseDropout
 from .randconv      import RandomConv
 
 
-def _randaugment_ops():
+class BoxSunFlare(A.RandomSunFlare):
+    """Albumentations 1.3.1 默认光斑，只替换采样中心的区域。"""
+    @property
+    def targets_as_params(self):
+        return ['image', 'bboxes']
+
+    def get_params_dependent_on_targets(self, params):
+        roi = tuple(params['bboxes'][0][:4])
+        return A.RandomSunFlare(flare_roi=roi).get_params_dependent_on_targets(params)
+
+
+def _randaugment_ops(default_flare=False):
     """SPNv3 Table 1: operations sampled by RandAugment-style ``SomeOf``."""
     return [
         A.RandomBrightnessContrast(p=1.0),
@@ -32,7 +43,7 @@ def _randaugment_ops():
         A.Spatter(p=1.0),
         A.Equalize(p=1.0),
         A.RandomGamma(p=1.0),
-        RandomSunFlare(num_flare_circles_lower=1,
+        BoxSunFlare(p=1.0) if default_flare else RandomSunFlare(num_flare_circles_lower=1,
                        num_flare_circles_upper=10, p=1.0),
     ]
 
@@ -59,11 +70,17 @@ def build_transforms(cfg, is_train=True, load_labels=True, defer_online=True):
     # Add augmentation if training, skip if not
     if is_train:
         # RandConv is applied before the RandAugment-style operations.
-        if cfg.AUGMENT.APPLY_RANDOM_CONV:
+        # RANDCONV_FIRST moves that same op ahead of DeepAugment and Style.
+        # RANDCONV_MIX replaces it with RC_mix in the style pipeline.
+        # getattr keeps a worker that was spawned from an older cfg alive.
+        randconv_mix = bool(getattr(cfg.AUGMENT, 'RANDCONV_MIX', False))
+        if (cfg.AUGMENT.APPLY_RANDOM_CONV
+                and not cfg.AUGMENT.RANDCONV_FIRST
+                and not randconv_mix):
             transforms += [RandomConv(p=cfg.AUGMENT.RANDOM_CONV_PROB)]
 
         if cfg.AUGMENT.RANDAUGMENT:
-            ops = _randaugment_ops()
+            ops = _randaugment_ops(cfg.AUGMENT.DEFAULT_FLARE)
             n_ops = min(int(cfg.AUGMENT.RANDAUGMENT_N), len(ops))
             transforms += [A.SomeOf(ops, n=n_ops, replace=False, p=1.0)]
         else:

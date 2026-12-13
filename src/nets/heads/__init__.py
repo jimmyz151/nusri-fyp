@@ -4,11 +4,8 @@ Licensed under MIT License (see LICENSE.md)
 Author: Tae Ha Park (tpark94@stanford.edu)
 '''
 
-from .efficientpose import EfficientPoseHead
-from .heatmap       import HeatmapHead
-from .segmentation  import SegmentationHead
-from .vitpose       import ViTPoseHead
+from .vitpose import ViTPoseHead
 
 __all__ = [
-    'EfficientPoseHead', 'HeatmapHead', 'SegmentationHead', 'ViTPoseHead'
+    'ViTPoseHead'
 ]

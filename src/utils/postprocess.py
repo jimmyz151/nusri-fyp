@@ -9,7 +9,6 @@ from __future__ import division
 from __future__ import print_function
 
 import torch
-import torch.nn.functional as F
 
 import logging
 import numpy as np
@@ -21,31 +20,184 @@ logger = logging.getLogger(__name__)
 # -----------------------------------------------------------------------
 # Heatmap post-processing
 # -----------------------------------------------------------------------
-def _parabola_offset(values, idx):
-    """Sub-pixel offset of the parabola vertex through values[idx-1:idx+2]."""
-    if idx <= 0 or idx >= len(values) - 1:
-        return 0.0
+def _dark_kernel_size(sigma):
+    """MMPose pairs kernel 11 with sigma 2 and kernel 17 with sigma 3."""
+    kernel = int(round(6.0 * float(sigma) - 1.0))
+    if kernel < 3:
+        kernel = 3
+    if kernel % 2 == 0:
+        kernel += 1
+    return kernel
 
-    left, center, right = float(values[idx-1]), float(values[idx]), float(values[idx+1])
-    denom = left - 2.0 * center + right
-    if abs(denom) < 1e-8:
-        return 0.0
 
-    return max(-0.5, min(0.5, 0.5 * (left - right) / denom))
+def reflect101_roi(pt):
+    """Fold normalized RoI coordinates into [0, 1] with reflect-101.
+
+    Continuous analogue of cv2.BORDER_REFLECT_101 on the RoI axis. Mirrors
+    sit on the RoI borders at normalized 0 and 1 (``pt = crop_pixel / W``),
+    and the border sample is not duplicated: -0.05 -> 0.05, 1.05 -> 0.95.
+    Values already in [0, 1], including the geometric border ``pt == 1``,
+    stay put.
+
+    ``crop_resize`` reflects at the original-image border while warping
+    pixels. This helper reflects a keypoint that falls outside the RoI.
+    Those are different borders.
+    """
+    x = np.mod(np.asarray(pt, dtype=np.float64), 2.0)
+    return np.where(x > 1.0, 2.0 - x, x)
+
+
+def normalized_to_heatmap(pt, input_size, heatmap_size, udp, reflect=True):
+    """Map normalized RoI keypoints to heatmap coordinates.
+
+    Out-of-frame points are reflected with ``reflect101_roi``, then scaled,
+    unless ``reflect`` is False. In-frame points, including ``pt == 1``,
+    still produce a center inside the heatmap.
+
+    UDP keeps ``cx = pt * W * (hm - 1) / (W - 1)`` and clamps into
+    ``[0, hm - 1]``. ``pt == 1`` saturates on the last heatmap center, which
+    decodes to pixel ``W - 1`` (one pixel short of geometric ``W``).
+    Non-UDP uses ``min(floor(pt * hm), hm - 1)``, so ``pt == 1`` is the
+    last bin.
+
+    ``reflect=False`` skips the fold. An axis already inside ``[0, 1]`` is
+    still clamped. An axis outside keeps its center outside the heatmap so
+    the Gaussian can write only the overlapping tail.
+    """
+    raw = np.asarray(pt, dtype=np.float64)
+    pt = reflect101_roi(raw) if reflect else raw
+    hm_w = float(heatmap_size[0])
+    hm_h = float(heatmap_size[1])
+    if udp:
+        if input_size is None:
+            raise ValueError('UDP heatmap targets require input_size [W, H]')
+        in_w = float(input_size[0])
+        in_h = float(input_size[1])
+        cx = pt[..., 0] * in_w * (hm_w - 1.0) / (in_w - 1.0)
+        cy = pt[..., 1] * in_h * (hm_h - 1.0) / (in_h - 1.0)
+        cx = np.clip(cx, 0.0, hm_w - 1.0)
+        cy = np.clip(cy, 0.0, hm_h - 1.0)
+    else:
+        cx = np.minimum(np.floor(pt[..., 0] * hm_w), hm_w - 1.0)
+        cy = np.minimum(np.floor(pt[..., 1] * hm_h), hm_h - 1.0)
+        cx = np.maximum(cx, 0.0)
+        cy = np.maximum(cy, 0.0)
+    if not reflect:
+        x_out = (raw[..., 0] < 0.0) | (raw[..., 0] > 1.0)
+        y_out = (raw[..., 1] < 0.0) | (raw[..., 1] > 1.0)
+        if udp:
+            cx_raw = raw[..., 0] * in_w * (hm_w - 1.0) / (in_w - 1.0)
+            cy_raw = raw[..., 1] * in_h * (hm_h - 1.0) / (in_h - 1.0)
+        else:
+            cx_raw = np.floor(raw[..., 0] * hm_w)
+            cy_raw = np.floor(raw[..., 1] * hm_h)
+        cx = np.where(x_out, cx_raw, cx)
+        cy = np.where(y_out, cy_raw, cy)
+    return np.stack((cx, cy), axis=-1)
+
+
+def heatmap_to_input_pixel(hm_xy, input_size, heatmap_size, udp):
+    """Map heatmap coordinates to input-crop pixels.
+
+    Inverse scale of ``normalized_to_heatmap``. Reflection and the border
+    clamp are not inverted. Unsaturated interior UDP points round-trip
+    through ``pixel = hm_coord * (W - 1) / (heatmap_size - 1)``. The last
+    center ``hm - 1`` decodes to pixel ``W - 1``, not geometric ``W``.
+    Non-UDP keeps ``pixel = hm_coord / heatmap_size * W``.
+    """
+    hm_xy = np.asarray(hm_xy, dtype=np.float64)
+    hm_w = float(heatmap_size[0])
+    hm_h = float(heatmap_size[1])
+    in_w = float(input_size[0])
+    in_h = float(input_size[1])
+    if udp:
+        x = hm_xy[..., 0] * (in_w - 1.0) / (hm_w - 1.0)
+        y = hm_xy[..., 1] * (in_h - 1.0) / (hm_h - 1.0)
+    else:
+        x = hm_xy[..., 0] / hm_w * in_w
+        y = hm_xy[..., 1] / hm_h * in_h
+    return np.stack((x, y), axis=-1)
+
+
+def _gaussian_blur_heatmaps(heatmaps, kernel, border_type=cv2.BORDER_REFLECT_101):
+    """Modulate each heatmap with a Gaussian, keeping its original peak.
+
+    ``border_type`` defaults to reflect-101. Constant 0 is the mmpose pad and
+    is only used by the frozen-weight DARK probe.
+    """
+    border = (kernel - 1) // 2
+    k, height, width = heatmaps.shape
+    blurred = np.empty_like(heatmaps)
+    for i in range(k):
+        origin_max = float(np.max(heatmaps[i]))
+        # 出框用反射填充。1 像素 Taylor 模板仍在 _refine_dark_udp 里用 edge。
+        padded = cv2.copyMakeBorder(
+            heatmaps[i], border, border, border, border,
+            borderType=border_type, value=0)
+        padded = cv2.GaussianBlur(padded, (kernel, kernel), 0)
+        blurred[i] = padded[border:-border, border:-border]
+        peak = float(np.max(blurred[i]))
+        if origin_max > 0.0 and peak > 0.0:
+            blurred[i] *= origin_max / peak
+    return blurred
+
+
+def _refine_dark_udp(coords, heatmaps, blur_kernel_size,
+                     border_type=cv2.BORDER_REFLECT_101):
+    """DARK offset on the log-heatmap, as used by UDP Gaussian decoding.
+
+    `coords` is [K, 2] integer argmax in heatmap pixels. The Taylor step
+    follows Huang et al. (the DARK update cited for classification heatmaps).
+    """
+    k, height, width = heatmaps.shape
+    modulated = _gaussian_blur_heatmaps(heatmaps, blur_kernel_size, border_type)
+    np.clip(modulated, 1e-3, 50.0, out=modulated)
+    np.log(modulated, out=modulated)
+    padded = np.pad(modulated, ((0, 0), (1, 1), (1, 1)), mode='edge').reshape(-1)
+
+    refined = np.array(coords, dtype=np.float64, copy=True)
+    index = refined[:, 0] + 1.0 + (refined[:, 1] + 1.0) * (width + 2)
+    index += (width + 2) * (height + 2) * np.arange(k, dtype=np.float64)
+    index = index.astype(np.int64).reshape(-1, 1)
+
+    center = padded[index]
+    ix1 = padded[index + 1]
+    iy1 = padded[index + width + 2]
+    ix1y1 = padded[index + width + 3]
+    ix1_y1_ = padded[index - width - 3]
+    ix1_ = padded[index - 1]
+    iy1_ = padded[index - 2 - width]
+
+    dx = 0.5 * (ix1 - ix1_)
+    dy = 0.5 * (iy1 - iy1_)
+    derivative = np.concatenate([dx, dy], axis=1).reshape(k, 2, 1)
+    dxx = ix1 - 2.0 * center + ix1_
+    dyy = iy1 - 2.0 * center + iy1_
+    dxy = 0.5 * (ix1y1 - ix1 - iy1 + center + center - ix1_ - iy1_ + ix1_y1_)
+    hessian = np.concatenate([dxx, dxy, dxy, dyy], axis=1).reshape(k, 2, 2)
+    hessian = np.linalg.inv(
+        hessian + np.finfo(np.float32).eps * np.eye(2, dtype=np.float64))
+    refined -= np.einsum('imn,ink->imk', hessian, derivative).squeeze(-1)
+    return refined
+
 
 def solve_pose_from_heatmaps(heatmaps, image_size, threshold, camera, keypts_true_3D, udp=False,
-                             roi_affine=None, use_ransac=True, camera_check=True):
+                             roi_affine=None, use_ransac=True, camera_check=True,
+                             sigma=2.0, blur_border=cv2.BORDER_REFLECT_101):
     """从热图恢复位姿。
 
-    threshold=None 为 SPNv3 论文口径：每个热图直接取峰值，UDP 细化后做 EPnP，
-    不按置信度筛选关键点；threshold 为数值时沿用 SPNv2 的筛选逻辑（不足 5 个
-    点时每次降 0.1）。camera_check=False 跳过 z/FOV 拒识（SPNv3 论文口径不拒识）。
+    threshold=None 为 SPNv3 论文口径：每个热图直接取峰值，Huang UDP 细化后做
+    EPnP，不按置信度筛选关键点。UDP 用像素间隔 (size-1) 做热图与输入的尺度，
+    并在对数热图上做 DARK。threshold 为数值时沿用 SPNv2 的筛选逻辑（不足 5 个
+    点时每次降 0.1），峰值保持整数像素。camera_check=False 跳过 z/FOV 拒识。
     """
     # heatmaps: [Nk x H x W]
     nK, nH, nW = heatmaps.shape
 
     # Take max
-    maxVal, maxInd = heatmaps.view(nK, -1).max(-1)
+    if not torch.isfinite(heatmaps).all():
+        raise ValueError('Non-finite heatmap before argmax')
+    maxVal, maxInd = heatmaps.reshape(nK, -1).max(-1)
 
     # Flag to reject measurements
     reject = False
@@ -68,22 +220,21 @@ def solve_pose_from_heatmaps(heatmaps, image_size, threshold, camera, keypts_tru
         visible = torch.zeros(nK, dtype=torch.bool)
         visible[visibleIdx.view(-1)] = True
 
-    # Extract keypoint locations in [pix]
+    # Extract keypoint locations in [pix]. Same scale as normalized_to_heatmap.
+    # UDP interior inverse stays pixel = hm_coord * (W - 1) / (hm - 1).
     keypts = torch.zeros(nK, 2)
+    xs = (maxInd % nW).detach().cpu().numpy().astype(np.float64)
+    ys = torch.div(maxInd, nW, rounding_mode='floor').detach().cpu().numpy().astype(np.float64)
+    coords = np.stack((xs, ys), axis=1)
+    if udp:
+        hm = heatmaps.detach().float().cpu().numpy()
+        coords = _refine_dark_udp(
+            coords, hm, _dark_kernel_size(sigma), blur_border)
+    pixels = heatmap_to_input_pixel(coords, image_size, (nW, nH), udp)
     for k in range(nK):
         if visible[k]:
-            y = torch.floor(maxInd[k] / nW)
-            x = maxInd[k] - nW * y
-            xi, yi = int(x), int(y)
-            xf, yf = float(xi), float(yi)
-
-            # Parabola sub-pixel refinement around the integer peak
-            if udp:
-                xf += _parabola_offset(heatmaps[k, yi, :], xi)
-                yf += _parabola_offset(heatmaps[k, :, xi], yi)
-
-            keypts[k,0] = xf / nW * image_size[0]
-            keypts[k,1] = yf / nH * image_size[1]
+            keypts[k, 0] = float(pixels[k, 0])
+            keypts[k, 1] = float(pixels[k, 1])
 
     # Crop -> original mapping for seg-driven ROI inference.  `image_size`
     # is the crop input size in that case, and the PnP camera stays the
@@ -119,83 +270,6 @@ def solve_pose_from_heatmaps(heatmaps, image_size, threshold, camera, keypts_tru
                 reject = True
 
     return keypts, q, t, reject
-
-# -----------------------------------------------------------------------
-# Bounding box post-processing
-# -----------------------------------------------------------------------
-@torch.jit.script
-def raw_output_to_bbox(bbox_raw, image_size, anchors):
-    """[summary]
-
-    Args:
-        bbox_raw (torch.Tensor): [B x M x 4] predicted RAW bounding boxes
-        anchors (torch.Tensor): [B x N x 4] anchor boxes
-
-    Returns:
-        [type]: [description]
-    """
-    anchor_width    = anchors[:,2] - anchors[:,0]
-    anchor_height   = anchors[:,3] - anchors[:,1]
-    anchor_center_x = anchors[:,0] + anchor_width/2
-    anchor_center_y = anchors[:,1] + anchor_height/2
-
-    # Current box prediction (xc, yc, w, h)
-    x = anchor_center_x + anchor_width * bbox_raw[:,:,0]
-    y = anchor_center_y + anchor_height * bbox_raw[:,:,1]
-    w = anchor_width * torch.exp(bbox_raw[:,:,2])
-    h = anchor_height * torch.exp(bbox_raw[:,:,3])
-
-    # Into [xmin, ymin, xmax, ymax]
-    bbox = torch.zeros_like(bbox_raw)
-    bbox[:,:,0] = torch.clamp(x - w/2, 0, image_size[0]-1)
-    bbox[:,:,1] = torch.clamp(y - h/2, 0, image_size[1]-1)
-    bbox[:,:,2] = torch.clamp(x + w/2, 0, image_size[0]-1)
-    bbox[:,:,3] = torch.clamp(y + h/2, 0, image_size[1]-1)
-
-    return bbox
-
-# -----------------------------------------------------------------------
-# Rotation/Translation regression post-processing (EfficientPose)
-# -----------------------------------------------------------------------
-@torch.jit.script
-def delta_xy_tz_to_translation(translation_raw,
-                               image_size, input_size,
-                               anchors, strides, cameraMatrix):
-    dx, dy, tz = translation_raw[:,:,0], translation_raw[:,:,1], translation_raw[:,:,2]
-
-    cx = dx * strides + (anchors[:,0] + anchors[:,2])/2
-    cy = dy * strides + (anchors[:,1] + anchors[:,3])/2
-
-    # (cx, cy) are in terms of input image size, so convert to original size
-    cx = cx / input_size[0] * image_size[0]
-    cy = cy / input_size[1] * image_size[1]
-
-    tx = (cx - cameraMatrix[0,2]) * tz / cameraMatrix[0,0]
-    ty = (cy - cameraMatrix[1,2]) * tz / cameraMatrix[1,1]
-
-    return torch.stack((tx, ty, tz), dim=-1) # [B, N, 3]
-
-@torch.jit.script
-def rot_6d_to_matrix(r):
-    # r : (.., 6)
-    r1_raw = r[..., :3]
-    r2_raw = r[..., 3:]
-
-    # First column
-    r1 = F.normalize(r1_raw, p=2.0, dim=-1) # [..., 3]
-
-    # Second column
-    dot = torch.sum(r1 * r2_raw, dim=-1, keepdim=True)
-    r2 = r2_raw - dot * r1
-    r2 = F.normalize(r2, p=2.0, dim=-1)
-
-    # Third column
-    r3 = torch.cross(r1, r2, dim=-1)
-
-    # Into matrix
-    dcm = torch.stack((r1, r2, r3), dim=-1)
-
-    return dcm
 
 # -----------------------------------------------------------------------
 # Functions regarding 3D keypoints projection
@@ -295,12 +369,14 @@ def pnp(points_3D, points_2D, cameraMatrix, distCoeffs=None, use_ransac=True,
         if not ok or inliers is None or len(inliers) < int(min_inliers):
             return None, None
     else:
-        _, rvec, tvec = cv2.solvePnP(points_3D,
+        ok, rvec, tvec = cv2.solvePnP(points_3D,
                                      points_2D,
                                      cameraMatrix,
                                      distCoeffs, None, None, False,
                                      flags=cv2.SOLVEPNP_EPNP)
 
+    if not ok or not np.isfinite(rvec).all() or not np.isfinite(tvec).all():
+        return None, None
     R_pr, _ = cv2.Rodrigues(rvec)
 
     # To (q, t)

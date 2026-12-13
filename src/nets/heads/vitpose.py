@@ -1,9 +1,11 @@
 '''
 ViTPose-style heatmap head for SPNv3.
 
-Two 2x2 / stride-2 transposed convolutions upsample the 1/16 ViT feature map
-to 1/4 resolution, followed by a 1x1 heatmap prediction layer.  Normalization
-is LayerNorm2d so the model stays batch-agnostic (no BatchNorm).
+Two stride-2 transposed convolutions upsample the 1/16 ViT feature map to
+1/4 resolution, followed by a 1x1 heatmap prediction layer.  kernel=2 uses
+padding 0 (one token per 4x4 tile).  kernel=4 uses padding 1, the ViTPose
+setting, and mixes a local neighborhood of tokens.  Both keep the same
+output grid.  Normalization is LayerNorm2d so the model stays batch-agnostic.
 '''
 
 from __future__ import absolute_import
@@ -16,15 +18,34 @@ from ..layers import LayerNorm2d
 from ..loss   import LossHeatmapMSE
 
 
+def _deconv_padding(kernel):
+    # kernel 4, stride 2, padding 1 and kernel 2, stride 2, padding 0
+    # both emit exactly 2x spatial size.
+    if kernel == 4:
+        return 1
+    if kernel == 2:
+        return 0
+    raise ValueError(f'ViTPose deconv kernel must be 2 or 4, got {kernel}')
+
+
 class ViTPoseHead(nn.Module):
-    def __init__(self, in_channels, num_keypoints, mid_channels=128, act='relu'):
+    def __init__(self, in_channels, num_keypoints, mid_channels=128, act='relu',
+                 deconv_kernel=2, deconv_bias=True, init='torch'):
         super(ViTPoseHead, self).__init__()
 
+        kernel = int(deconv_kernel)
+        padding = _deconv_padding(kernel)
+        bias = bool(deconv_bias)
+        self.deconv_kernel = kernel
+        self.deconv_bias = bias
+
         self.deconv1 = nn.ConvTranspose2d(
-            in_channels, mid_channels, kernel_size=2, stride=2, padding=0)
+            in_channels, mid_channels, kernel_size=kernel, stride=2,
+            padding=padding, bias=bias)
         self.norm1 = LayerNorm2d(mid_channels)
         self.deconv2 = nn.ConvTranspose2d(
-            mid_channels, mid_channels, kernel_size=2, stride=2, padding=0)
+            mid_channels, mid_channels, kernel_size=kernel, stride=2,
+            padding=padding, bias=bias)
         self.norm2 = LayerNorm2d(mid_channels)
 
         if act == 'gelu':
@@ -37,6 +58,15 @@ class ViTPoseHead(nn.Module):
             raise ValueError(f"Unsupported ViTPose head activation: {act}")
 
         self.head = nn.Conv2d(mid_channels, num_keypoints, kernel_size=1)
+
+        # ViTPose TopdownHeatmapSimpleHead.init_weights，仅初始化新建的头。
+        if init == 'vitpose':
+            for conv in (self.deconv1, self.deconv2, self.head):
+                nn.init.normal_(conv.weight, std=0.001)
+                if conv.bias is not None:
+                    nn.init.zeros_(conv.bias)
+        elif init != 'torch':
+            raise ValueError(f'Unknown ViTPose initialization: {init}')
 
         self.loss = LossHeatmapMSE()
 

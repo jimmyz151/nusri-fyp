@@ -8,8 +8,8 @@ This ports the official CAE-based DeepAugment:
     (https://github.com/hendrycks/imagenet-r)
 
 The official script distorts images offline, one image at a time.  Here the CAE
-runs on GPU inside the online augmentation pipeline: one independent random
-weight perturbation is applied per image, and the CAE's internal stochastic
+runs on GPU inside the online augmentation pipeline: weights are perturbed
+according to resample_scope and resample_prob, and the CAE's internal stochastic
 binarization / latent distortions are kept.  This keeps training throughput
 practical while preserving the augmentation's mechanism.
 
@@ -130,10 +130,12 @@ class CAE(nn.Module):
             nn.Tanh()
         )
 
-    def forward(self, x, weights=None):
+    def forward(self, x, weights=None, skip_global_flip=False, option=None,
+                shift_only=False):
         if weights is None:
             weights = dict(self.named_parameters())
-        return _decode(_encode(x, weights), weights)
+        latent = _distort_latent(_encode(x, weights), option, skip_global_flip, shift_only)
+        return _decode(latent, weights)
 
 
 def _conv(x, w, name, stride=1, padding=0):
@@ -181,11 +183,13 @@ def _draw_counts(num_draws, size, device):
                           minlength=size).to(device)
 
 
-def _channel_mix_matrix(c, option, device):
+def _channel_mix_matrix(c, option, device, shift_only=False):
     """3x3 channel-mixing kernels of official options 6/7/8."""
     z = torch.zeros(c, c, 3, 3, device=device, dtype=torch.float32)
     idx = torch.arange(c, device=device)
-    z[idx, idx, 1, 1] = 1
+    # 上游 6、7 从单位核开始，8 从零核开始，每通道只写一个采样位置。
+    if option != 8 or not shift_only:
+        z[idx, idx, 1, 1] = 1
 
     if option == 6:
         z = z + (torch.rand_like(z) - 0.5) * 0.2
@@ -211,13 +215,19 @@ def _channel_mix_matrix(c, option, device):
     return z
 
 
-def _distort_latent(ec3):
+def _distort_latent(ec3, option=None, skip_global_flip=False, shift_only=False):
     """Official latent distortion followed by stochastic binarization."""
     device, dtype = ec3.device, ec3.dtype
-    option = int(np.random.choice(range(9)))
+    if option is None:
+        option = int(np.random.choice(range(9)))
+    else:
+        option = int(option)
     c = ec3.shape[1]
 
-    if option == 1:
+    if option == 0:
+        # 不改潜变量，二值化后再放大
+        pass
+    elif option == 1:
         mask = (torch.rand(1, 1, ec3.size(2), ec3.size(3),
                            device=device, dtype=dtype) > 0.2).to(dtype)
         ec3 = ec3 * mask
@@ -244,14 +254,14 @@ def _distort_latent(ec3):
             counts = _draw_counts(5, c, device)
             mask = (counts % 2).bool()
             ec3[:, mask] = torch.flip(ec3[:, mask], dims=flip_dims)
-        else:
-            # 前半按 dims、后半按交换后的 dims 整段翻转
+        elif not skip_global_flip:
+            # 轴顺序反转不会抵消 flip。两半通道都翻转时会改变目标位置。
             half = c // 2
             ec3[:, :half] = torch.flip(ec3[:, :half], dims=flip_dims)
             ec3[:, half:] = torch.flip(
                 ec3[:, half:], dims=tuple(reversed(flip_dims)))
     else:
-        ec3 = F.conv2d(ec3, _channel_mix_matrix(c, option, device), padding=1)
+        ec3 = F.conv2d(ec3, _channel_mix_matrix(c, option, device, shift_only), padding=1)
 
     # Stochastic binarization
     rand = torch.rand(ec3.shape, device=device, dtype=dtype)
@@ -409,13 +419,17 @@ class OnlineDeepAugmentor(nn.Module):
     """
 
     def __init__(self, weights_path, prob=0.5, device='cuda', input_size=512,
-                 resample_prob=1.0, resample_scope='image'):
+                 resample_prob=1.0, resample_scope='image', skip_global_flip=False,
+                 shift_only=False):
         super(OnlineDeepAugmentor, self).__init__()
         if not os.path.isfile(weights_path):
             raise FileNotFoundError(
                 f'DeepAugment CAE weights not found: {weights_path}')
 
         self.prob = float(prob)
+        self.skip_global_flip = skip_global_flip
+        self.shift_only = shift_only
+        self.latent_counts = np.zeros(9, dtype=np.int64)
         self.device = torch.device(device)
         self.input_size = int(input_size) if input_size else 0
         self.resample_prob = 1.0 if resample_prob is None else float(resample_prob)
@@ -481,7 +495,11 @@ class OnlineDeepAugmentor(nn.Module):
                 if self.resample_scope == 'image' and \
                         random.random() < self.resample_prob:
                     self._redraw()
-                outs.append(self.cae(x[i:i + 1], self._perturbed))
+                option = int(np.random.choice(range(9)))
+                self.latent_counts[option] += 1
+                outs.append(self.cae(x[i:i + 1], self._perturbed, option=option,
+                                     skip_global_flip=self.skip_global_flip,
+                                     shift_only=self.shift_only))
         out = torch.cat(outs, dim=0).float()
 
         out = F.interpolate(out, size=out_size, mode='bilinear',

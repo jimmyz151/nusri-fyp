@@ -1,5 +1,6 @@
 """No-training feature separability probe for the mirror-pair hypothesis.
 
+Historical B-line probe; the current main line is zznet-S (see TODO.md).
 For each lightbox crop, take the v3 ViT 1/16 feature map, sample it at the 11
 GT keypoint locations, and measure how similar the mirror-pair features are:
   0<->3, 1<->2, 4<->7, 5<->6
@@ -50,7 +51,8 @@ def make_dataset(csv_path, out_res, num_keypts):
     cfg.TEST.TEST_CSV = csv_path
     cfg.freeze()
     gen = HeatmapGenerator(out_res, num_keypts,
-                           cfg.DATASET.SIGMA, udp=cfg.DATASET.UDP)
+                           cfg.DATASET.SIGMA, udp=cfg.DATASET.UDP,
+                           input_size=cfg.DATASET.INPUT_SIZE)
     return ROISPEEDPLUSDataset(cfg, split='test', transforms=None,
                                target_generators=[gen])
 
@@ -163,7 +165,7 @@ def summarize(rows, groups, pair_keys):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument('--cfg', default='configs/SPNv3_baseline_v3_261128.yaml')
+    parser.add_argument('--cfg', default='docs/history/configs/SPNv3_baseline_v3_261128.yaml')
     parser.add_argument('--ckpt', default='checkpoints/SPNv3_baseline_v3_261128/model_best.pth.tar')
     parser.add_argument('--perf-mat', default='results/tables/SPNv3_baseline_v3_261128/lightbox/per_sample_performance.mat')
     parser.add_argument('--perf-mats', nargs='*', default=[

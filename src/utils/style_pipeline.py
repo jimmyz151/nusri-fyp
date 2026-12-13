@@ -73,6 +73,14 @@ class StyleBeforeAugment:
         self.seed = int(seed) if seed is not None else random.randrange(2 ** 31)
         self.gate_rng = random.Random(self.seed)
         self._batch_idx = 0
+        self.randconv_first = bool(cfg.AUGMENT.RANDCONV_FIRST)
+        self.randconv_mix = bool(cfg.AUGMENT.RANDCONV_MIX)
+        self.randconv_prob = float(cfg.AUGMENT.RANDOM_CONV_PROB)
+        self.randconv = None
+        # 旧核仍走 albumentations。RC_mix 在本流水线里做，不进像素 worker。
+        if self.randconv_first and not self.randconv_mix:
+            from dataset.transforms.randconv import RandomConv
+            self.randconv = RandomConv(p=self.randconv_prob)
         self.style_prob = cfg.AUGMENT.RANDOM_TEXTURE.PROB \
             if style_augmentor is not None else 0.0
         self.deepaug_prob = cfg.AUGMENT.DEEPAUGMENT.PROB \
@@ -100,8 +108,17 @@ class StyleBeforeAugment:
         # 才创建，第一个 iteration 会被拖到几十秒。这里在训练开始前一次性付掉。
         list(self.pool.map(_noop, range(workers)))
 
+    def _image_seed(self, batch_idx, index):
+        return (self.seed * 1000003 + batch_idx * 4096 + index) % (2 ** 31)
+
+    def _rc_mix(self, images, batch_idx):
+        from dataset.transforms.randconv import apply_rc_mix_batch
+        seeds = [self._image_seed(batch_idx, i) for i in range(images.shape[0])]
+        return apply_rc_mix_batch(images, seeds, prob=self.randconv_prob)
+
     @torch.no_grad()
-    def _augment_to_uint8(self, images, style_mask, deepaug_mask):
+    def _augment_to_uint8(self, images, style_mask, deepaug_mask,
+                          batch_idx=0, rc_mix_after=False):
         # dataset 送来的 batch 是 pinned uint8；H2D 不阻塞主线程，uint8 -> float
         # 与 /255 放到 GPU 上完成（数值与 CPU float32 换算一致）。
         ctx = torch.cuda.stream(self.stream) if self.stream is not None \
@@ -115,6 +132,9 @@ class StyleBeforeAugment:
             if style_mask is not None and bool(style_mask.any()):
                 idx = style_mask.nonzero(as_tuple=False).squeeze(1).to(self.device)
                 x[idx] = self.style_augmentor(x[idx], normalized=False)
+            # 风格化之后、量化之前：当前这段就是 [0, 1]，不做白化。
+            if rc_mix_after:
+                x = self._rc_mix(x, batch_idx)
             styled = x.clamp(0.0, 1.0).mul(255.0).round().to(torch.uint8)
             # D2H 到 pinned 缓冲；只在后台线程里同步，不阻塞训练主线程。
             pinned = torch.empty(
@@ -125,14 +145,50 @@ class StyleBeforeAugment:
                 self.stream.synchronize()
         return pinned
 
+    def _apply_randconv(self, images, batch_idx):
+        # 风格化之前。R1 的 RC_mix 直接作用在原始 uint8 数值上，再夹回 0–255。
+        if self.randconv_mix:
+            ctx = torch.cuda.stream(self.stream) if self.stream is not None \
+                else nullcontext()
+            with ctx:
+                x = images.to(self.device, non_blocking=True).float()
+                mixed = self._rc_mix(x, batch_idx)
+                out = mixed.clamp(0.0, 255.0).round().to(torch.uint8)
+                pinned = torch.empty(
+                    out.shape, dtype=torch.uint8,
+                    pin_memory=(self.device.type == 'cuda'))
+                pinned.copy_(out, non_blocking=True)
+                if self.stream is not None:
+                    self.stream.synchronize()
+            return pinned
+        # Same RandomConv op, seeded per image, on the original uint8 frame.
+        array = images.detach().cpu().numpy()
+        out = np.empty_like(array)
+        for i in range(array.shape[0]):
+            seed = self._image_seed(batch_idx, i)
+            random.seed(seed)
+            np.random.seed(seed)
+            hwc = np.ascontiguousarray(array[i].transpose(1, 2, 0))
+            hwc = self.randconv(image=hwc)['image']
+            out[i] = np.ascontiguousarray(hwc.transpose(2, 0, 1))
+        return torch.from_numpy(out)
+
     def _prepare(self, images, targets, style_mask, deepaug_mask):
         if images.dtype != torch.uint8 or images.ndim != 4:
             raise ValueError('Style-first training requires uint8 BCHW images from the loader')
 
+        batch_idx = self._batch_idx
+        self._batch_idx += 1
+        if self.randconv_first:
+            images = self._apply_randconv(images, batch_idx)
+
         use_style = style_mask is not None and bool(style_mask.any())
         use_deepaug = deepaug_mask is not None and bool(deepaug_mask.any())
-        source = self._augment_to_uint8(images, style_mask, deepaug_mask) \
-            if (use_style or use_deepaug) else images
+        # R0：整批都进 [0, 1]，包括这一批没抽中风格化的图。
+        rc_mix_after = self.randconv_mix and not self.randconv_first
+        source = self._augment_to_uint8(
+            images, style_mask, deepaug_mask, batch_idx, rc_mix_after) \
+            if (use_style or use_deepaug or rc_mix_after) else images
 
         array = source.numpy()  # CHW uint8；worker 内再转 HWC
         height, width = array.shape[2:4]
@@ -140,8 +196,7 @@ class StyleBeforeAugment:
         boxes = targets['boundingbox'].detach().cpu().numpy()
 
         # _prepare 只由单个预取线程按 batch 顺序调用，计数器天然无竞争。
-        batch_idx = self._batch_idx
-        self._batch_idx += 1
+        # batch_idx 在函数开头已经取走，这里不再递增。
         base_seed = self.seed * 1000003
 
         futures = [

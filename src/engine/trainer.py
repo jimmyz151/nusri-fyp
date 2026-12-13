@@ -12,6 +12,7 @@ import logging
 import random
 import time
 
+import torch
 from torch.amp import autocast
 from torch.nn.utils import clip_grad_norm_
 
@@ -29,10 +30,6 @@ def do_train(epoch, cfg, model, data_loader, optimizer, log_dir=None,
     loss_names = []
     if 'heatmap' in cfg.MODEL.HEAD.LOSS_HEADS:
         loss_names += ['hmap']
-    if 'efficientpose' in cfg.MODEL.HEAD.LOSS_HEADS:
-        loss_names += ['cls', 'box', 'pose']
-    if 'segmentation' in cfg.MODEL.HEAD.LOSS_HEADS:
-        loss_names += ['seg']
 
     loss_meters = {}
     for name in loss_names:
@@ -57,11 +54,18 @@ def do_train(epoch, cfg, model, data_loader, optimizer, log_dir=None,
     if cfg.TRAIN.SCHEDULER == 'cosine' and cfg.TRAIN.WARMUP_EPOCHS > 0:
         warmup_iters = int(cfg.TRAIN.WARMUP_EPOCHS) * max(1, len(data_loader))
 
+    limit = cfg.TRAIN.CLIP_GRAD_NORM
+    grad_norms = []
+    outside, seen = 0, 0
     # Loop through dataloader
     end = time.time()
     for idx, (images, targets) in enumerate(data_loader):
         start = time.time()
         data_time.update((start - end)*1000)
+        if cfg.DATASET.ROI.ENABLE and 'keypoints' in targets:
+            xy = targets['keypoints']
+            outside += int(((xy < -1e-6) | (xy > 1 + 1e-6)).flatten(1).any(1).sum())
+            seen += len(xy)
 
         # Debug (uncomment)
         # imshow(images[0])
@@ -98,22 +102,27 @@ def do_train(epoch, cfg, model, data_loader, optimizer, log_dir=None,
 
             # Unscale before clipping
             scaler.unscale_(optimizer)
-            clip_grad_norm_(model.parameters(), 1.0)
+        else:
+            loss.backward()
+
+        norm = clip_grad_norm_(model.parameters(), limit or float('inf'),
+                               error_if_nonfinite=scaler is None)
+        grad_norms.append(norm.detach())
+        if scaler is not None:
             scaler.step(optimizer)
 
             # Update the scale for next iteration
             scaler.update()
         else:
-            loss.backward()
-            clip_grad_norm_(model.parameters(), 1.0)
             optimizer.step()
 
         # Record losses
         for k, v in loss_items.items():
             loss_meters[k].update(float(v), images.shape[0])
 
-        # Elapsed time
-        batch_time.update((time.time() - start)*1000)
+        # Full step, including the wait for this batch. Elapsed time and ETA
+        # on the progress line are this average, so it has to match the clock.
+        batch_time.update((time.time() - end)*1000)
         end = time.time()
 
         # Report progress to console
@@ -123,7 +132,15 @@ def do_train(epoch, cfg, model, data_loader, optimizer, log_dir=None,
             if idx+1 == len(data_loader):
                 progress.display_summary()
 
-    # TODO: tensorboard logging
-
-    return ({name: float(meter.avg) for name, meter in loss_meters.items()},
-            float(batch_time.avg))
+    if not grad_norms:
+        raise ValueError('Empty training epoch. Check split and batch size.')
+    norms = torch.stack(grad_norms).float()
+    stats = {name: float(meter.avg) for name, meter in loss_meters.items()}
+    stats['grad_norm'] = float(norms.mean())
+    if seen:
+        stats['roi_outside'] = outside / seen
+        logger.info('RoI outside before target encoding: %d/%d', outside, seen)
+    stats['clip_fraction'] = float((norms > limit).float().mean()) if limit else 0.0
+    logger.info('Gradient norm mean %.4g, clip limit %g, clipped %.2f%%',
+                stats['grad_norm'], limit, 100 * stats['clip_fraction'])
+    return stats, float(batch_time.avg)

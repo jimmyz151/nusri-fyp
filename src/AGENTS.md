@@ -4,12 +4,12 @@
 
 ## 1. Import the module you changed
 
-Before editing training, inference, RoI, or loss code, read `README.md`, the template `configs/SPNv3_baseline_default.yaml`, and the file you are about to edit. The current release snapshot is `configs/zznet_baseline.yaml`; do not retune it. After the edit, import that module from the repository root.
+Before editing training, inference, RoI, or loss code, read `README.md`, the main config `configs/zznet-S-baseline.yaml`, and the file you are about to edit. The historical B snapshot `zznet_baseline.yaml` is archived under `docs/history/configs/`; do not retune it. After the edit, import that module from the repository root.
 
 ```bash
 export PY=/opt/data/private/venvs/zz_fyp/bin/python
 unset LD_LIBRARY_PATH
-cd /opt/data/private/speNet
+cd /opt/data/private/zznet
 PYTHONPATH=src $PY -c "from config import cfg; from nets import build_spnv2; from dataset import get_dataloader"
 ```
 
@@ -23,25 +23,26 @@ Import the package you edited when that line does not cover it: `config`, `nets`
 | `tools/test.py` | Test entry. Other one-off tools also live in `tools/` |
 | `config/default.py` | yacs defaults, validity checks, and the short comment on each key |
 | `dataset/` | SPEED+ loading, RoI, augmentation, heatmap targets |
-| `nets/` | Backbone, neck, heads, loss, and heatmap ensemble |
+| `nets/` | ViT backbone (`backbones/vitpose.py`), ViTPose heatmap head (`heads/vitpose.py`), loss, and heatmap ensemble |
 | `engine/` | `trainer.py` and `inference.py` |
 | `solver/` | Optimizer, learning-rate schedule, GradScaler |
 | `utils/` | Checkpoints, metrics, postprocess, shared RoI helpers |
 
-A new config key needs a default, a validity check, and a short comment in `config/default.py`. The experiment YAML sets that same key; see `configs/AGENTS.md`. `nets/build.py:build_spnv2` is the model factory. `dataset/build.py:build_dataset` selects `SPEEDPLUSDataset` or `ROISPEEDPLUSDataset`.
+A new config key needs a default, a validity check, and a short comment in `config/default.py`. The experiment YAML sets that same key; see `configs/AGENTS.md`. `nets/build.py:build_spnv2` is the model factory. `dataset/build.py:build_dataset` builds `ROISPEEDPLUSDataset`; the non-RoI branch is gone. The old EfficientDet / EfficientNet / BiFPN / ConvNeXt backbones, EfficientPose / segmentation heads, anchor and CIOU / focal / SPEED / transformation losses, and the ODR adapter were removed on 2026-12-13. Do not reintroduce them as a side effect; historical YAML under `docs/history/configs/` is read-only.
 
 Match the surrounding style. Newer files in this tree use short Chinese comments. Edit only files that belong to the task. Leave the existing SLAB copyright headers in place.
 
 ## 3. Keep the strict spnv3 path inside these files
 
-Reported runs use `TEST.POSE_PROTOCOL: 'spnv3'`. The yacs fallback in `config/default.py` is `'spnv2'`. `final_pose = eR_HIL [rad] + eT_norm_HIL [-]`.
+Reported runs use `TEST.POSE_PROTOCOL: 'spnv3'`. The yacs fallback in `config/default.py` is `'spnv2'`. `final_pose = eR_HIL [rad] + eT_norm_HIL [-]`. zznet-S runs report the last epoch, `model_final.pth.tar`; `model_best` is diagnostic only. Historical B runs keep `model_best`.
 
 - `engine/inference.py`: when `TEST.POSE_PROTOCOL == 'spnv3'`, heatmap threshold is `None`, RANSAC is off, and camera rejection is off. The protocol sets those values itself. A command-line override of `TEST.HEATMAP_THRESHOLD` or `TEST.PNP_RANSAC` must not change this path.
-- `nets/ensemble.py` uses that same postprocess: all peaks, per-axis parabola (UDP in code), plain EPnP, no point filtering, no rejection, and no RANSAC.
+- `nets/ensemble.py` uses that same postprocess: all peaks, Huang UDP (unit-length scale and DARK), plain EPnP, no point filtering, no rejection, and no RANSAC.
+- `config/default.py` rejects any `vitpose_vits16` run that is not the single fully fine-tuned heatmap model: synthetic train/val CSVs, strict spnv3, no HIL probe, no ensemble, no ODR, no `PRETRAIN_FILE`, no frozen backbone. Do not weaken that block so a probe can pass; probes use their own subset and leave the reported protocol untouched. The one documented exception is `TEST.ENSEMBLE_DIAGNOSTIC`, which only opens when `EXP_NAME` carries `_ensdiag` and the members are the three seed runs: `configs/zznet-S-ens3diag.yaml` plus `zznet_s.py ensemble` are the paper-† heatmap ensemble for diagnostics. They write `ensemble_diagnostic.json`, never `single_model.json`, and `report` ignores them.
 - `DATASET.ROI.BOX_SOURCE` stays `'keypoints'`. The check is in `config/default.py` and `dataset/ROISPEEDPLUSDataset.py`. The test RoI is the min/max box of the 11 keypoints, made square, then scaled by 1.2.
 - Mask RoI, annotation-box RoI, and two-stage crop inference stay removed unless the current message reopens that direction. Record the reopen in the `default.py` comment and in `notes.md`.
-- TensorBoard writes in `train.py` must not raise. Rank 0 writes `results/tensorboard/<EXP>/`. A write failure warns and training continues. Tag meanings are in `.cursor/agents/result-analyst.md`. The server command is in `README.md`.
-- The online probe defaults to on (`TEST.PROBE_ENABLE`). Overrides are `TEST.PROBE_CSV` (`sunlamp/labels/sunlamp_probe400.csv`), `TEST.PROBE_FREQ` (4), and `TEST.PROBE_MIN_FREE_MB` (1024). Every N epochs, rank 0 runs it at batch 1, `no_grad`, `num_workers` 0. It writes scalar metrics to `experiments/probes/<EXP>/online_probe.csv` and TensorBoard `probe/*`. It does not save weights, predictions, or per-sample mats. Low memory or any other probe error warns and must not stop training.
+- TensorBoard writes in `train.py` must not raise. Rank 0 writes `results/tensorboard/<EXP>/`. A write failure warns and training continues. Only `TB_KEY_TAGS` are written by default; `TRAIN.TENSORBOARD_ALL True` logs every scalar. Tag meanings are in `.cursor/agents/result-analyst.md`. The server command is in `README.md`.
+- The online probe defaults to on (`TEST.PROBE_ENABLE`). A zznet-S run sets it False and must stay False. Overrides are `TEST.PROBE_CSV` (`sunlamp/labels/sunlamp_probe400.csv`), `TEST.PROBE_FREQ` (4), and `TEST.PROBE_MIN_FREE_MB` (1024). Every N epochs, rank 0 runs it at batch 1, `no_grad`, `num_workers` 0. It writes scalar metrics to `experiments/probes/<EXP>/online_probe.csv` and TensorBoard `probe/*`. It does not save weights, predictions, or per-sample mats. Low memory or any other probe error warns and must not stop training.
 
 ## 4. Vendored style augmentor
 

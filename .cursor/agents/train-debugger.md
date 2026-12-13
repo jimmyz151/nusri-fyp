@@ -3,8 +3,9 @@ name: train-debugger
 description: >-
   Diagnoses a crashed or diverging training run: NaN, OOM, stalled loss,
   dataloader errors, and metric or log mismatches. Use when a run fails or
-  its numbers disagree with the logs. Reads logs first and does not restart
-  full training unless the user asks.
+  its numbers disagree with the logs. Reads logs first. A restart is a
+  training run: state the command and wait for the user to confirm, then
+  hand it to train-runner.
 ---
 
 # Role
@@ -27,7 +28,7 @@ Follow the priority in the root `AGENTS.md`.
 - **Cause.** One most likely cause.
 - **Next step.** The smallest change. Prefer an environment or batch-size fix over an architecture change.
 
-Apply a code fix only when the current message asked you to fix a diagnosed bug. Do not restart a full training run unless the current message asks.
+Apply a code fix only when the current message asked you to fix a diagnosed bug. Do not restart training or a test until the user confirms that job. Then `train-runner` launches it.
 
 # Known local failures
 

@@ -17,7 +17,6 @@ import logging
 from tqdm import tqdm
 
 import torch
-from torchvision.transforms.functional import to_tensor
 
 from utils.postprocess import quat2dcm
 
@@ -48,12 +47,10 @@ class SPEEDPLUSDataset(torch.utils.data.Dataset):
 
         # List of heads
         self.head_names  = cfg.MODEL.HEAD.LOSS_HEADS if self.is_train else cfg.TEST.HEAD
-        self.load_masks  = True if 'segmentation' in self.head_names else False
 
         # Folder names
         # TODO: Make the naming automatic based on input image size or specify it at CFG
         self.imagefolder = 'images_768x512_RGB'
-        self.maskfolder  = 'masks_192x128'
         self.stylefolder = 'styles_768x512_RGB'
 
         # Load CSV & determine image domain
@@ -91,11 +88,6 @@ class SPEEDPLUSDataset(torch.utils.data.Dataset):
         #------------ Read all annotations
         anno = self._load_annotations(index) if self.load_labels else None
 
-        #------------- Read mask
-        if self.load_labels and self.load_masks:
-            mask = self._load_mask(index)
-            anno['mask'] = to_tensor(mask)
-
         #------------ Image data transform
         if self.load_labels:
             transform_kwargs = {'image': image,
@@ -131,17 +123,12 @@ class SPEEDPLUSDataset(torch.utils.data.Dataset):
                    'translation':    torch.from_numpy(anno['translation']),
                    'keypoints':      torch.from_numpy(anno['keypoints'])}
 
-        # Extra target for the segmentation head (required for both training and validation)
-        if self.load_masks:
-            targets['mask'] = anno['mask']
-
+        # Extra target
         if self.is_train:
             for i, h in enumerate(self.head_names):
                 if h == 'heatmap':
                     heatmap = self.target_generators[i](anno['keypoints']).astype(np.float32)
                     targets['heatmap'] = torch.from_numpy(heatmap)
-                elif h == 'efficientpose' or h == 'segmentation':
-                    pass
                 else:
                     raise ValueError(f'{h} is not a valid head name')
 
@@ -195,23 +182,6 @@ class SPEEDPLUSDataset(torch.utils.data.Dataset):
 
         # NOTE: SPEED+ images are stored as grayscale, so no BGR->RGB swap is needed here.
         return image
-
-    def _load_mask(self, index):
-        """ Read mask image """
-
-        imgpath = join(self.root, self.domain, self.maskfolder, self.csv.iloc[index, 0])
-        data    = cv2.imread(imgpath, cv2.IMREAD_GRAYSCALE)
-        if data is None:
-            raise FileNotFoundError(
-                f'Could not read mask "{imgpath}". Check DATASET.ROOT/DATANAME and that '
-                f'"{self.maskfolder}" has been pre-processed.'
-            )
-
-        # Clean up any intermediate values
-        data[data >  128] = 255
-        data[data <= 128] = 0
-
-        return data[:,:,None]
 
     def _load_annotations(self, index):
         """ Load labels into a dictionary """

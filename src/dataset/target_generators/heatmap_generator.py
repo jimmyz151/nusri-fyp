@@ -11,16 +11,24 @@ from __future__ import print_function
 import logging
 import numpy as np
 
+from utils.postprocess import normalized_to_heatmap
+
 logger = logging.getLogger(__name__)
 
 class HeatmapGenerator():
     """ Adopted from the repository below:
     https://github.com/HRNet/HigherHRNet-Human-Pose-Estimation/blob/master/lib/dataset/target_generators/target_generators.py
     """
-    def __init__(self, output_res, num_keypts, sigma=-1, udp=False):
+    def __init__(self, output_res, num_keypts, sigma=-1, udp=False,
+                 input_size=None, reflect_roi=True):
         self.output_res = output_res # (W, H)
         self.num_keypts = num_keypts
         self.udp = udp
+        self.reflect_roi = reflect_roi
+        # UDP measures size in pixel intervals (resolution - 1), not pixels.
+        self.input_size = input_size
+        if self.udp and (input_size is None or len(input_size) != 2):
+            raise ValueError('UDP heatmap targets require input_size [W, H]')
 
         if sigma < 0:
             # sigma = self.output_res/64
@@ -62,14 +70,15 @@ class HeatmapGenerator():
         sigma = self.sigma
 
         for idx, pt in enumerate(keypts):
-            if self.udp:
-                # Continuous (sub-pixel) Gaussian center
-                cx = pt[0] * self.output_res[0]
-                cy = pt[1] * self.output_res[1]
-                if cx < 0 or cy < 0 or \
-                    cx >= self.output_res[0] or cy >= self.output_res[1]:
-                    continue
+            # Shared with solve_pose_from_heatmaps. Reflects outside the RoI
+            # (normalized [0, 1]); crop_resize reflects at the original image.
+            # pt == 1 saturates onto the last heatmap bin.
+            xy = normalized_to_heatmap(
+                pt, self.input_size, self.output_res, self.udp,
+                reflect=self.reflect_roi)
+            cx, cy = float(xy[0]), float(xy[1])
 
+            if self.udp:
                 window = self._subpixel_window(cx, cy)
                 if window is None:
                     continue
@@ -78,10 +87,9 @@ class HeatmapGenerator():
                            out=hms[idx, yt:yb, xl:xr])
                 continue
 
-            x = int(pt[0] * self.output_res[0]) # scale keypoint location
-            y = int(pt[1] * self.output_res[1])
-            if x < 0 or y < 0 or \
-                x >= self.output_res[0] or y >= self.output_res[1]:
+            x, y = int(cx), int(cy)
+            if (x < -3*sigma-1 or x >= self.output_res[0] + 3*sigma+1 or
+                    y < -3*sigma-1 or y >= self.output_res[1] + 3*sigma+1):
                 continue
 
             ul = int(np.round(x - 3 * sigma - 1)), int(np.round(y - 3 * sigma - 1))
@@ -103,8 +111,8 @@ if __name__=='__main__':
     np.set_printoptions(threshold=sys.maxsize)
     np.set_printoptions(precision=3, suppress=True, linewidth=200)
 
-    h = HeatmapGenerator((25, 25), 1, sigma=2, normalize=True)
-    keypts = np.reshape(np.array([0.5, 0.5, 1], dtype=np.float32), (1, 1, 3))
+    h = HeatmapGenerator((25, 25), 1, sigma=2)
+    keypts = np.array([[0.5, 0.5]], dtype=np.float32)
     heatmap = np.squeeze(h(keypts))
 
     print(heatmap)

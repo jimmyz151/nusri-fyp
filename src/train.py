@@ -48,6 +48,39 @@ PROBE_FIELDS = [
 ]
 
 
+# TensorBoard 只画关键曲线。final_pose 是主指标（E_pose* = eR_HIL + eT_norm_HIL），
+# heat_eR（度）和 heat_eT_norm_HIL 是它的角度/平移分量，对应论文表 8 的 E_q*、E_t*；
+# hmap 是训练损失，lr 用来核对调度。其余标量（heat_eT、heat_pose、reject、fail30、
+# clip_fraction、cae 计数、perf/* 等）默认不写，需要时把 TRAIN.TENSORBOARD_ALL 设 True。
+# src/tools/export_tensorboard.py 的 KEY_TAGS 必须与这里一致。
+TB_KEY_TAGS = frozenset({
+    'train/hmap',
+    'val/final_pose',
+    'val/heat_eR',
+    'val/heat_eT_norm_HIL',
+    'probe/final_pose',
+    'probe/heat_eR',
+    'opt/lr',
+})
+
+
+class _KeyScalarWriter:
+    """SummaryWriter 代理：只放行 TB_KEY_TAGS 的标量，其余 tag 直接丢弃。
+
+    add_text / flush / close 原样转发，所以 key_params 等文本仍会写入。
+    """
+
+    def __init__(self, writer):
+        self._writer = writer
+
+    def add_scalar(self, tag, *args, **kwargs):
+        if tag in TB_KEY_TAGS:
+            self._writer.add_scalar(tag, *args, **kwargs)
+
+    def __getattr__(self, name):
+        return getattr(self._writer, name)
+
+
 def _tb_add(writer, tag, value, step):
     """TensorBoard 写入必须永远不抛出异常，避免监控影响训练。"""
     if writer is None or value is None:
@@ -63,14 +96,12 @@ def _tb_config_text(cfg):
     return '\n'.join([
         f'backbone: {cfg.MODEL.BACKBONE.NAME}',
         f'heads: {heads}',
-        f'neck_norm: {"GN" if cfg.MODEL.USE_GROUPNORM_BACKBONE else "BN"}',
-        f'output_ln: {cfg.MODEL.BACKBONE.USE_OUTPUT_LN}',
+        f'head_init: {cfg.MODEL.HEAD.VITPOSE_INIT}',
         f'lr: {cfg.TRAIN.LR}',
         f'lr_step: {cfg.TRAIN.LR_STEP}',
         f'epochs: {cfg.TRAIN.END_EPOCH}',
         f'batch_per_gpu: {cfg.TRAIN.IMAGES_PER_GPU}',
         f'seed: {cfg.SEED}',
-        f'syncbn: {getattr(cfg.DIST, "SYNCBN", True)}',
     ])
 
 
@@ -133,6 +164,23 @@ def main(cfg):
     args = parse_args()
     update_config(cfg, args)
 
+    if cfg.MODEL.BACKBONE.NAME == 'vitpose_vits16':
+        if not cfg.MODEL.BACKBONE.PRETRAINED:
+            raise ValueError('zznet-S training requires the verified pretrained backbone')
+        if not (cfg.CUDA and torch.cuda.is_available() and torch.cuda.is_bf16_supported()
+                and cfg.FP16 and cfg.TRAIN.AMP_DTYPE == 'bf16'):
+            raise RuntimeError('zznet-S training requires BF16 autocast on a BF16-capable GPU')
+        if cfg.AUTO_RESUME:
+            resume = osp.join(cfg.OUTPUT_DIR, cfg.EXP_NAME, 'checkpoint.pth.tar')
+            if not osp.isfile(resume):
+                raise FileNotFoundError(f'Cannot resume zznet-S without {resume}')
+        else:
+            for root in (cfg.OUTPUT_DIR, 'experiments', cfg.LOG_DIR,
+                         osp.join(cfg.RESULT_DIR, 'tables'), osp.join(cfg.RESULT_DIR, 'tensorboard')):
+                path = osp.join(root, cfg.EXP_NAME)
+                if osp.lexists(path):
+                    raise FileExistsError(f'Choose a fresh zznet-S experiment name: {path}')
+
     cfg.defrost()
     cfg.DIST.RANK = args.rank
     cfg.freeze()
@@ -177,6 +225,10 @@ def main(cfg):
 
 def main_worker(gpu, ngpus_per_node, args, output_dir, log_dir):
 
+    # 单进程已在 main 合并参数，spawn 子进程需在设种子前读取配置。
+    if args.multiprocessing_distributed:
+        update_config(cfg, args)
+
     # Set all seeds & cudNN
     set_seeds_cudnn(cfg, seed=cfg.SEED)
 
@@ -205,21 +257,11 @@ def main_worker(gpu, ngpus_per_node, args, output_dir, log_dir):
             rank=args.rank
         )
 
-    update_config(cfg, args)
-
     # setup logger
     logger = setup_logger(log_dir, args.rank, 'train', to_console=args.distributed)
 
     # build network
     model = build_spnv2(cfg)
-
-    # 微调探针：冻结 ConvNeXt 特征提取器，只训练 neck / heads
-    if cfg.TRAIN.FREEZE_BACKBONE:
-        if not hasattr(model.backbone, 'features'):
-            raise NotImplementedError('FREEZE_BACKBONE 目前只支持 ConvNeXt 骨干')
-        for p in model.backbone.features.parameters():
-            p.requires_grad = False
-        logger.info('   - Backbone features frozen for fine-tuning')
 
     # GPU device
     if args.gpu is not None:
@@ -231,11 +273,9 @@ def main_worker(gpu, ngpus_per_node, args, output_dir, log_dir):
         device = torch.device('cpu')
 
     if args.distributed:
-        # SyncBN
-        if not cfg.MODEL.USE_GROUPNORM_BACKBONE or \
-              not cfg.MODEL.USE_GROUPNORM_HEADS:
-            model = torch.nn.SyncBatchNorm.convert_sync_batchnorm(model)
-            logger.info('   - SyncBN activated for distributed training')
+        # SyncBN (no-op on the ViT path, kept for the distributed wrapper)
+        model = torch.nn.SyncBatchNorm.convert_sync_batchnorm(model)
+        logger.info('   - SyncBN activated for distributed training')
 
         # For multiprocessing distributed, DistributedDataParallel constructor
         # should always set the single device scope, otherwise,
@@ -268,6 +308,8 @@ def main_worker(gpu, ngpus_per_node, args, output_dir, log_dir):
                 os.makedirs(tb_dir, exist_ok=True)
                 open(osp.join(tb_dir, 'LIVE'), 'w').close()
                 tb_writer = SummaryWriter(tb_dir)
+                if not cfg.TRAIN.TENSORBOARD_ALL:
+                    tb_writer = _KeyScalarWriter(tb_writer)
                 tb_writer.add_text('config/key_params', _tb_config_text(cfg))
                 logger.info(f'   - TensorBoard logging to {tb_dir}')
             except Exception as e:
@@ -328,6 +370,8 @@ def main_worker(gpu, ngpus_per_node, args, output_dir, log_dir):
             input_size=cfg.AUGMENT.DEEPAUGMENT.INPUT_SIZE,
             resample_prob=cfg.AUGMENT.DEEPAUGMENT.RESAMPLE_PROB,
             resample_scope=cfg.AUGMENT.DEEPAUGMENT.RESAMPLE_SCOPE,
+            skip_global_flip=cfg.AUGMENT.DEEPAUGMENT.SKIP_GLOBAL_FLIP,
+            shift_only=cfg.AUGMENT.DEEPAUGMENT.SHIFT_ONLY,
         )
         logger.info('   - DeepAugment (CAE): per-sample prob {:.2f}, CAE input {}, '
                     'weight resample {} (p={:.2f})'
@@ -354,14 +398,18 @@ def main_worker(gpu, ngpus_per_node, args, output_dir, log_dir):
             # 风格化已包含在 loader 中，训练循环不再重复施加
             style_augmentor = None
         order = []
+        if cfg.AUGMENT.RANDCONV_FIRST:
+            order.append('RC_mix' if cfg.AUGMENT.RANDCONV_MIX else 'RandConv')
         if deepaugment is not None:
             order.append('DeepAugment')
         if style_before:
             order.append('online style')
+        if cfg.AUGMENT.APPLY_RANDOM_CONV and not cfg.AUGMENT.RANDCONV_FIRST:
+            order.append('RC_mix' if cfg.AUGMENT.RANDCONV_MIX else 'RandConv')
         order.append('pixel augmentations')
+        order.append('normalization')
         if style_augmentor is not None:
             order.append('online style')
-        order.append('normalization')
         logger.info('   - Augmentation order: ' + ' -> '.join(order))
         logger.info('   - Pixel augmentations run in {} worker processes'.format(
             cfg.TRAIN.AUGMENT_WORKERS))
@@ -391,9 +439,11 @@ def main_worker(gpu, ngpus_per_node, args, output_dir, log_dir):
     # Main loop
     # ---------------------------------------
     score   = best_score
-    is_best = False
     probe_csv = osp.join(cfg.ROOT, 'experiments', 'probes', cfg.EXP_NAME, 'online_probe.csv')
     for epoch in range(begin_epoch, cfg.TRAIN.END_EPOCH):
+        # 每轮重新判定。VALID_FREQ>1 时，非验证轮不能沿用上一轮的 is_best，
+        # 否则未验证的权重会连续覆盖 model_best。
+        is_best = False
         # Learning rate adjustment
         adjust_learning_rate(optimizer, epoch, cfg)
         _tb_add(tb_writer, 'opt/lr', optimizer.param_groups[0]['lr'], epoch+1)
@@ -412,6 +462,14 @@ def main_worker(gpu, ngpus_per_node, args, output_dir, log_dir):
                  style_augmentor=style_augmentor)
         _tb_add(tb_writer, 'perf/epoch_seconds', time.time() - t_epoch, epoch+1)
         _tb_add(tb_writer, 'perf/ms_per_batch', ms_per_batch, epoch+1)
+        if deepaugment is not None:
+            # 预取队列已排空，计数来自实际进入 CAE 的图像。
+            counts = deepaugment.latent_counts
+            logger.info('CAE latent counts %s, skip_global_flip=%s',
+                        counts.tolist(), deepaugment.skip_global_flip)
+            _tb_add(tb_writer, 'augment/cae_images', counts.sum(), epoch+1)
+            _tb_add(tb_writer, 'augment/cae_option5', counts[5], epoch+1)
+            counts.fill(0)
         for name, value in train_losses.items():
             _tb_add(tb_writer, f'train/{name}', value, epoch+1)
 
@@ -489,7 +547,7 @@ def main_worker(gpu, ngpus_per_node, args, output_dir, log_dir):
                 'scaler': scaler.state_dict() if scaler is not None else None
             }, is_best, epoch+1==cfg.TRAIN.END_EPOCH, output_dir)
 
-            # 最后 N 个 epoch 逐 epoch 存一份纯 state_dict，供目标域事后选模
+            # 最后 N 个 epoch 另存纯 state_dict，只作留档。zznet-S 主实验固定 model_final。
             keep_last = int(cfg.TRAIN.SAVE_LAST_EPOCHS)
             if keep_last > 0 and epoch + 1 > cfg.TRAIN.END_EPOCH - keep_last:
                 save_epoch_state(
