@@ -4,7 +4,7 @@
 每个域四个区间各取一张：30–60°、60–90°、90–150°、≥150°。
 同域内按帧号留间隔，避免选中同一段视频的近似帧。
 图像原样拷贝，不画坐标轴、检测框或其它覆盖。
-对应指标写入 results/review/<EXP>/samples.csv。
+对应指标写入 results/reference/<EXP>/samples.csv。
 """
 
 import argparse
@@ -17,6 +17,7 @@ import pandas as pd
 from scipy.io import loadmat
 
 import _init_paths  # noqa: F401
+from utils.experiment_paths import table_dir, table_dirs
 
 ROOT = Path(__file__).resolve().parents[2]
 BANDS = (
@@ -46,24 +47,24 @@ METRIC_COLUMNS = (
 def parse_args():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--run", nargs="+", default=None,
-                        help="实验名或 results/tables 下的路径；默认处理全部")
+                        help="实验名或 results/tables/<类别> 下的路径；默认处理全部")
     parser.add_argument("--domains", nargs="+", default=["lightbox", "sunlamp"])
     parser.add_argument("--min-gap", type=int, default=100,
                         help="同域选样时的最小帧号间隔")
     parser.add_argument("--dataset-root", type=Path,
                         default=Path("/opt/data/private/SPEED+/speedplusv2"))
-    parser.add_argument("--output-root", type=Path, default=ROOT / "results" / "review")
+    parser.add_argument("--output-root", type=Path, default=ROOT / "results" / "reference")
     args = parser.parse_args()
     runs = args.run
     if runs is None:
-        table_root = ROOT / "results" / "tables"
-        runs = [p.name for p in sorted(table_root.iterdir())
+        runs = [p.name for category in table_dirs(ROOT / "results")
+                for p in sorted(Path(category).iterdir())
                 if p.is_dir() and any((p / d).is_dir() for d in args.domains)]
     normalized = []
     for run in runs:
         path = Path(run)
         normalized.append(path if path.is_absolute() or path.exists()
-                          else ROOT / "results" / "tables" / run)
+                          else Path(table_dir(ROOT / "results", run)))
     args.run = normalized
     return args
 

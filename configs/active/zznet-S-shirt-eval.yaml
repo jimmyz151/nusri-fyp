@@ -1,10 +1,13 @@
-# zznet-S-baseline main line | Park & D'Amico, Table 8, SPNv3-S (no dagger).
-# Server commands and independent controls: plan.md. Assumptions: review.md.
-# Pretrained: the server .pth by default; the pinned timm .safetensors is the
-# alternative seed source. The code checks SHA-256 for either extension.
+# SHIRT external-trajectory evaluation (test-only). Not the main line and not
+# part of the SPEED+ table. Fixed weights, frame by frame, no finetune and no
+# filtering; E_q, E_t and E_pose are reported raw (no SPEED+ HIL star rule).
+# SHIRT stays sealed until the method is frozen. Adapter and audit:
+# src/tools/shirt_eval.py and src/tools/audit_spnv3.py --labels shirt.
+# The lightbox images are the hardware-in-the-loop sub-domain; synthetic is the
+# renderer companion on the same trajectory and is diagnostic only.
 OUTPUT_DIR: 'checkpoints'
 LOG_DIR: 'logs'
-EXP_NAME: 'zznet-S_baseline_v1_261213_seed2025'
+EXP_NAME: 'zznet-S_shirt-eval_v1_261214_seed2025'
 SEED: 2025
 AUTO_RESUME: False
 CUDA: True
@@ -20,8 +23,8 @@ CUDNN:
   ENABLED: True
 
 DATASET:
-  ROOT: '/opt/data/private/SPEED+'
-  DATANAME: 'speedplusv2'
+  ROOT: '/opt/data/private/SHIRT'
+  DATANAME: 'shirtv1'
   CAMERA: 'camera.json'
   KEYPOINTS: '/opt/data/private/zznet/src/utils/models/tangoPoints.mat'
   IMAGE_SIZE: [1920, 1200]
@@ -65,7 +68,8 @@ MODEL:
   USE_GROUPNORM_HEADS: False
 
 AUGMENT:
-  # RC_mix -> online CAE -> Ghiasi -> five Table 1 ops -> ImageNet normalization.
+  # Unused by evaluation; kept byte-equal to the main recipe so a frozen model
+  # sees the same config outside TEST and DATASET.
   APPLY_TEXTURE_RANDOMIZATION: False
   ONLINE_TEXTURE: True
   ONLINE_TEXTURE_BEFORE_AUGMENT: True
@@ -114,7 +118,7 @@ TRAIN:
   AMP_DTYPE: 'bf16'
 
 TEST:
-  TEST_CSV: 'lightbox/labels/lightbox.csv'
+  TEST_CSV: 'roe1/lightbox/labels/lightbox.csv'
   IMAGES_PER_GPU: 32
   HEAD: ['heatmap']
   POSE_PROTOCOL: 'spnv3'

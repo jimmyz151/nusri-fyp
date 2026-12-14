@@ -22,6 +22,7 @@ from engine.inference  import do_valid
 from utils.utils import set_seeds_cudnn, create_logger_directories, \
                         load_camera_intrinsics, load_tango_3d_keypoints, \
                         install_warning_hygiene
+from utils.experiment_paths import table_dir
 
 install_warning_hygiene()
 
@@ -42,6 +43,16 @@ def parse_args():
     args = parser.parse_args()
 
     return args
+
+def csv_domain(csvfile):
+    """Image-domain relative path of a label CSV (parent of its `labels/`)."""
+    parts = str(csvfile).split('/')
+    if 'labels' in parts:
+        domain = '/'.join(parts[:parts.index('labels')])
+        if domain:
+            return domain
+    return parts[0]
+
 
 def resolve_weights(cfg):
     """显式指定的文件必须存在，不允许把拼错的 epoch 偷换为 best。"""
@@ -76,9 +87,9 @@ def main(cfg):
 
     # Logger & directories
     logger, output_dir, _ = create_logger_directories(cfg, 'test')
-    result_dir = osp.join(cfg.RESULT_DIR, 'tables', cfg.EXP_NAME)
+    result_dir = table_dir(cfg.RESULT_DIR, cfg.EXP_NAME)
     if cfg.MODEL.BACKBONE.NAME == 'vitpose_vits16':
-        domain_dir = osp.join(result_dir, cfg.TEST.TEST_CSV.split('/')[0])
+        domain_dir = osp.join(result_dir, csv_domain(cfg.TEST.TEST_CSV))
         if osp.lexists(domain_dir):
             raise FileExistsError(f'Existing zznet-S evaluation: {domain_dir}')
 

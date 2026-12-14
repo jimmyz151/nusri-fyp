@@ -165,16 +165,16 @@ def summarize(rows, groups, pair_keys):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument('--cfg', default='docs/history/configs/SPNv3_baseline_v3_261128.yaml')
+    parser.add_argument('--cfg', default='configs/archive/legacy_spnv3/SPNv3_baseline_v3_261128.yaml')
     parser.add_argument('--ckpt', default='checkpoints/SPNv3_baseline_v3_261128/model_best.pth.tar')
-    parser.add_argument('--perf-mat', default='results/tables/SPNv3_baseline_v3_261128/lightbox/per_sample_performance.mat')
+    parser.add_argument('--perf-mat', default='results/tables/legacy_spnv3/SPNv3_baseline_v3_261128/lightbox/per_sample_performance.mat')
     parser.add_argument('--perf-mats', nargs='*', default=[
-        'results/tables/SPNv3_baseline_v3_261128/lightbox/per_sample_performance.mat',
-        'results/tables/SPNv3_baseline_v3_261128_seed2026/lightbox/per_sample_performance.mat',
-        'results/tables/SPNv3_baseline_v3_261128_seed2027/lightbox/per_sample_performance.mat',
-        'results/tables/SPNv3_baseline_v3_261128_ens3/lightbox/per_sample_performance.mat',
-        'results/tables/SPNv3_baseline_v4_261128/lightbox/per_sample_performance.mat',
-        'results/tables/SPNv3_baseline_v5_261129/lightbox/per_sample_performance.mat',
+        'results/tables/legacy_spnv3/SPNv3_baseline_v3_261128/lightbox/per_sample_performance.mat',
+        'results/tables/legacy_spnv3/SPNv3_baseline_v3_261128_seed2026/lightbox/per_sample_performance.mat',
+        'results/tables/legacy_spnv3/SPNv3_baseline_v3_261128_seed2027/lightbox/per_sample_performance.mat',
+        'results/tables/legacy_spnv3/SPNv3_baseline_v3_261128_ens3/lightbox/per_sample_performance.mat',
+        'results/tables/legacy_spnv3/SPNv3_baseline_v4_261128/lightbox/per_sample_performance.mat',
+        'results/tables/legacy_spnv3/SPNv3_baseline_v5_261129/lightbox/per_sample_performance.mat',
     ])
     parser.add_argument('--probe-csv', default='experiments/probes/lowlight_mechanism/lightbox_600.csv')
     parser.add_argument('--synthetic-csv', default='synthetic/labels/validation.csv')

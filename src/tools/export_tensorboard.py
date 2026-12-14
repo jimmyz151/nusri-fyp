@@ -1,7 +1,7 @@
 '''Export existing training logs to TensorBoard event files.
 
 Parses logs/<EXP>/train_*/train_rank0.log (the run with the most validation
-lines) and writes scalars + key hyper-parameters to results/tensorboard/<EXP>.
+lines) and writes scalars + key hyper-parameters to results/tensorboard/<category>/<EXP>.
 
 This is read-only w.r.t. training artifacts. It does not modify train.py.
 '''
@@ -12,25 +12,43 @@ import glob
 import os
 import re
 import shutil
+import sys
 from typing import Any, Dict, List, Optional
 
 import yaml
 from torch.utils.tensorboard import SummaryWriter
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, os.path.join(ROOT, 'src'))
+from utils.experiment_paths import probe_dir, record_dir, tensorboard_dir  # noqa: E402
+
 OUT_ROOT = os.path.join(ROOT, 'results', 'tensorboard')
 
 NUM = r'[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?'
 
 # 与 src/train.py 的 TB_KEY_TAGS 保持一致：只导出关键曲线，避免面板堆积无关指标。
+# 旧日志只解析得出其中一部分 tag；集合多出的条目只是放行，不会凭空生成数据。
 KEY_TAGS = {
     'train/hmap',
     'val/final_pose',
     'val/heat_eR',
+    'val/heat_eT',
     'val/heat_eT_norm_HIL',
+    'val/heat_pose',
+    'val/heat_fail30',
+    'val/heat_median_eR',
+    'val/reject',
     'probe/final_pose',
     'probe/heat_eR',
+    'probe/heat_fail30',
     'opt/lr',
+    'train/grad_norm',
+    'train/clip_fraction',
+    'train/roi_outside',
+    'augment/cae_images',
+    'augment/cae_option5',
+    'perf/ms_per_batch',
+    'perf/epoch_seconds',
 }
 SUMMARY_RE = re.compile(
     rf'Epoch\s+(\d+)/\d+\s+train summary.*?hmap\s+({NUM})(?:.*?seg\s+({NUM}))?')
@@ -117,9 +135,9 @@ def parse_log(fp: str) -> List[Dict[str, Any]]:
 
 
 def exp_record_dir(exp: str) -> str:
-    """Probe experiments live under experiments/probes/<exp>; model runs under experiments/<exp>."""
-    probe = os.path.join(ROOT, 'experiments', 'probes', exp)
-    return probe if os.path.isdir(probe) else os.path.join(ROOT, 'experiments', exp)
+    """Probe runs live under experiments/probes/<category>/<exp>; model runs under experiments/<category>/<exp>."""
+    probe = probe_dir(ROOT, exp)
+    return probe if os.path.isdir(probe) else record_dir(ROOT, exp)
 
 
 def load_cfg(exp: str, log_fp: str) -> Dict[str, Any]:
@@ -181,9 +199,9 @@ def read_metrics_csv(exp: str) -> Dict[str, float]:
 
 def read_ladder(exp: str) -> List[Dict[str, float]]:
     candidates = [
-        os.path.join(ROOT, 'experiments', 'probes', exp, 'epoch_ladder.csv'),
-        os.path.join(ROOT, 'experiments', 'probes', exp, 'online_probe.csv'),
-        os.path.join(ROOT, 'experiments', exp, 'epoch_ladder.csv'),
+        os.path.join(probe_dir(ROOT, exp), 'epoch_ladder.csv'),
+        os.path.join(probe_dir(ROOT, exp), 'online_probe.csv'),
+        os.path.join(record_dir(ROOT, exp), 'epoch_ladder.csv'),
     ]
     fp = next((p for p in candidates if os.path.exists(p)), None)
     rows: List[Dict[str, float]] = []
@@ -211,7 +229,7 @@ def export(exp: str) -> bool:
         return False
 
     cfg = load_cfg(exp, log_fp)
-    out_dir = os.path.join(OUT_ROOT, exp)
+    out_dir = tensorboard_dir(ROOT, exp)
     if os.path.isdir(out_dir):
         shutil.rmtree(out_dir)
     writer = SummaryWriter(out_dir)
@@ -272,7 +290,7 @@ def main():
     for exp in exps:
         if not os.path.isdir(os.path.join(ROOT, 'logs', exp)):
             continue
-        if os.path.exists(os.path.join(OUT_ROOT, exp, 'LIVE')) and not args.force:
+        if os.path.exists(os.path.join(tensorboard_dir(ROOT, exp), 'LIVE')) and not args.force:
             print(f'{exp}: live TensorBoard exists, skip (use --force to overwrite)')
             continue
         if export(exp):

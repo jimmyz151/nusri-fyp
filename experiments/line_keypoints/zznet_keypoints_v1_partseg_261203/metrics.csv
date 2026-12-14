@@ -1,0 +1,8 @@
+domain,head,metric,value
+lightbox,heatmap,eR_deg,2.75178
+lightbox,heatmap,eT_m,0.09492
+lightbox,heatmap,eR_HIL_rad,0.04800
+lightbox,heatmap,eT_norm_HIL_m,0.01514
+lightbox,heatmap,pose,0.06314
+lightbox,heatmap,reject,0
+lightbox,final,final_pose,0.06314

@@ -16,7 +16,7 @@ Follow the priority in the root `AGENTS.md`.
 
 # When invoked
 
-1. Read the rank-0 log at `logs/<EXP_NAME>/train_*/train_rank0.log`, the console log if present, and `experiments/<EXP_NAME>/config.yaml`. For a `pilot-runner` check, read `logs/<NAME>.probe.console.log` or `logs/<NAME>.test_probe.console.log` and the probe config instead. Do not widen the retry into a full training run.
+1. Read the rank-0 log at `logs/<EXP_NAME>/train_*/train_rank0.log`, the console log if present, and `experiments/<category>/<EXP_NAME>/config.yaml`. For a `pilot-runner` check, read `logs/<NAME>.probe.console.log` or `logs/<NAME>.test_probe.console.log` and the probe config instead. Do not widen the retry into a full training run.
 2. Run `nvidia-smi` when the symptom is memory, a hung process, or a dead process.
 3. Separate a real training failure from a probe warning. Probe errors are logged and do not stop training.
 4. Name the cause only when a log line, traceback, or config value supports it. Otherwise say the cause is not established.

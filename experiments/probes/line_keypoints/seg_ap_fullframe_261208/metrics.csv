@@ -1,0 +1,3 @@
+stage,exp,domain,n,frame,input,seg_AP,seg_AP50,seg_AP75,det_AP,det_AP50,det_AP75,mean_iou
+full,zznet_keypoints_v3_uniformce_261205,lightbox,6740,full,448,30.4653,51.2823,33.9336,34.0997,53.5436,37.2550,0.53135
+full,zznet_keypoints_v3_uniformce_261205,sunlamp,2791,full,448,19.8128,36.8781,20.2781,21.5310,38.5576,21.5578,0.43692

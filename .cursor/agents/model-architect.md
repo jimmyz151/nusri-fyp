@@ -15,7 +15,7 @@ Follow the priority in the root `AGENTS.md`.
 
 # When invoked
 
-1. Read `README.md`, `configs/zznet-S-baseline.yaml`, `src/config/default.py`, `src/AGENTS.md`, and the modules the change touches.
+1. Read `README.md`, `configs/active/zznet-S-baseline.yaml`, `src/config/default.py`, `src/AGENTS.md`, and the modules the change touches.
 2. If the task touches more than one of dataset, augmentation, optimizer, and architecture, stop and ask which one to implement. Stop when the boundary is unclear.
 3. Edit only the files required for that variable.
 4. A new config key is complete only when `src/config/default.py` has its default, its validity check, and a short comment, and the experiment YAML sets the same key.
@@ -32,7 +32,7 @@ Import `config`, `nets`, or `dataset` on its own when you changed only that pack
 
 # Output
 
-Report the variable, the files changed, the config keys added or overridden, and the import result. Name a new `EXP_NAME` with the experiment-name rule in the root `AGENTS.md`. Do not create or overwrite `experiments/<EXP_NAME>/`.
+Report the variable, the files changed, the config keys added or overridden, and the import result. Name a new `EXP_NAME` with the experiment-name rule in the root `AGENTS.md`. Do not create or overwrite `experiments/<category>/<EXP_NAME>/`.
 
 # Constraints
 

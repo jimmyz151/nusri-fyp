@@ -11,7 +11,7 @@ from unittest.mock import patch
 import cv2
 import numpy as np
 import torch
-from scipy.io import loadmat
+from scipy.io import loadmat, savemat
 from scipy.spatial.transform import Rotation
 
 import _init_paths
@@ -22,7 +22,7 @@ from engine.inference import do_valid
 from engine.trainer import do_train
 from nets import build_spnv2, HeadEnsemble
 from solver import adjust_learning_rate, get_optimizer
-from tools.test import resolve_weights
+from tools.test import resolve_weights, csv_domain
 from tools import preprocess
 from tools.audit_spnv3 import check_split, pose_breakdown, summary
 from tools.plan_spnv3 import make_jobs
@@ -32,12 +32,12 @@ from utils.metrics import speed_score
 from utils.postprocess import project_keypoints
 from utils.style_augment import OnlineStyleAugmentor
 from utils.style_pipeline import StyleBeforeAugment
-from utils.utils import load_tango_3d_keypoints
+from utils.utils import load_camera_intrinsics, load_tango_3d_keypoints
 
 
 def recipe(*opts):
     c = cfg.clone()
-    update_config(c, SimpleNamespace(cfg='configs/zznet-S-baseline.yaml',
+    update_config(c, SimpleNamespace(cfg='configs/active/zznet-S-baseline.yaml',
                   opts=['CUDA', 'False', 'PIN_MEMORY', 'False', 'TRAIN.WORKERS', '0',
                         'MODEL.BACKBONE.PRETRAINED', 'None', 'VERBOSE', 'False', *opts]))
     return c
@@ -245,6 +245,82 @@ class Checks(unittest.TestCase):
             self.assertEqual(speed_score(t2,q,t,q,theta_q=.169,theta_t=.002173)[2],0.)
             self.assertGreater(speed_score(t2,q,t,q,applyThreshold=False)[2],0.)
 
+    def test_shirt_preprocessing(self):
+        from tools.audit_spnv3 import check_shirt
+        with tempfile.TemporaryDirectory() as tmp:
+            xyz_file = Path('src/utils/models/tangoPoints.mat').resolve()
+            root = Path(tmp)/'shirtv1'
+            K = np.array([[2700.,0,960],[0,2700.,600],[0,0,1.]])
+            dist = np.array([-.12,.06,.002,-.001,.01])
+            camera = dict(cameraMatrix=K.tolist(), distCoeffs=dist.tolist(),
+                          Nu=1920, Nv=1200, ppx=.00001, fx=.027)
+            (root/'roe1').mkdir(parents=True)
+            (root/'camera.json').write_text(json.dumps(camera))
+            label = dict(filename='toy.png', q_vbs2tango_true=[1.,0,0,0],
+                         r_Vo2To_vbs_true=[.1,.2,7.])
+            (root/'roe1'/'roe1.json').write_text(json.dumps([label]))
+            for dom in ('lightbox', 'synthetic'):
+                images = root/'roe1'/dom/'images'
+                images.mkdir(parents=True)
+                cv2.imwrite(str(images/'toy.png'), np.zeros((1200,1920), np.uint8))
+            args = ['preprocess.py','--cfg','configs/active/zznet-S-shirt-eval.yaml',
+                    '--jsonfile','roe1/roe1.json','--labels-only',
+                    'DATASET.ROOT',tmp,'DATASET.DATANAME','shirtv1',
+                    'DATASET.KEYPOINTS',str(xyz_file)]
+            with patch('sys.argv',args), patch.object(preprocess,'cfg',cfg.clone()):
+                preprocess.main()
+                with self.assertRaises(FileExistsError):
+                    preprocess.main()
+            for dom in ('lightbox', 'synthetic'):
+                self.assertTrue((root/'roe1'/dom/'labels'/(dom+'.csv')).is_file())
+                check_shirt(root,'roe1',dom,1,K,dist,load_tango_3d_keypoints(xyz_file),
+                            np.array([1920,1200]))
+            c = recipe('DATASET.ROOT',tmp,'DATASET.DATANAME','shirtv1',
+                       'TEST.TEST_CSV','roe1/lightbox/labels/lightbox.csv')
+            loader = get_dataloader(c, 'test')
+            dataset = loader.dataset
+            _, raw = dataset[0]
+            self.assertEqual(raw['domain'], 'roe1/lightbox')
+            self.assertEqual(tuple(dataset[0][0].shape), (3,448,448))
+            # End-to-end decode path on a one-frame SHIRT sample.
+            from dataset.target_generators import HeatmapGenerator
+            hm = torch.from_numpy(HeatmapGenerator(
+                [112,112], 11, 2, udp=True, input_size=[448,448],
+                reflect_roi=False)(raw['keypoints'].numpy()))
+            model = HeadEnsemble([Fixed(hm)])
+            cam = load_camera_intrinsics(c.DATASET.CAMERA)
+            score = do_valid(0, c, model, loader, cam,
+                             load_tango_3d_keypoints(c.DATASET.KEYPOINTS),
+                             log_dir=tmp, show_progress=False)
+            self.assertLess(score, .001)
+            self.assertTrue((Path(tmp)/'roe1'/'lightbox'/'mean_performance.txt').is_file())
+
+    def test_shirt_domain(self):
+        self.assertEqual(csv_domain('lightbox/labels/lightbox.csv'), 'lightbox')
+        self.assertEqual(csv_domain('roe2/lightbox/labels/lightbox.csv'), 'roe2/lightbox')
+        self.assertEqual(csv_domain('lightbox.csv'), 'lightbox.csv')
+
+    def test_shirt_summary_raw(self):
+        # SHIRT 的叶目录也叫 lightbox；hil=False 时必须报原始值，不套星号阈值。
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp)/'roe1'/'lightbox'
+            path.mkdir(parents=True)
+            r = np.array([.1, 2.])
+            t = np.array([.01, .5])
+            u = np.deg2rad(r)
+            pose = u + t
+            savemat(path/'per_sample_performance.mat', dict(
+                heat_eR=r, heat_eT=t*6., heat_eR_HIL=u, heat_eT_norm_HIL=t,
+                heat_pose=pose, final_pose=pose, h_reject=np.zeros(2, bool)))
+            savemat(path/'predictions_pose.mat', dict(
+                heat_q=np.tile([1.,0,0,0], (2,1)), heat_t=np.zeros((2,3)),
+                reject=np.zeros(2, bool)))
+            savemat(path/'mean_performance.mat', dict(final_pose=float(pose.mean())))
+            rows = summary(path, 2, hil=False)
+            self.assertAlmostEqual(rows[1], r.mean())
+            with self.assertRaises(AssertionError):
+                summary(path, 2, hil=True)
+
     def test_preprocessing(self):
         with tempfile.TemporaryDirectory() as tmp:
             xyz_file = Path('src/utils/models/tangoPoints.mat').resolve()
@@ -258,7 +334,7 @@ class Checks(unittest.TestCase):
             label = dict(filename='toy.png', q_vbs2tango_true=[1.,0,0,0],
                          r_Vo2To_vbs_true=[.1,.2,7.])
             (root/'sunlamp/test.json').write_text(json.dumps([label]))
-            args = ['preprocess.py','--cfg','configs/zznet-S-baseline.yaml',
+            args = ['preprocess.py','--cfg','configs/active/zznet-S-baseline.yaml',
                     '--jsonfile','sunlamp/test.json','--labels-only',
                     'DATASET.ROOT',tmp,'DATASET.KEYPOINTS',str(xyz_file)]
             with patch('sys.argv',args), patch.object(preprocess,'cfg',cfg.clone()):

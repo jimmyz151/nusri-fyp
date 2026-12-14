@@ -1,7 +1,7 @@
 """Print a single-GPU experiment plan. Only --execute starts jobs.
 
 Historical SPNv3-S reproduction helper (B/S replay). The main line is
-``src/tools/zznet_s.py`` with ``configs/zznet-S-baseline.yaml``; do not mix
+``src/tools/zznet_s.py`` with ``configs/active/zznet-S-baseline.yaml``; do not mix
 these scores with zznet-S.
 """
 import argparse
@@ -13,8 +13,9 @@ from types import SimpleNamespace
 
 import _init_paths
 from config import cfg, update_config
+from utils.experiment_paths import table_dir
 
-TEMPLATE = 'configs/SPNv3_S_baseline_v1_261213.yaml'
+TEMPLATE = 'configs/archive/legacy_spnv3/SPNv3_S_baseline_v1_261213.yaml'
 PREFIX = 'SPNv3_S_baseline_v1'
 SEEDS = (2025, 2026, 2027)
 FLAGS = {
@@ -54,9 +55,11 @@ def make_jobs(arm, stage, seeds):
         name = f'{PREFIX}_{arm}ens3_261213' if stage == 'ensemble' else run
         opts = resolve(arm, seed, name)
         if stage == 'train':
-            for base in ('checkpoints', 'experiments', 'results/tables', 'logs'):
-                if (Path(base)/name).exists():
-                    raise FileExistsError(f'Existing run: {base}/{name}')
+            folders = [Path('checkpoints')/name, Path('logs')/name,
+                       Path(table_dir('results', name))]
+            for folder in folders:
+                if folder.exists():
+                    raise FileExistsError(f'Existing run: {folder}')
             yield ['src/train.py','--cfg',TEMPLATE,*opts]
             continue
         if stage == 'ensemble':
@@ -65,7 +68,7 @@ def make_jobs(arm, stage, seeds):
         else:
             opts += ['TEST.MODEL_FILE', f'{run}/model_best.pth.tar']
         for d, split in SPLITS.items():
-            folder = Path('results/tables')/name/d
+            folder = Path(table_dir('results', name))/d
             if folder.exists():
                 raise FileExistsError(f'Existing results: {folder}')
             args = [*opts, 'TEST.TEST_CSV', split]

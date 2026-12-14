@@ -128,9 +128,11 @@ _C.TRAIN.AUGMENT_WORKERS = 4                                # 进程数，用于
 _C.TRAIN.AUGMENT_PREFETCH = 1                               # 预取 batch 数：>1 时下一批的 GPU 增强与当前批的像素增强重叠
 _C.TRAIN.FREEZE_BACKBONE = False                            # 微调探针：冻结骨干特征，只训练 head（ViT 路径不支持）
 
-# - TensorBoard (rank 0 only, results/tensorboard/<EXP_NAME>; failure never stops training)
+# - TensorBoard (rank 0 only, results/tensorboard/<category>/<EXP_NAME>; failure never stops training)
 _C.TRAIN.TENSORBOARD = True
 _C.TRAIN.TENSORBOARD_ALL = False                             # False: 只写关键曲线（见 train.py TB_KEY_TAGS）；True: 记录全部标量
+_C.TRAIN.TB_IMAGES = True                                    # 图像面板：pipeline 图、增强阶段、固定验证样本的预测演变（只影响监控）
+_C.TRAIN.TB_IMAGE_SAMPLES = 4                                # 图像面板使用前 N 张固定验证样本；0 或 TB_IMAGES False 时不记录
 
 # - Mixed precision
 _C.TRAIN.AMP_DTYPE = 'fp16'                                  # 'fp16' or 'bf16'
@@ -450,6 +452,12 @@ def update_config(cfg, args):
             raise ValueError('ONLINE_TEXTURE_BEFORE_AUGMENT requires ONLINE_TEXTURE')
         if cfg.AUGMENT.APPLY_TEXTURE_RANDOMIZATION:
             raise ValueError('Disable offline texture randomization for the style-first pipeline')
+
+    if int(cfg.TRAIN.TB_IMAGE_SAMPLES) < 0:
+        raise ValueError('TRAIN.TB_IMAGE_SAMPLES must be >= 0')
+    if cfg.TRAIN.TB_IMAGES and cfg.TRAIN.TB_IMAGE_SAMPLES > cfg.TEST.IMAGES_PER_GPU:
+        raise ValueError('TRAIN.TB_IMAGE_SAMPLES must not exceed TEST.IMAGES_PER_GPU '
+                         '(the panel reuses one validation batch)')
 
     # TODO: There may be other useful checks to include
 

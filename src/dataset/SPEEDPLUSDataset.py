@@ -154,10 +154,15 @@ class SPEEDPLUSDataset(torch.utils.data.Dataset):
         elif cfg.DATASET.DATANAME == 'prisma25':
             domain = ''
         elif 'shirt' in cfg.DATASET.DATANAME:
-            splits = csvfile.split('/')
-            domain = splits[0] + '/' + splits[1]
+            # SHIRT CSV lives at <trajectory>/<domain>/labels/<name>.csv, so
+            # the image folder is the parent of `labels/` (e.g. roe1/lightbox).
+            parts = csvfile.split('/')
+            if len(parts) < 3 or parts[-2] != 'labels':
+                raise AssertionError(
+                    'SHIRT CSV must be <trajectory>/<domain>/labels/<name>.csv')
+            domain = '/'.join(parts[:-2])
         else:
-            raise AssertionError('Only speedplus and prisma25 datasets are supported')
+            raise AssertionError('Only speedplus, prisma25 and shirt datasets are supported')
 
         # Read CSV file to pandas
         csv = pd.read_csv(join(self.root, csvfile), header=None)

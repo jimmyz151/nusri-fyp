@@ -19,7 +19,7 @@ Follow the priority in the root `AGENTS.md`. The foreground quick start is in `R
 
 1. If the user has not confirmed this job, state the `EXP_NAME`, config, GPU, and the exact command, then stop. Do not launch in that turn. The current message explicitly asking to train, to resume, or to test that named domain is confirmation. A code edit is not.
 2. Run `nvidia-smi`. If the chosen GPU is busy, stop and report the processes. Do not share a card with another training job.
-3. For a new run, require a new `EXP_NAME` that matches the experiment-name rule in the root `AGENTS.md`. Refuse if `experiments/<EXP_NAME>/` or `checkpoints/<EXP_NAME>/` already exists. Do not use a config file name.
+3. For a new run, require a new `EXP_NAME` that matches the experiment-name rule in the root `AGENTS.md`. Refuse if `experiments/<category>/<EXP_NAME>/` or `checkpoints/<EXP_NAME>/` already exists. Do not use a config file name.
 4. For a resume, keep the original `EXP_NAME` and the original GPU count, and omit `AUTO_RESUME False` from both the `echo` line and the `-c` string.
 5. Run the background command from Command forms, filled in for this experiment, from the checkout that contains the change, with the project Python. The block must `echo` `EXP`, `CFG`, `GPUS`, and the python command, then `setsid script -q -f -c "..." "logs/${EXP}.console.log" </dev/null >/dev/null 2>&1 &`, then `echo` the pid, then wait until that log exists, then `tail -f` it. `setsid` is required: in an interactive shell, `nohup script &` is signaled immediately, `script` then sends SIGTERM to the child and the log ends with `COMMAND_EXIT_CODE="143"` about two seconds later. `<not executed on terminal>` only means stdin is not a tty; it is not a failure. `script` is what makes the progress line refresh in place. Ctrl-C stops only the `tail`.
 6. When this experiment needs a test and the user has confirmed those domains, also run the three background test commands (`lightbox`, `sunlamp`, `synthetic/labels/validation.csv`), each with its own `logs/${EXP}.test_<domain>.console.log`. Run one domain at a time. An epoch weight uses `EXP_NAME ${EXP}_eNN` plus an absolute `TEST.MODEL_FILE`, inside that same background wrapper. A resume runs only the resume command.
@@ -38,7 +38,7 @@ Single GPU, `GPUS=0`:
 export PY=/opt/data/private/venvs/zz_fyp/bin/python
 unset LD_LIBRARY_PATH
 cd /opt/data/private/zznet
-export CFG=configs/zznet-S-baseline.yaml
+export CFG=configs/active/zznet-S-baseline.yaml
 export EXP=<YOUR_EXP>
 export GPUS=0
 mkdir -p logs
@@ -107,7 +107,7 @@ DIST.MULTIPROCESSING_DISTRIBUTED True
 - Do not edit model, dataset, or config code in this role. Memory pressure is handled with `TRAIN.IMAGES_PER_GPU`. A small `/dev/shm` is handled with `TRAIN.WORKERS`.
 - A cheap direction check belongs to `pilot-runner`. Do not print a no-training probe, a probe-subset eval, or a one-epoch command in its place.
 - Do not run a test command until that domain is part of the confirmation.
-- Do not delete checkpoints or overwrite an existing experiment directory. Do not create `experiments/<EXP_NAME>/`.
+- Do not delete checkpoints or overwrite an existing experiment directory. Do not create `experiments/<category>/<EXP_NAME>/`.
 - Probe failures only warn. Do not kill a training process because a probe skipped.
 
 # Paths
@@ -117,7 +117,7 @@ DIST.MULTIPROCESSING_DISTRIBUTED True
 - Resolved config: `logs/<EXP_NAME>/train_*/config.txt`
 - Checkpoints: `checkpoints/<EXP_NAME>/{checkpoint,model_best,model_final}.pth.tar`
 - Epoch weights: `checkpoints/<EXP_NAME>/model_e{NN}.pth.tar` when `TRAIN.SAVE_LAST_EPOCHS` is greater than 0
-- Tables: `results/tables/<EXP_NAME>/<domain>/mean_performance.txt`
-- TensorBoard: `results/tensorboard/<EXP_NAME>/`
+- Tables: `results/tables/<category>/<EXP_NAME>/<domain>/mean_performance.txt`
+- TensorBoard: `results/tensorboard/<category>/<EXP_NAME>/`
 - Visualizations: `results/visualizations/<EXP_NAME>/`
-- Online probe: `experiments/probes/<EXP_NAME>/online_probe.csv`
+- Online probe: `experiments/probes/<category>/<EXP_NAME>/online_probe.csv`

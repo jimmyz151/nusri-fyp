@@ -1,6 +1,10 @@
 # Agent rules
 
-The main line is `zznet-S-baseline`: match SPNv3-S in architecture and in the Table 8 metrics. The target and status live in `README.md`; the single current plan and task list is `TODO.md`; the S review is `review.md`. The main config is `configs/zznet-S-baseline.yaml`; the reported weight is `checkpoints/<EXP_NAME>/model_final.pth.tar`. The historical B line (`zznet_baseline`, formerly v4.5) keeps its scores in `README.md` and its review in `docs/history/review-SPNv3-B.md`; its config snapshot is archived in `docs/history/configs/`. `configs/SPNv3_S_baseline_v1_261213.yaml` is the earlier S-reproduction snapshot, not the main line. The quick start lives in `README.md`. Before editing a file, read the nearest `AGENTS.md` above it.
+The main line is `zznet-S-baseline`. Its architecture and Table 8 metrics match SPNv3-S, the three-seed reproduction is closed, and the line is now the frozen control for method work. The research route, evaluation rules, and stage gates are in `instruction.md`. The hypothesis pool is `IDEAS.md`. The single current plan and task list is `TODO.md`. The S review and evidence boundary is `review.md`. The main config is `configs/active/zznet-S-baseline.yaml`; the reported weight is `checkpoints/<EXP_NAME>/model_final.pth.tar`. The historical B line (`zznet_baseline`, formerly v4.5) keeps its scores in `docs/history/README-B-line_261213.md` and its review in `docs/history/review-SPNv3-B.md`; its config snapshot is archived in `configs/archive/`. `configs/archive/legacy_spnv3/SPNv3_S_baseline_v1_261213.yaml` is the earlier S-reproduction snapshot, not the main line. The quick start lives in `README.md`. Before editing a file, read the nearest `AGENTS.md` above it.
+
+Layout since 2026-12-14: `experiments/`, `configs/`, and `results/` are grouped by line (`baseline_s`, `baseline_b`, `legacy_spnv2`, `legacy_spnv3`, `line_keypoints`, `line_preprocess`, `probes`). The index files are `experiments/INDEX.md`, `configs/INDEX.md`, and `results/INDEX.md`; the name-to-directory mapping is `src/utils/experiment_paths.py`; the old-to-new table is `docs/history/PATH-MAP_261214.md`. Line-level lessons and closed directions are in `docs/knowledge/INDEX.md`; read it before proposing work that the merged `keypoints` or `preprocess` lines already closed. A frozen copy of the S baseline lives at `/opt/data/private/zznet-baseline/` and is not edited.
+
+`instruction.md` states the research constraints. It is not permission to train, test, change the protocol, or read the raw data. A new protocol needs a new experiment; existing experiments, weights, and history stay.
 
 ## Priority
 
@@ -10,7 +14,7 @@ The main line is `zznet-S-baseline`: match SPNv3-S in architecture and in the Ta
 4. The invoked role under `.cursor/agents/`.
 5. The quick start in `README.md`.
 
-A lower source cannot weaken a safety invariant. The current message may reopen a closed direction. It cannot override these four: do not overwrite an existing `experiments/<EXP_NAME>/` or `checkpoints/<EXP_NAME>/`; do not commit the dataset, `checkpoints/`, `logs/`, `results/`, or `.vscode/`; do not start training or a test until the user has confirmed that job; do not read or list the image, mask, style, or label files under `/opt/data/private/SPEED+`.
+A lower source cannot weaken a safety invariant. The current message may reopen a closed direction. It cannot override these four: do not overwrite an existing `experiments/<category>/<EXP_NAME>/` or `checkpoints/<EXP_NAME>/`; do not commit the dataset, `checkpoints/`, `logs/`, `results/`, or `.vscode/`; do not start training or a test until the user has confirmed that job; do not read or list the image, mask, style, or label files under `/opt/data/private/SPEED+`.
 
 Agents may launch `src/train.py` and `src/tools/test.py`, including one epoch, a subset eval, a resume, and a full-domain test. Before launching, state the `EXP_NAME`, config, GPU, and exact command. The current message explicitly asking to run that job is confirmation. A code edit is not. Do not launch in the same turn you ask. A new run needs a new `EXP_NAME`. A resume keeps the original `EXP_NAME`.
 
@@ -18,13 +22,36 @@ Do not change the evaluation protocol unless this message asks. The protocol is 
 
 Update `README.md` only when this message asks. `TODO.md`, `review.md`, and the experiment records are the exception: keep them current automatically, as below.
 
+## Research constraints
+
+These come from `instruction.md`. When a number here and a number there disagree, `instruction.md` wins for research planning and `notes.md` / `metrics.csv` win for measured results.
+
+- Metric units. `E_q*` in degrees is the primary accuracy figure. `E_t*` is normalized translation and `E_pose* = eR_HIL [rad] + eT_norm_HIL [-]` is dimensionless. Report all three. A pose-level claim must check translation and the combined score together. Under GT RoI, `E_t*` is fixed by the crop box and is not an independent measure; do not read a pose conclusion from it alone.
+- Reliability. The pre-registered severe-failure event is the raw angular error above 30 degrees (`fail30`). The above-10, above-90, and above-150 counts are distribution and mechanism descriptors. Do not turn "drop the worst frames" into a success criterion, and do not retune targets after seeing HIL.
+- Inference budget. A method-line model stays at or below 25M parameters, with one forward pass, all 11 points, the existing heatmap decode (UDP/DARK) and plain EPnP. Prefer training-time supervision. An auxiliary head must be removable at inference. Changing the head, point set, or solver needs a comparable item under the original decode, or a separate row.
+- Protocol. Only protocol A (GT RoI) plus the standard solver is implemented today. B (perturbed RoI), C (predicted RoI), and the expanded solver are reserved directions: register them in the task list before implementing, and never mix them into the standard main table.
+- Data roles. HIL was already used as a probe, so the pipeline is not blind to the target domain. Select methods on the synthetic validation set and a fixed perturbation set, pre-register the main scheme, controls, and seeds, then report HIL once. HIL labels, images, and statistics never enter training. Do not pick weights, seeds, or thresholds by HIL.
+- Seeds and statistics. A formal comparison uses the same 3 seeds; a core claim should pre-plan 5. Report per-seed values and differences; training variation uses the sample standard deviation with n-1. Old tables keep `ddof=0`; recompute before comparing. Pair continuous metrics by filename with a paired bootstrap (fixed seed, 10,000 resamples, difference and 95% interval). Binary per-frame events may use exact McNemar; repeated seeds do not add independent samples. Pre-define the test family and apply Holm for multi-domain or multi-endpoint claims.
+- External validation. SHIRT (ROE1/ROE2) is sealed until the method is frozen, then tested frame by frame with fixed weights, no finetune, no filtering. SHIRT is the same hardware-in-the-loop family, so it cannot support a cross-target or on-orbit claim. SPEED-UE-Cube is a second-target retrain and shows transferability only. Record a cell as `missing` when it is not on disk; never estimate it. Failures, rejections, and non-finite outputs count as failures and are never filled with zero error.
+
+## Doc sync checklist
+
+`instruction.md` section 7 requires the root, `src`, `configs`, and `experiments` `AGENTS.md`, and the role notes, to be checked together. When you edit one of those files or a role under `.cursor/agents/`, check four things in the text you touch:
+
+1. Innovation permission: which change is allowed on the method line, and which needs a new protocol or row.
+2. Metric units: degrees for `E_q*`, normalized for `E_t*`, dimensionless for `E_pose*`, and `fail30` as the severe-failure event.
+3. External validation: SHIRT sealed until freeze, second target separate, no cross-target claim from HIL.
+4. Seed rules: same 3 seeds for a formal comparison, `ddof` split, paired bootstrap, no HIL-based selection.
+
 ## Records after a run
 
 A training, test, or eval run is not finished until its records are refreshed in the same turn, without waiting for a request. Update:
 
-1. `TODO.md`: §0 status, the touched result table, and any closed hypothesis. One current plan only.
+1. `TODO.md`: section 0 status, the touched stage row, and any closed hypothesis. One current plan only. Keep it a task list: delete a finished item when it lands, and move its evidence to `docs/history/` or `review.md`. Do not let it grow into a log.
 2. `review.md`: the verdict, the decision table, the current numbers, and the known risks.
-3. `experiments/<EXP_NAME>/notes.md` and `metrics.csv`: once result files exist, per `experiments/AGENTS.md`.
+3. `experiments/<category>/<EXP_NAME>/notes.md` and `metrics.csv`: once result files exist, per `experiments/AGENTS.md`.
+
+A method-line record also carries `fail30` (the above-30-degree share) beside `E_q*`, `E_t*`, and `E_pose*`.
 
 These records are for the user to approve, so write them to be skimmed:
 
@@ -51,6 +78,6 @@ Training and testing use one GPU. `DIST.MULTIPROCESSING_DISTRIBUTED` stays `Fals
 ## Owners
 
 - Code: `src/AGENTS.md`. YAML: `configs/AGENTS.md`. Records: `experiments/AGENTS.md`. Vendored styleaug: `src/style-augmentation-master/AGENTS.md`.
-- Launch: `.cursor/agents/train-runner.md`. Cheap check: `.cursor/agents/pilot-runner.md`. Diagnosis: `.cursor/agents/train-debugger.md`. Review and notes: `.cursor/agents/experiment-reviewer.md`. One model change: `.cursor/agents/model-architect.md`. Finished numbers: `.cursor/agents/result-analyst.md`. Papers: `.cursor/agents/literature-reader.md`.
+- Launch: `.cursor/agents/train-runner.md`. Cheap check: `.cursor/agents/pilot-runner.md`. Diagnosis: `.cursor/agents/train-debugger.md`. Review and notes: `.cursor/agents/experiment-reviewer.md`. One model change: `.cursor/agents/model-architect.md`. Finished numbers: `.cursor/agents/result-analyst.md`. Papers and hypotheses: `.cursor/agents/literature-reader.md`.
 
 One rule lives in the file that owns it. When a rule is wrong, edit that file.

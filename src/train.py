@@ -31,6 +31,8 @@ from solver import get_optimizer, adjust_learning_rate, get_scaler
 from engine.trainer import do_train
 from engine.inference import do_valid
 from utils.checkpoints import load_checkpoint, save_checkpoint, save_epoch_state
+from utils.experiment_paths import probe_dir, tensorboard_dir
+from utils import tb_figures
 from utils.utils import (
     set_seeds_cudnn, setup_logger, create_logger_directories,
     write_model_info, load_camera_intrinsics, load_tango_3d_keypoints,
@@ -48,19 +50,36 @@ PROBE_FIELDS = [
 ]
 
 
-# TensorBoard 只画关键曲线。final_pose 是主指标（E_pose* = eR_HIL + eT_norm_HIL），
-# heat_eR（度）和 heat_eT_norm_HIL 是它的角度/平移分量，对应论文表 8 的 E_q*、E_t*；
-# hmap 是训练损失，lr 用来核对调度。其余标量（heat_eT、heat_pose、reject、fail30、
-# clip_fraction、cae 计数、perf/* 等）默认不写，需要时把 TRAIN.TENSORBOARD_ALL 设 True。
-# src/tools/export_tensorboard.py 的 KEY_TAGS 必须与这里一致。
+# TensorBoard 的默认曲线集合：两项共同主指标（heat_eR = E_q*，final_pose = E_pose*）、
+# 平移 E_t*、可靠性 fail30 与中位数、收敛与调度、数据与增强计数、耗时。
+# 其余标量（effi/*、grad_norm 之外的引擎指标等）默认不写，需要时把
+# TRAIN.TENSORBOARD_ALL 设 True。src/tools/export_tensorboard.py 的 KEY_TAGS 必须与这里一致。
 TB_KEY_TAGS = frozenset({
+    # 精度
     'train/hmap',
     'val/final_pose',
     'val/heat_eR',
+    'val/heat_eT',
     'val/heat_eT_norm_HIL',
+    'val/heat_pose',
+    # 可靠性
+    'val/heat_fail30',
+    'val/heat_median_eR',
+    'val/reject',
+    # 优化与数据
+    'opt/lr',
+    'train/grad_norm',
+    'train/clip_fraction',
+    'train/roi_outside',
+    'augment/cae_images',
+    'augment/cae_option5',
+    # 训练内 target-domain probe（只在开启时出现，属监控值）
     'probe/final_pose',
     'probe/heat_eR',
-    'opt/lr',
+    'probe/heat_fail30',
+    # 性能
+    'perf/ms_per_batch',
+    'perf/epoch_seconds',
 })
 
 
@@ -103,6 +122,81 @@ def _tb_config_text(cfg):
         f'batch_per_gpu: {cfg.TRAIN.IMAGES_PER_GPU}',
         f'seed: {cfg.SEED}',
     ])
+
+
+def _tb_startup(writer, cfg, logger):
+    """一次性面板：分组、指标说明、超参与参考线；任何失败只告警。"""
+    if writer is None:
+        return
+    # 外层再兜一层：这里抛出去会走到创建 writer 的 except，把整个 TB 关掉。
+    try:
+        tb_figures.safe_write(logger, 'custom_scalars', writer.add_custom_scalars,
+                              tb_figures.custom_scalars_layout())
+        tb_figures.safe_write(logger, 'panel/metrics_guide', writer.add_text,
+                              'panel/metrics_guide', tb_figures.metrics_guide_text())
+        tb_figures.write_hparams(writer, cfg, logger=logger)
+        tb_figures.write_reference_lines(writer, (1, int(cfg.TRAIN.END_EPOCH)), logger)
+    except Exception as exc:  # noqa: BLE001 - 监控不能影响训练
+        logger.warning(f'TensorBoard startup panels skipped: {exc}')
+
+
+def _tb_viz_batch(loader, cfg, logger):
+    """固定一组验证样本供图像面板复用；失败只关掉图像面板。"""
+    if not cfg.TRAIN.TB_IMAGES or int(cfg.TRAIN.TB_IMAGE_SAMPLES) <= 0:
+        return None
+    try:
+        images, targets = next(iter(loader))
+    except Exception as exc:
+        logger.warning(f'TensorBoard images disabled: {exc}')
+        return None
+    n = min(int(cfg.TRAIN.TB_IMAGE_SAMPLES), images.shape[0])
+    viz = {
+        'images': images[:n].clone(),
+        'keypoints': targets['keypoints'][:n].clone(),
+        'titles': [osp.basename(p) for p in targets['imgpath'][:n]],
+        'quats': targets['quaternion'][:n].clone(),
+        'trans': targets['translation'][:n].clone(),
+        'rois': targets['roi_affine'][:n].clone(),
+        # 原图只用于 pipeline 第 1 级；读不到时该级写 unavailable，不影响其余面板
+        'frame': tb_figures.read_frame(
+            tb_figures.frame_path(loader.dataset, targets['imgpath'][0])),
+    }
+    return viz
+
+
+def _tb_log_viz(writer, cfg, model, viz, device, step, logger, camera=None,
+                xyz=None, pipeline_written=False):
+    """固定验证样本在当前权重下的预测；step=epoch，拖动即看训练演变。
+
+    首次调用（第一个验证轮）额外写一次 pipeline 四级图；之后只写样本帧。
+    """
+    if writer is None or viz is None:
+        return pipeline_written
+    try:
+        pred = tb_figures.predict_batch(
+            model, viz['images'], cfg, device=device, camera=camera, xyz=xyz,
+            quats=viz['quats'], trans=viz['trans'], rois=viz['rois'])
+    except Exception as exc:
+        logger.warning(f'TensorBoard sample figures skipped at epoch {step}: {exc}')
+        return pipeline_written
+
+    if not pipeline_written:
+        pipeline_written = tb_figures.write_pipeline(
+            writer, cfg, logger, viz['frame'], viz['images'],
+            {'keypoints': viz['keypoints'], 'roi_affine': viz['rois'],
+             'imgpath': viz['titles']},
+            pred=pred, step=step)
+        tb_figures.write_inference(
+            writer, cfg, logger, viz['images'],
+            {'keypoints': viz['keypoints'], 'imgpath': viz['titles']},
+            pred=pred, step=step)
+        if pipeline_written:
+            logger.info('   - TensorBoard pipeline figure written at epoch %d', step)
+
+    for tag, fig in tb_figures.prediction_figures(
+            pred, viz['images'], viz['keypoints'], viz['titles'], cfg, step):
+        tb_figures.safe_write(logger, tag, writer.add_figure, tag, fig, step)
+    return pipeline_written
 
 
 def _append_probe_csv(path, epoch, metrics):
@@ -175,9 +269,12 @@ def main(cfg):
             if not osp.isfile(resume):
                 raise FileNotFoundError(f'Cannot resume zznet-S without {resume}')
         else:
-            for root in (cfg.OUTPUT_DIR, 'experiments', cfg.LOG_DIR,
-                         osp.join(cfg.RESULT_DIR, 'tables'), osp.join(cfg.RESULT_DIR, 'tensorboard')):
-                path = osp.join(root, cfg.EXP_NAME)
+            from utils.experiment_paths import record_dir, table_dir
+            for path in (osp.join(cfg.OUTPUT_DIR, cfg.EXP_NAME),
+                         record_dir(cfg.ROOT, cfg.EXP_NAME),
+                         osp.join(cfg.LOG_DIR, cfg.EXP_NAME),
+                         table_dir(cfg.RESULT_DIR, cfg.EXP_NAME),
+                         tensorboard_dir(cfg.ROOT, cfg.EXP_NAME)):
                 if osp.lexists(path):
                     raise FileExistsError(f'Choose a fresh zznet-S experiment name: {path}')
 
@@ -304,13 +401,14 @@ def main_worker(gpu, ngpus_per_node, args, output_dir, log_dir):
             logger.warning('TensorBoard disabled: tensorboard is not installed')
         else:
             try:
-                tb_dir = osp.join(cfg.ROOT, 'results', 'tensorboard', cfg.EXP_NAME)
+                tb_dir = tensorboard_dir(cfg.ROOT, cfg.EXP_NAME)
                 os.makedirs(tb_dir, exist_ok=True)
                 open(osp.join(tb_dir, 'LIVE'), 'w').close()
                 tb_writer = SummaryWriter(tb_dir)
                 if not cfg.TRAIN.TENSORBOARD_ALL:
                     tb_writer = _KeyScalarWriter(tb_writer)
                 tb_writer.add_text('config/key_params', _tb_config_text(cfg))
+                _tb_startup(tb_writer, cfg, logger)
                 logger.info(f'   - TensorBoard logging to {tb_dir}')
             except Exception as e:
                 logger.warning(f'TensorBoard disabled: {e}')
@@ -352,10 +450,14 @@ def main_worker(gpu, ngpus_per_node, args, output_dir, log_dir):
     style_augmentor = None
     deepaugment = None
     style_pipeline  = None
+    # 图像面板要单独展示风格化阶段；style_before 时训练循环把它置 None，
+    # 这里先留一份引用（只用于出图，不参与训练路径）。
+    tb_style_aug = None
 
     if cfg.AUGMENT.ONLINE_TEXTURE:
         from utils.style_augment import OnlineStyleAugmentor
         style_augmentor = OnlineStyleAugmentor(cfg.AUGMENT.RANDOM_TEXTURE.ALPHA, device)
+        tb_style_aug = style_augmentor
         logger.info('   - Online texture randomization: alpha {:.2f}, per-sample prob {:.2f}'
                     .format(cfg.AUGMENT.RANDOM_TEXTURE.ALPHA, cfg.AUGMENT.RANDOM_TEXTURE.PROB))
 
@@ -416,6 +518,22 @@ def main_worker(gpu, ngpus_per_node, args, output_dir, log_dir):
     elif style_augmentor is not None:
         logger.info('   - Augmentation order: pixel augmentations -> online style (exp4)')
 
+    # TensorBoard 图像面板：固定一组验证样本，启动时写增强阶段图，
+    # 首个验证轮写 pipeline 四级图，之后每轮写同一批样本的预测。
+    # 只影响监控，不参与选权。
+    viz_batch = None
+    tb_pipeline_written = False
+    if args.rank == 0 and tb_writer is not None:
+        viz_batch = _tb_viz_batch(val_loader, cfg, logger)
+        if viz_batch is not None:
+            tb_figures.write_augment_stages(
+                tb_writer, cfg, viz_batch['images'],
+                {'imgpath': viz_batch['titles']},
+                style_aug=tb_style_aug, deepaug=deepaugment,
+                device=device, logger=logger)
+            logger.info('   - TensorBoard image panel: %d fixed validation samples',
+                        len(viz_batch['titles']))
+
     # Load checkpoints
     checkpoint_file = osp.join(output_dir, f'checkpoint.pth.tar')
     if cfg.AUTO_RESUME and osp.exists(checkpoint_file):
@@ -439,7 +557,7 @@ def main_worker(gpu, ngpus_per_node, args, output_dir, log_dir):
     # Main loop
     # ---------------------------------------
     score   = best_score
-    probe_csv = osp.join(cfg.ROOT, 'experiments', 'probes', cfg.EXP_NAME, 'online_probe.csv')
+    probe_csv = osp.join(probe_dir(cfg.ROOT, cfg.EXP_NAME), 'online_probe.csv')
     for epoch in range(begin_epoch, cfg.TRAIN.END_EPOCH):
         # 每轮重新判定。VALID_FREQ>1 时，非验证轮不能沿用上一轮的 is_best，
         # 否则未验证的权重会连续覆盖 model_best。
@@ -489,6 +607,12 @@ def main_worker(gpu, ngpus_per_node, args, output_dir, log_dir):
                                  return_metrics=True)
                 for name, value in val_metrics.items():
                     _tb_add(tb_writer, f'val/{name}', value, epoch+1)
+
+                # 同一批固定样本随 epoch 的预测演变（只追加图像，不改指标）
+                tb_pipeline_written = _tb_log_viz(
+                    tb_writer, cfg, model, viz_batch, device, epoch+1, logger,
+                    camera=camera, xyz=keypts_true_3D,
+                    pipeline_written=tb_pipeline_written)
 
                 if score < best_score:
                     best_score = score

@@ -11,22 +11,29 @@ __pycache__/
 /logs/
 /results/
 
-# 实验记录：只跟踪精简后的 notes / metrics / config，其余大产物忽略
+# 实验记录：experiments/<category>/<EXP_NAME>/，只跟踪精简后的四类文件。
+# 分类见 experiments/INDEX.md 与 src/utils/experiment_paths.py。
 /experiments/*
 !/experiments/AGENTS.md
+!/experiments/INDEX.md
 !/experiments/*/
 /experiments/*/*
-!/experiments/*/notes.md
-!/experiments/*/metrics.csv
-!/experiments/*/config.yaml
-!/experiments/*/epoch_ladder.csv
+!/experiments/*/*
+/experiments/*/*/*
+!/experiments/*/*/notes.md
+!/experiments/*/*/metrics.csv
+!/experiments/*/*/config.yaml
+!/experiments/*/*/epoch_ladder.csv
 
+# 探针：experiments/probes/<probe-category>/<NAME>/
 /experiments/probes/*
 !/experiments/probes/*/
 /experiments/probes/*/*
-!/experiments/probes/*/notes.md
-!/experiments/probes/*/metrics.csv
-!/experiments/probes/*/config.yaml
+!/experiments/probes/*/*
+/experiments/probes/*/*/*
+!/experiments/probes/*/*/notes.md
+!/experiments/probes/*/*/metrics.csv
+!/experiments/probes/*/*/config.yaml
 
 # 个人 IDE 配置
 /.vscode/

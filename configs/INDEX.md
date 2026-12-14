@@ -1,0 +1,33 @@
+# configs 目录分类
+
+2026-12-14 起分 `active/` 与 `archive/`。
+
+## active/
+
+新实验只能从这里取配置。命令行覆盖 `EXP_NAME` 和 `SEED`。
+
+| 配置 | 用途 |
+| --- | --- |
+| `zznet-S-baseline.yaml` | S 主线配方，方法实验的模板 |
+| `zznet-S-ens3diag.yaml` | 三 seed 热图集成，仅诊断，不进 `report` |
+| `zznet-S-shirt-eval.yaml` | SHIRT 外部验证，封存至方法冻结 |
+
+## archive/
+
+已完成实验的快照，只读，不回头调参。分组与 `experiments/` 一致：
+
+| 目录 | 内容 | 数量 |
+| --- | --- | ---: |
+| `baseline_b/` | `zznet_baseline*` 15 个，含 14 个单变量对照 | 15 |
+| `legacy_spnv2/` | `SPNv2_*`，含 3 个 BN/颈部探针配置 | 11 |
+| `legacy_spnv3/` | `SPNv3_*` 与 `SPNv3_S_baseline_v1_261213.yaml`（旧 S 复现快照） | 16 |
+| `line_keypoints/` | `zznet_keypoints_*`，2026-12-14 并入 | 23 |
+| `line_preprocess/` | `zznet_preprocess_v1_fgstyle_261203.yaml` | 1 |
+| `misc/` | `baseline.yaml`、`odr_*`、`official_*` | 5 |
+
+## 规则
+
+- 改配置前先读 [AGENTS.md](AGENTS.md)。一次只改一个变量，跨数据/增强/优化器/结构的打包改动要先停。
+- `active/` 里的配置保持 `TEST.POSE_PROTOCOL: 'spnv3'`、`MODEL.BACKBONE.NAME: 'vitpose_vits16'`、`MODEL.HEAD.HEATMAP_ARCH: 'vitpose'`。
+- 历史 YAML 里的 `EFFICIENTDET_PHI`、`USE_GROUPNORM_*`、`ODR.*`、anchor、EfficientPose 键只为兼容合并，已是 no-op。
+- 代码取配置用 `configs/active/`；历史配置由 `utils.experiment_paths.config_path()` 回落到 `configs/archive/<category>/`。

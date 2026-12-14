@@ -1,13 +1,18 @@
 # AGENTS Guidelines for configs/
 
-`configs/` holds experiment YAML. The quick start stays in `README.md`.
+`configs/` holds experiment YAML in two groups. The quick start stays in `README.md`.
+
+- `configs/active/`: the only configs a new run may pass to `--cfg`. It holds the main line, the ensemble diagnostic, and the sealed SHIRT evaluation.
+- `configs/archive/<category>/`: read-only snapshots of closed experiments, grouped like `experiments/`. Categories are `baseline_b`, `legacy_spnv2`, `legacy_spnv3`, `line_keypoints`, `line_preprocess`, `misc`; the index is `configs/INDEX.md`.
+- `utils.experiment_paths.config_path(root, name)` resolves a name to `active/` first and falls back to `archive/<category>/`. Do not hard-code a path in a script.
 
 ## 1. Treat closed experiments as snapshots
 
-- `zznet-S-baseline.yaml` is the main-line config and the template for a new zznet-S run. Override `EXP_NAME` and `SEED` on the command line with `src/tools/zznet_s.py` or directly. Do not turn it into one experiment's identity.
-- `SPNv3_S_baseline_v1_261213.yaml` is the earlier S-reproduction snapshot. It is kept for history and is not the main line; do not retune it or mix its scores with zznet-S.
-- `zznet-S-ens3diag.yaml` is test-only: the three-seed heatmap ensemble (paper †) for diagnostics. It changes `EXP_NAME`, `SEED` and three `TEST` keys, keeps every training field byte-equal to the main config, and its results never feed `report`. Do not copy its numbers into the reported table.
-- `docs/history/configs/` holds archived YAML: the old B template, `zznet_baseline`, SPNv2/SPNv3 experiment snapshots, and probe configs. Read-only. Do not retune a closed negative result or delete an archived file.
+- `active/zznet-S-baseline.yaml` is the main-line config and the template for a new zznet-S run. Override `EXP_NAME` and `SEED` on the command line with `src/tools/zznet_s.py` or directly. Do not turn it into one experiment's identity.
+- `archive/legacy_spnv3/SPNv3_S_baseline_v1_261213.yaml` is the earlier S-reproduction snapshot. It is kept for history and is not the main line; do not retune it or mix its scores with zznet-S.
+- `active/zznet-S-ens3diag.yaml` is test-only: the three-seed heatmap ensemble (paper †) for diagnostics. It changes `EXP_NAME`, `SEED` and three `TEST` keys, keeps every training field byte-equal to the main config, and its results never feed `report`. Do not copy its numbers into the reported table.
+- `active/zznet-S-shirt-eval.yaml` is SHIRT external-trajectory evaluation only: fixed weights, ROE1/ROE2, raw metrics, no SPEED+ star thresholds, and no row in the standard main table. Run it only after the method is frozen; `src/tools/shirt_eval.py` owns prepare/check/run.
+- `configs/archive/` holds archived YAML: the old B template, `zznet_baseline`, SPNv2/SPNv3 experiment snapshots, the merged `zznet_keypoints_*` and `zznet_preprocess_*` configs, and probe configs. Read-only. Do not retune a closed negative result or delete an archived file.
 - If one edit touches more than one of dataset, augmentation, optimizer, and architecture, stop and ask which one to land.
 
 ## 2. Point a new key at default.py
@@ -18,4 +23,14 @@ The experiment YAML sets a key that `src/config/default.py` already defines: its
 
 The main config keeps `TEST.POSE_PROTOCOL: 'spnv3'`, `DATASET.ROI.BOX_SOURCE: 'keypoints'`, `MODEL.BACKBONE.NAME: 'vitpose_vits16'`, and `MODEL.HEAD.HEATMAP_ARCH: 'vitpose'`. The protocol and the closed directions are in `src/AGENTS.md`.
 
-Copy `zznet-S-baseline.yaml` and change one field. Legacy keys (`EFFICIENTDET_PHI`, `USE_GROUPNORM_*`, `ODR.*`, anchor and EfficientPose keys) exist only so archived YAML still merges; they are no-ops.
+Copy `active/zznet-S-baseline.yaml` and change one field. Legacy keys (`EFFICIENTDET_PHI`, `USE_GROUPNORM_*`, `ODR.*`, anchor and EfficientPose keys) exist only so archived YAML still merges; they are no-ops.
+
+## 4. What the main config means
+
+The main config is protocol A (GT RoI) plus the standard solver: 11 points, `112×112` heatmap, UDP/DARK, plain EPnP, single model, one forward pass, full coverage. Do not read it as a template for B or C.
+
+- A method-line run keeps the reported inference path and stays at or below 25M parameters. The baseline is 22,725,003.
+- Protocol B (perturbed RoI), protocol C (predicted RoI), and the expanded solver have no keys in the main config. Add them only for a registered experiment, as their own config, and keep their numbers out of the standard main table.
+- A budget change (epochs, batch, resolution, views) is a new variable: it needs an equal-cost control and its own config, not an edit to the template.
+- A removable auxiliary head may be enabled for training. The reported test config must leave it off, and `notes.md` must say so.
+- A new key is incomplete until `src/config/default.py` has its default, validity check, and short comment, and the YAML sets it.

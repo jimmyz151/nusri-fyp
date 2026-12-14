@@ -111,23 +111,60 @@ def main():
     keypts3d = load_tango_3d_keypoints(cfg.DATASET.KEYPOINTS) # (11, 3) [m]
 
     # Where to save CSV?
+    # SHIRT stores one pose JSON per trajectory (`roeN/roeN.json`) that applies
+    # to both the `lightbox` and `synthetic` image folders, so one call writes
+    # one CSV per sub-domain.  SPEED+ and PRISMA25 keep the original rule.
+    shirt = 'shirt' in cfg.DATASET.DATANAME
     if 'speedplus' in cfg.DATASET.DATANAME:
         domain, split = args.jsonfile.split('/')
+        domains, csvfiles = [domain], []
     elif cfg.DATASET.DATANAME == 'prisma25':
-        domain, split = '', args.jsonfile
-    elif 'shirt' in cfg.DATASET.DATANAME:
-        traj, domain, split = args.jsonfile.split('/')
-        domain = traj + '/' + domain
+        domain = ''
+        domains, split, csvfiles = [domain], args.jsonfile, []
+    elif shirt:
+        parts = args.jsonfile.split('/')
+        if len(parts) != 2 or parts[1] != parts[0] + '.json':
+            raise SystemExit(
+                'SHIRT expects --jsonfile <trajectory>/<trajectory>.json, '
+                'e.g. roe1/roe1.json')
+        traj, split = parts
+        domains = [d for d in ('lightbox', 'synthetic')
+                   if os.path.isdir(os.path.join(datadir, traj, d, 'images'))]
+        if not domains:
+            raise SystemExit(f'No lightbox/synthetic images under {datadir}/{traj}')
+        if not args.labels_only:
+            raise SystemExit(
+                'SHIRT is evaluated at the original 1920x1200 resolution; '
+                'run preprocessing with --labels-only')
+        names = {entry['filename'] for entry in labels}
+        for domain in domains:
+            files = set(os.listdir(os.path.join(datadir, traj, domain, 'images')))
+            if files != names:
+                raise SystemExit(
+                    f'{traj}/{domain}: image set does not match {jsonfile} '
+                    f'({len(files)} images, {len(names)} poses)')
+        domain, csvfiles = traj, [
+            os.path.join(datadir, traj, d, 'labels', d + '.csv') for d in domains]
     else:
-        raise NotImplementedError('Only accepting speedplus and prisma25')
-    outdir = os.path.join(datadir, domain, 'labels')
-    if not os.path.exists(outdir): os.makedirs(outdir)
-    csvfile = os.path.join(outdir, split.replace('json', 'csv'))
-    if args.labels_only and domain in ('lightbox', 'sunlamp') and split == 'test.json':
-        csvfile = os.path.join(outdir, domain + '.csv')
-    print(f'Label CSV file will be saved to {csvfile}')
+        raise NotImplementedError('Only accepting speedplus, prisma25 and shirt')
 
-    # Where to save resized image?
+    if not shirt:
+        outdir = os.path.join(datadir, domain, 'labels')
+        if not os.path.exists(outdir): os.makedirs(outdir)
+        csvfile = os.path.join(outdir, split.replace('json', 'csv'))
+        if args.labels_only and domain in ('lightbox', 'sunlamp') and split == 'test.json':
+            csvfile = os.path.join(outdir, domain + '.csv')
+        csvfiles = [csvfile]
+    for csvfile in csvfiles:
+        if not os.path.exists(os.path.dirname(csvfile)):
+            os.makedirs(os.path.dirname(csvfile))
+        print(f'Label CSV file will be saved to {csvfile}')
+    if args.labels_only:
+        for csvfile in csvfiles:
+            if os.path.exists(csvfile):
+                raise FileExistsError(csvfile)
+
+    # Where to save resized image?  SHIRT always uses its original frames.
     imagedir = os.path.join(datadir, domain,
             f'images_{cfg.DATASET.INPUT_SIZE[0]}x{cfg.DATASET.INPUT_SIZE[1]}_RGB')
     if not args.labels_only:
@@ -148,7 +185,8 @@ def main():
         style_augmentor = load_style_augmentor()
 
     # Open (only when labels are requested; otherwise leave the existing CSV untouched)
-    csv = open(csvfile, 'x' if args.labels_only else 'w') if args.load_labels else None
+    writers = [open(csvfile, 'x' if args.labels_only else 'w')
+               for csvfile in csvfiles] if args.load_labels else []
 
     for idx in tqdm(range(len(labels))):
 
@@ -216,10 +254,12 @@ def main():
                       + r_Vo2To_vbs.tolist() \
                       + keypts2d_vec.tolist()
 
-            csv.write(', '.join([str(e) for e in row]) + '\n')
+            line = ', '.join([str(e) for e in row]) + '\n'
+            for writer in writers:
+                writer.write(line)
 
-    if csv is not None:
-        csv.close()
+    for writer in writers:
+        writer.close()
 
     print('done\n\n')
 

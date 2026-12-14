@@ -12,26 +12,30 @@ from scipy.spatial.transform import Rotation
 
 import _init_paths
 from config import cfg, update_config
+from utils.experiment_paths import table_dir
 
 COUNTS = {'synthetic': 11994, 'lightbox': 6740, 'sunlamp': 2791}
+SHIRT_COUNTS = {'roe1/lightbox': 2371, 'roe1/synthetic': 2371,
+                'roe2/lightbox': 2371, 'roe2/synthetic': 2371}
 
 
-def check_split(root, domain, split, n, K, dist, xyz, size):
+def _check_table(json_path, csv_path, images_dir, n, K, dist, xyz, size):
     # JSON 与 CSV 通过文件名关联，允许 CSV 改变顺序。
-    folder = root/domain
-    label = split if split != 'test' else domain
-    path = folder/'labels'/f'{label}.csv'
-    with (folder/f'{split}.json').open(encoding='utf-8') as f:
+    with json_path.open(encoding='utf-8') as f:
         entries = json.load(f)
     truth = {e['filename']: e for e in entries}
     if len(entries) != n or len(truth) != n:
-        raise ValueError(f'{domain}/{split}: expected {n} unique JSON records')
+        raise ValueError(f'{json_path}: expected {n} unique JSON records')
+    if images_dir is not None:
+        files = {p.name for p in images_dir.iterdir() if p.is_file()}
+        if files != set(truth):
+            raise ValueError(f'{images_dir}: image set differs from {json_path}')
     seen = set()
     worst = 0.
-    with path.open(newline='', encoding='utf-8') as f:
+    with csv_path.open(newline='', encoding='utf-8') as f:
         for line, row in enumerate(csv.reader(f, skipinitialspace=True), 1):
             if len(row) != 36 or row[0] in seen or row[0] not in truth:
-                raise ValueError(f'{path}:{line}: schema or filename mismatch')
+                raise ValueError(f'{csv_path}:{line}: schema or filename mismatch')
             name = row[0]
             seen.add(name)
             e = truth[name]
@@ -40,20 +44,34 @@ def check_split(root, domain, split, n, K, dist, xyz, size):
             if not (np.isfinite(values).all() and abs(np.linalg.norm(q)-1) < 1e-5 and t[2] > 0
                     and np.allclose(q, e['q_vbs2tango_true'], rtol=1e-6, atol=1e-7)
                     and np.allclose(t, e['r_Vo2To_vbs_true'], rtol=1e-6, atol=1e-7)):
-                raise ValueError(f'{path}:{line}: invalid pose or JSON mismatch')
+                raise ValueError(f'{csv_path}:{line}: invalid pose or JSON mismatch')
             rv = Rotation.from_quat(q[[1,2,3,0]]).as_rotvec()
             uv = cv2.projectPoints(xyz, rv, t, K, dist)[0].reshape(-1,2)
             err = np.linalg.norm(uv - values[13:].reshape(11,2)*size, axis=1).max()
             if not np.isfinite(err) or err > .05:
-                raise ValueError(f'{path}:{line}: projection error {err} px')
+                raise ValueError(f'{csv_path}:{line}: projection error {err} px')
             worst = max(err, worst)
     if len(seen) != n:
-        raise ValueError(f'{path}: expected {n}, got {len(seen)}')
-    print(path, n, 'max_px', worst, 'sha256', hashlib.sha256(path.read_bytes()).hexdigest())
+        raise ValueError(f'{csv_path}: expected {n}, got {len(seen)}')
+    print(csv_path, n, 'max_px', worst, 'sha256', hashlib.sha256(csv_path.read_bytes()).hexdigest())
     return seen
 
 
-def check_labels(c, hil):
+def check_split(root, domain, split, n, K, dist, xyz, size):
+    folder = root/domain
+    label = split if split != 'test' else domain
+    return _check_table(folder/f'{split}.json', folder/'labels'/f'{label}.csv',
+                        None, n, K, dist, xyz, size)
+
+
+def check_shirt(root, traj, domain, n, K, dist, xyz, size):
+    """Check one SHIRT sub-domain: pose JSON, label CSV, images and projection."""
+    folder = root/traj/domain
+    return _check_table(root/traj/f'{traj}.json', folder/'labels'/f'{domain}.csv',
+                        folder/'images', n, K, dist, xyz, size)
+
+
+def check_labels(c, kind):
     from utils.utils import load_camera_intrinsics, load_tango_3d_keypoints
     root = Path(c.DATASET.ROOT)/c.DATASET.DATANAME
     cam = load_camera_intrinsics(c.DATASET.CAMERA)
@@ -61,7 +79,12 @@ def check_labels(c, hil):
         raise ValueError('Image size differs from camera.json')
     xyz = load_tango_3d_keypoints(c.DATASET.KEYPOINTS).astype(float)
     params = (cam['cameraMatrix'], cam['distCoeffs'], xyz, np.array(c.DATASET.IMAGE_SIZE))
-    if hil:
+    if kind == 'shirt':
+        for traj in ('roe1', 'roe2'):
+            for domain in ('lightbox', 'synthetic'):
+                check_shirt(root, traj, domain,
+                            SHIRT_COUNTS[f'{traj}/{domain}'], *params)
+    elif kind == 'hil':
         for d in ('lightbox','sunlamp'):
             check_split(root, d, 'test', COUNTS[d], *params)
     else:
@@ -87,7 +110,7 @@ def pose_breakdown(p, r, t):
                 t_norm_max=t[worst], t_max_index0=worst, t_max_eR_deg=r[worst])
 
 
-def summary(path, n):
+def summary(path, n, hil=None):
     a = loadmat(path/'per_sample_performance.mat', squeeze_me=True)
     pred = loadmat(path/'predictions_pose.mat', squeeze_me=True)
     for key, width in [('heat_q',4), ('heat_t',3)]:
@@ -99,15 +122,19 @@ def summary(path, n):
     for key in ('heat_eR','heat_eT','heat_eR_HIL','heat_eT_norm_HIL','heat_pose','final_pose'):
         if a[key].shape != (n,) or not np.isfinite(a[key]).all():
             raise ValueError(f'{path}: invalid {key}')
+    # The SPEED+ HIL star rule zeros sub-threshold errors.  SHIRT reports raw
+    # values (`hil=False`), even though its leaf folder is also named lightbox.
+    if hil is None:
+        hil = path.name in ('lightbox', 'sunlamp')
     p, r = a['final_pose'], a['heat_eR']
     u, t = a['heat_eR_HIL'], a['heat_eT_norm_HIL']
     np.testing.assert_allclose(p, u+t, atol=1e-10)
     np.testing.assert_allclose(p, a['heat_pose'], atol=1e-10)
     np.testing.assert_allclose(p.mean(), loadmat(path/'mean_performance.mat')['final_pose'].item(),
                                atol=1e-8)
-    q_deg = np.where(r < .169, 0, r) if path.name != 'synthetic' else r
+    q_deg = np.where(r < .169, 0, r) if hil else r
     np.testing.assert_allclose(np.rad2deg(u), q_deg, atol=1e-6)
-    if path.name != 'synthetic' and np.any((t > 0) & (t < .002173)):
+    if hil and np.any((t > 0) & (t < .002173)):
         raise ValueError(f'{path}: invalid thresholded translation')
     row = dict(n=n, pose=p.mean(), q_deg=np.rad2deg(u.mean()), t_norm=t.mean(),
                eR_deg=r.mean(), eT_m=a['heat_eT'].mean(), median=np.median(p),
@@ -129,21 +156,27 @@ def summary(path, n):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument('--cfg', default='configs/zznet-S-baseline.yaml')
+    ap.add_argument('--cfg', default='configs/active/zznet-S-baseline.yaml')
     group = ap.add_mutually_exclusive_group(required=True)
-    group.add_argument('--labels', choices=('synthetic','hil'))
+    group.add_argument('--labels', choices=('synthetic','hil','shirt'))
     group.add_argument('--runs', nargs='+')
-    ap.add_argument('--domains', nargs='+', choices=list(COUNTS), default=list(COUNTS))
+    ap.add_argument('--domains', nargs='+',
+                    choices=list(COUNTS) + list(SHIRT_COUNTS),
+                    default=list(COUNTS))
     args = ap.parse_args()
     args.opts = []
     update_config(cfg,args)
     if args.labels:
-        check_labels(cfg, args.labels == 'hil')
+        check_labels(cfg, args.labels)
         return
     if len(set(args.runs)) != len(args.runs):
         ap.error('Repeated run')
     for d in args.domains:
-        rows = [summary(Path(cfg.RESULT_DIR)/'tables'/name/d, COUNTS[d]) for name in args.runs]
+        n = COUNTS[d] if d in COUNTS else SHIRT_COUNTS[d]
+        # SHIRT reports raw values; only the SPEED+ HIL domains use the stars.
+        hil = d in ('lightbox', 'sunlamp')
+        rows = [summary(Path(table_dir(cfg.RESULT_DIR, name))/d, n, hil=hil)
+                for name in args.runs]
         if len(rows) > 1:
             print(d, '[pose, q_deg, t_norm] mean', np.mean(rows,0), 'std(ddof=0)', np.std(rows,0))
 

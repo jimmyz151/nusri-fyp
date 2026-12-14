@@ -1,0 +1,15 @@
+probe: zznet_keypoints_v8_layprior_261208
+epochs: 4
+batch: 32
+appearance_prob: 0.5
+large_px: 8.0
+accurate_px: 2.0
+r_grid: [8.0, 12.0, 16.0, 24.0, 32.0]
+r_lock_csv: synthetic/labels/validation.csv
+r_criterion: min mean keypoint error over valid keypoints
+fusion: rgb peak kept inside the ball of radius R around the seg peak
+v45: /opt/data/private/speNet/checkpoints/zznet_baseline/model_best.pth.tar
+v1: checkpoints/zznet_keypoints_v1_partseg_261203/model_best.pth.tar
+v2: checkpoints/zznet_keypoints_v2_surfaces_261205/model_best.pth.tar
+train_csv: synthetic/labels/train.csv
+unit: heatmap pixels; 1 px = 4 pixels inside the 448 RoI

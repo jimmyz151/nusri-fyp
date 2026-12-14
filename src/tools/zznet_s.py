@@ -1,7 +1,7 @@
 """zznet-S runs. train/test print commands unless --execute is set.
 
 The `ensemble` stage is diagnostic only: three-seed heatmap averaging (paper †)
-with `configs/zznet-S-ens3diag.yaml`. It never feeds `report`.
+with `configs/active/zznet-S-ens3diag.yaml`. It never feeds `report`.
 """
 import argparse
 import hashlib
@@ -17,9 +17,10 @@ import numpy as np
 import _init_paths
 from config import cfg, update_config
 from tools.audit_spnv3 import COUNTS, summary
+from utils.experiment_paths import table_dir
 
-CONFIG = 'configs/zznet-S-baseline.yaml'
-ENSEMBLE_CONFIG = 'configs/zznet-S-ens3diag.yaml'
+CONFIG = 'configs/active/zznet-S-baseline.yaml'
+ENSEMBLE_CONFIG = 'configs/active/zznet-S-ens3diag.yaml'
 DIAG_TAG = '_ensdiag'
 SEEDS = (2025, 2026, 2027)
 SPLITS = dict(synthetic='synthetic/labels/validation.csv',
@@ -73,10 +74,24 @@ def sha256(path):
 # three seeds finished; it never reaches training.
 _LOG_ONLY_KEYS = frozenset({'TENSORBOARD', 'TENSORBOARD_ALL', 'ENSEMBLE_DIAGNOSTIC'})
 
+# 仓库在 2026-12 由 `speNet` 改名为 `zznet`。ROOT、DATASET.KEYPOINTS、
+# AUGMENT.DEEPAUGMENT.WEIGHTS 的值是绝对路径，训练记录里仍是旧根。两个根都替换成
+# 同一个占位符再比对，只消除仓库位置差异；其余每一个字符仍然逐字节比对，
+# 真正的配方改动照样失败。不重写训练记录，也不重跑 seed。
+_LEGACY_ROOT = '/opt/data/private/speNet'
+
+
+def _repo_roots():
+    current = str(Path(__file__).resolve().parents[2])
+    return sorted({current, _LEGACY_ROOT}, key=len, reverse=True)
+
 
 def _training_config(text):
-    return [line for line in text.splitlines()
-            if line.split(':', 1)[0].strip() not in _LOG_ONLY_KEYS]
+    lines = [line for line in text.splitlines()
+             if line.split(':', 1)[0].strip() not in _LOG_ONLY_KEYS]
+    for root in _repo_roots():
+        lines = [line.replace(root, '<ROOT>') for line in lines]
+    return lines
 
 
 def identity(c):
@@ -98,7 +113,7 @@ def evidence(dest, info):
 
 
 def folder(c, domain):
-    return Path(c.RESULT_DIR)/'tables'/c.EXP_NAME/domain
+    return Path(table_dir(c.RESULT_DIR, c.EXP_NAME))/domain
 
 
 def ensemble_recipe():
