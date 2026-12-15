@@ -287,6 +287,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--stage', choices=('stress', 'paired'), default='stress')
     parser.add_argument('--seed', type=int, default=2025)
+    parser.add_argument('--arm', default='base')
     parser.add_argument('--conditions', default=','.join(D.STRESS))
     parser.add_argument('--frames', type=int, default=512)
     parser.add_argument('--batch-frames', type=int, default=4)
@@ -304,7 +305,7 @@ def main():
         manifest = json.load(handle)
     indices = manifest['selection']['indices'][:args.frames]
 
-    cfg, model, weight = D.load_model(args.seed, args.device)
+    cfg, model, weight = D.load_model(args.seed, args.device, args.arm)
     camera = D.load_camera(cfg)
     xyz = D.load_xyz(cfg)
     split = D.load_split(cfg)
@@ -394,7 +395,7 @@ def main():
                     order = int(np.argmin(distances))
                     competitor = others[order] if distances[order] > 15.0 else None
                     record = _point_record(
-                        hm, meta['gt_crop'], meta['kp_norm'], kp, labels[kp],
+                        hm, meta['gt_crop'], meta['kp_norm'], kp, meta['labels'][kp],
                         meta, condition, decode, pose_error, reproj, anomalies,
                         competitor)
                     if record['confused']:
@@ -416,6 +417,7 @@ def main():
     summary = {
         'version': 'diag-s1-v1-20261214',
         'seed': int(args.seed),
+        'arm': str(args.arm),
         'weight': str(weight),
         'frames': int(len(indices)),
         'conditions': conditions,

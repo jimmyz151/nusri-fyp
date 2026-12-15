@@ -10,7 +10,7 @@
 
 ## 当前状态
 
-S 线复现已结项：固定第 30 轮 `model_final.pth.tar`，三域零拒识，正式登记完成（冻结记录含 seed 2025 / 2026 / 2027 的复现与汇总）。记录见 [experiments/baseline_s/zznet-S_baseline_v1_261213/](experiments/baseline_s/zznet-S_baseline_v1_261213/)。
+S 线复现已结项：固定第 30 轮 `model_final.pth.tar`，三域零拒识，正式登记完成（冻结记录含 seed 2025 / 2026 / 2027 的复现与汇总）。记录见 [experiments/baseline_s/zznet-S_baseline_v1_261213/](experiments/baseline_s/zznet-S_baseline_v1_261213/)。当前方法线版本为 **zznet_v1.1**（冻结基线 v1 + `noflip` + `shift`，单模型 seed 2025 定方向）；阶段 3 已于 2026-12-15 结项（记录见 [docs/history/TODO-zznet-S-stage3_261215.md](docs/history/TODO-zznet-S-stage3_261215.md)），诊断已按 v1.1 重跑，多 seed 确认待方法锁定后统一安排。
 
 | 域 | 样本数 | E_q* ↓（主） | E_t* ↓ | E_pose* ↓ | >30° 占比 | >10° 占比 | 中位数 |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |

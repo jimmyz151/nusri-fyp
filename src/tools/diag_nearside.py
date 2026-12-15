@@ -285,8 +285,7 @@ def _summarize_across_seeds(frames_by_seed, condition):
 
 
 def _make_seed_frame_from_mat(cfg, split, geometry, seed):
-    folder = (Path('results/tables/baseline_s') /
-              f'zznet-S_baseline_v1_261213_seed{seed}' / 'synthetic')
+    folder = Path('results/tables/baseline_s') / cfg.EXP_NAME / 'synthetic'
     mat = loadmat(folder / 'per_sample_performance.mat')
     names = [str(str(v).strip()) for v in mat['filename'].ravel()]
     index = {str(name): i for i, name in enumerate(split.iloc[:, 0])}
@@ -317,7 +316,8 @@ def clean_stage(args):
     frames_by_seed = {}
     per_seed = {}
     for seed in args.seeds:
-        frame = _make_seed_frame_from_mat(cfg, split, geometry, seed)
+        seed_cfg = D.load_config(seed, args.arm)
+        frame = _make_seed_frame_from_mat(seed_cfg, split, geometry, seed)
         frames_by_seed[int(seed)] = frame
         per_seed[str(seed)] = _summarize_seed(frame)
         frame.to_csv(out / f'clean_per_frame_seed{seed}.csv', index=False)
@@ -325,6 +325,7 @@ def clean_stage(args):
               f'f30 {int(frame["f30"].sum())}', flush=True)
     summary = {
         'version': 'diag-nearside-clean-v1-20261214',
+        'arm': str(args.arm),
         'source': 'existing full synthetic validation per-sample .mat',
         'seed_summaries': per_seed,
         'combined': _summarize_across_seeds(frames_by_seed, 'clean'),
@@ -402,7 +403,7 @@ def stress_stage(args):
     frames_by_seed = {}
     per_seed = {}
     for seed in args.seeds:
-        _, model, weight = D.load_model(seed, args.device)
+        _, model, weight = D.load_model(seed, args.device, args.arm)
         records = []
         batch_crops = []
         batch_meta = []
@@ -445,6 +446,7 @@ def stress_stage(args):
               f'{args.condition}, f30 {int(frame["f30"].sum())}', flush=True)
     summary = {
         'version': 'diag-nearside-stress-v1-20261214',
+        'arm': str(args.arm),
         'manifest': str(args.manifest),
         'condition': args.condition,
         'frames': int(len(indices)),
@@ -462,6 +464,7 @@ def main():
     p_clean = sub.add_parser('clean')
     p_clean.add_argument('--seeds', type=int, nargs='+', default=list(SEEDS))
     p_clean.add_argument('--seed', type=int, default=SEEDS[0])
+    p_clean.add_argument('--arm', default='base')
     p_clean.add_argument('--out', default='results/diagnostics/nearside')
     p_manifest = sub.add_parser('manifest')
     p_manifest.add_argument('--frames', type=int, default=2048)
@@ -471,6 +474,7 @@ def main():
     p_stress = sub.add_parser('stress')
     p_stress.add_argument('--seeds', type=int, nargs='+', default=list(SEEDS))
     p_stress.add_argument('--seed', type=int, default=SEEDS[0])
+    p_stress.add_argument('--arm', default='base')
     p_stress.add_argument('--manifest', default='results/diagnostics/nearside_stress/manifest.json')
     p_stress.add_argument('--condition', default='overexpose_shadow')
     p_stress.add_argument('--frames', type=int, default=2048)

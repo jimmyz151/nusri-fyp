@@ -322,6 +322,7 @@ def aggregate(frame_rows, stresses):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--seed', type=int, default=2025)
+    parser.add_argument('--arm', default='base')
     parser.add_argument('--frames', type=int, default=512)
     parser.add_argument('--batch-frames', type=int, default=4)
     parser.add_argument('--stress', default=','.join(DEFAULT_STRESS))
@@ -335,7 +336,7 @@ def main():
         manifest = json.load(handle)
     indices = manifest['selection']['indices'][:args.frames]
 
-    cfg, model, weight = D.load_model(args.seed, args.device)
+    cfg, model, weight = D.load_model(args.seed, args.device, args.arm)
     camera = D.load_camera(cfg)
     xyz = D.load_xyz(cfg)
     split = D.load_split(cfg)
@@ -455,6 +456,7 @@ def main():
     summary = {
         'version': 'diag-s2-v2-20261214',
         'seed': int(args.seed),
+        'arm': str(args.arm),
         'weight': str(weight),
         'frames_requested': int(len(indices)),
         'frames_used': int(frame_frame['filename'].nunique()) if len(frame_frame) else 0,

@@ -10,7 +10,7 @@
 | [preprocess-line.md](preprocess-line.md) | 前景锁定增强线，FG_LOCK 的结果与叫停原因 |
 | [legacy-spnv2.md](legacy-spnv2.md) | SPNv2 的 UDP / ConvNeXt / SegROI / GTBBox 方向，只作历史 |
 
-诊断快照（2026-12-14）另见 [../diagnostics/README.md](../diagnostics/README.md)：对齐审计、固定压力集、S1 可见/背面/附件、S2 附件遮挡。
+诊断快照（2026-12-14 v1 三 seed；2026-12-15 v1.1 seed 2025 重跑，见 §10）另见 [../diagnostics/README.md](../diagnostics/README.md)：对齐审计、固定压力集、S1 可见/背面/附件、S2 附件遮挡。阶段 3 对照与关闭方向见 [../history/TODO-zznet-S-stage3_261215.md](../history/TODO-zznet-S-stage3_261215.md)。
 
 ## 三条线的关系
 

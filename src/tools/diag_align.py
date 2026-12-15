@@ -402,11 +402,12 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--frames', type=int, default=200)
     parser.add_argument('--seed', type=int, default=20261214)
+    parser.add_argument('--arm', default='base')
     parser.add_argument('--device', default='cuda:0')
     parser.add_argument('--out', default='results/diagnostics/alignment')
     args = parser.parse_args()
 
-    cfg, _, weight = D.load_model(2025, args.device)
+    cfg, _, weight = D.load_model(2025, args.device, args.arm)
     camera = D.load_camera(cfg)
     xyz = D.load_xyz(cfg)
     split = D.load_split(cfg)
@@ -418,6 +419,7 @@ def main():
 
     payload = {
         'version': 'diag-alignment-v1-20261214',
+        'arm': str(args.arm),
         'weight': str(weight),
         'weight_sha256': digest.hexdigest(),
         'frames': len(indices),

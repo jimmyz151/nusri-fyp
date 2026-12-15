@@ -468,15 +468,15 @@ def solve_pose(dark_crop_px, affine, camera, xyz):
 # ---------------------------------------------------------------------------
 # Model and forward pass
 # ---------------------------------------------------------------------------
-def load_config(seed):
+def load_config(seed, arm='base'):
     from tools import zznet_s
-    cfg, _ = zznet_s.recipe('base', seed)
+    cfg, _ = zznet_s.recipe(arm, seed)
     return cfg
 
 
-def load_model(seed, device='cuda:0'):
+def load_model(seed, device='cuda:0', arm='base'):
     from nets import build_spnv2
-    cfg = load_config(seed)
+    cfg = load_config(seed, arm)
     init = cfg.clone()
     init.defrost()
     init.MODEL.BACKBONE.PRETRAINED = None

@@ -1,7 +1,7 @@
 # zznet-S_baseline_v1_noflip_shift_261213_seed2025
 
 - 配置：`configs/active/zznet-S-baseline.yaml`，两个方法变量 `AUGMENT.DEEPAUGMENT.SKIP_GLOBAL_FLIP True` + `AUGMENT.DEEPAUGMENT.SHIFT_ONLY False`（A1+B1 组合）
-- 日期：2026-12-15 08:34–13:43 训练，13:45–13:59 测试；权重：`checkpoints/zznet-S_baseline_v1_noflip_shift_261213_seed2025/model_final.pth.tar`（第 30 轮）
+- 日期：2026-12-15 08:34–13:43 训练，13:45–13:59 测试；权重：`checkpoints/zznet-S_baseline_v1_noflip_shift_261213_seed2025/model_final.pth.tar`（第 30 轮）；当前版本名 `zznet_v1.1`（v1 + `noflip` + `shift`）
 - 协议：A（GT RoI）+ 标准解算；种子 2025（单模型探索）；Params 22,725,003 / FLOPs 48,070,150,144（`cost.json`，时延未实测）
 - 参考：同 seed B0 3.0934 / 4.1879（E_q*，下同）、noflip 3.0131 / 3.8194、shift 2.9617 / 3.9568（°）
 
