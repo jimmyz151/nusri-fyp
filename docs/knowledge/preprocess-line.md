@@ -1,6 +1,6 @@
 # preprocess-line · 前景锁定增强（2026-12-03 → 12-04）
 
-从 `preprocess` worktree 并入，原分支 `preprocess`（commit `d6cc05a`）。只有一个训练：`zznet_preprocess_v1_fgstyle_261203`。记录 [experiments/line_preprocess/zznet_preprocess_v1_fgstyle_261203/](../../experiments/line_preprocess/zznet_preprocess_v1_fgstyle_261203/)，配置 [configs/archive/line_preprocess/](../../configs/archive/line_preprocess/)，结果 [results/tables/line_preprocess/](../../results/tables/line_preprocess/)，训练日志 `logs/zznet_preprocess_v1_fgstyle_261203/`。权重留在 `preprocess/checkpoints/`，未复制。
+从 `preprocess` worktree 并入，原分支 `preprocess`（commit `d6cc05a`）。只有一个训练：`zznet_preprocess_v1_fgstyle_261203`。记录 [experiments/line_preprocess/zznet_preprocess_v1_fgstyle_261203/](../../experiments/line_preprocess/zznet_preprocess_v1_fgstyle_261203/)，配置 [configs/archive/line_preprocess/](../../configs/archive/line_preprocess/)，结果 [results/tables/line_preprocess/](../../results/tables/line_preprocess/)，训练日志 `logs/zznet_preprocess_v1_fgstyle_261203/`。权重未复制；原 worktree 已于 2026-12-14 删除，重评需重训。
 
 ## 假设
 

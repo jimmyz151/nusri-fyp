@@ -4,11 +4,13 @@
 
 | 文档 | 内容 |
 | --- | --- |
-| [baseline-s.md](baseline-s.md) | zznet-S 主线：三 seed、可靠性、集成诊断，即当前冻结对照 |
+| [baseline-s.md](baseline-s.md) | zznet-S 主线：冻结基线、可靠性、集成诊断，即当前固定对照 |
 | [baseline-b.md](baseline-b.md) | 历史 B 线（`zznet_baseline`，原 v4.5）：为什么被 S 取代，哪些结论仍有效 |
 | [keypoints-line.md](keypoints-line.md) | 分割辅助关键点线 v1–v9.2，22 个实验 + 8 个探针的结论 |
 | [preprocess-line.md](preprocess-line.md) | 前景锁定增强线，FG_LOCK 的结果与叫停原因 |
 | [legacy-spnv2.md](legacy-spnv2.md) | SPNv2 的 UDP / ConvNeXt / SegROI / GTBBox 方向，只作历史 |
+
+诊断快照（2026-12-14）另见 [../diagnostics/README.md](../diagnostics/README.md)：对齐审计、固定压力集、S1 可见/背面/附件、S2 附件遮挡。
 
 ## 三条线的关系
 
@@ -18,7 +20,7 @@ flowchart LR
     SPNv3 --> Bline[B 线 zznet_baseline<br/>lightbox 0.06139 / sunlamp 0.08228]
     Bline --> Pre[preprocess<br/>FG_LOCK 负结果]
     Bline --> Key[keypoints 分割辅助<br/>v1-v9.2 全负或持平]
-    Bline --> Sline[S 线 ViT-S<br/>三 seed 冻结对照]
+    Bline --> Sline[S 线 ViT-S<br/>冻结对照]
     Key --> Sline
     Pre --> Sline
 ```

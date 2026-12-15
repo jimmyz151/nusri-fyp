@@ -264,6 +264,10 @@ def main(cfg):
         if not (cfg.CUDA and torch.cuda.is_available() and torch.cuda.is_bf16_supported()
                 and cfg.FP16 and cfg.TRAIN.AMP_DTYPE == 'bf16'):
             raise RuntimeError('zznet-S training requires BF16 autocast on a BF16-capable GPU')
+
+    # Reported runs (the frozen zznet-S path and every research run) cannot
+    # reuse an existing experiment directory or resume without a checkpoint.
+    if cfg.MODE == 'research' or cfg.MODEL.BACKBONE.NAME == 'vitpose_vits16':
         if cfg.AUTO_RESUME:
             resume = osp.join(cfg.OUTPUT_DIR, cfg.EXP_NAME, 'checkpoint.pth.tar')
             if not osp.isfile(resume):

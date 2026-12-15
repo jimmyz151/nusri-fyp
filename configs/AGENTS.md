@@ -29,8 +29,9 @@ Copy `active/zznet-S-baseline.yaml` and change one field. Legacy keys (`EFFICIEN
 
 The main config is protocol A (GT RoI) plus the standard solver: 11 points, `112×112` heatmap, UDP/DARK, plain EPnP, single model, one forward pass, full coverage. Do not read it as a template for B or C.
 
-- A method-line run keeps the reported inference path and stays at or below 25M parameters. The baseline is 22,725,003.
-- Protocol B (perturbed RoI), protocol C (predicted RoI), and the expanded solver have no keys in the main config. Add them only for a registered experiment, as their own config, and keep their numbers out of the standard main table.
+- A method-line run sets `MODE: 'research'`. It may change the backbone (generic `vitpose_vit` with `VIT_MODEL_NAME`), add a `MODEL.NECK`, build extra heads, and select a registered loss. The reported evaluation path is unchanged: `spnv3`, `TEST.HEAD ['heatmap']`, single model, 11 points and the SPEED+ thresholds.
+- A research run reports Params, FLOPs and latency. `tools/test.py` always writes Params/FLOPs to `cost.json`; `TEST.REPORT_COST True` adds latency, and `src/tools/cost_report.py` is the standalone measurement. `≤25M` is a small-model target, not a hard gate.
+- The baseline is 22,725,003 parameters. Protocol B (perturbed RoI), protocol C (predicted RoI), and the expanded solver have no keys in the main config. Add them only for a registered experiment, as their own config, and keep their numbers out of the standard main table.
 - A budget change (epochs, batch, resolution, views) is a new variable: it needs an equal-cost control and its own config, not an edit to the template.
-- A removable auxiliary head may be enabled for training. The reported test config must leave it off, and `notes.md` must say so.
+- A removable auxiliary head may be enabled for training. A head kept at inference must count in the reported cost, and `notes.md` must say which case it is.
 - A new key is incomplete until `src/config/default.py` has its default, validity check, and short comment, and the YAML sets it.

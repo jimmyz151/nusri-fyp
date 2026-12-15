@@ -150,6 +150,15 @@ def summary(path, n, hil=None):
             row[key+'_median'] = np.median(v)
             row[key+'_p99'] = np.percentile(v,99)
         row['dark_gt4px_frames'] = int((a['dark_step_px'].max(axis=1)>4).sum())
+        # Mechanism block, recomputed from the stored point errors. Additive:
+        # old `.mat` files gain these fields without changing E_q* / F30.
+        from utils.eval_metrics import mechanism_metrics
+        side = a['gt_roi_side_px'] if 'gt_roi_side_px' in a else None
+        row.update(mechanism_metrics(a['peak_error_px'], a['dark_error_px'],
+                                     side, a['heat_eR']))
+        cost_file = path.parent/'cost.json'
+        if cost_file.is_file():
+            row['cost'] = json.loads(cost_file.read_text(encoding='utf-8'))
     print(path, json.dumps(row, allow_nan=False))
     return np.array([row[k] for k in ('pose','q_deg','t_norm')])
 

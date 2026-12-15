@@ -14,11 +14,18 @@ import warnings
 import torch
 import torch.nn as nn
 
-from .backbones import *
-from .heads     import *
+from .backbones import build_backbone
+from .heads     import build_head
+from .necks     import build_neck
 from utils.utils import num_total_parameters
 
 logger = logging.getLogger(__name__)
+
+# Training targets a head may consume.  The frozen baseline forwards exactly
+# `heatmap`; research heads may add their own auxiliary targets.
+_BASELINE_TARGETS = ('heatmap',)
+_RESEARCH_TARGETS = ('heatmap', 'segmentation', 'geometry')
+
 
 def _build_backbone(cfg):
     """ Create the ViT backbone.
@@ -29,49 +36,46 @@ def _build_backbone(cfg):
         Returns:
             backbone: ViTPoseBackbone (DeiT III ViT-S/16 or ViT-B/16)
     """
-    backbone = ViTPoseBackbone(cfg, None)
+    backbone = build_backbone(cfg)
 
     logger.info(f'   - Backbone: {cfg.MODEL.BACKBONE.NAME} (# param: {num_total_parameters(backbone):,d})')
     logger.info('   - ViT backbone uses LayerNorm')
 
     return backbone
 
-def _build_heads(cfg, backbone=None):
-    """ Build the heatmap head. It takes the backbone output feature map.
 
-    Args:
-        cfg ([type]): Object containing configuration parameters
-        backbone: Backbone module (to query head input channels)
+def _build_neck(cfg, in_channels):
+    neck = build_neck(cfg.MODEL.NECK.NAME, in_channels, cfg)
+    logger.info('   - Neck: %s, %d -> %d (# param: %s)', cfg.MODEL.NECK.NAME,
+                in_channels, neck.out_channels,
+                format(num_total_parameters(neck), ',d'))
+    return neck
 
-    Returns:
-        heads: nn.ModuleList of head networks
+
+def _build_heads(cfg, in_channels):
+    """ Build every configured head through the head registry.
+
+    `MODE=baseline` has a single `heatmap` head.  `MODE=research` may list
+    auxiliary heads; only `heatmap` output is handed to the solver.
     """
     heads   = []
 
     for i, name in enumerate(cfg.MODEL.HEAD.NAMES):
-        if name == 'heatmap':
-            if cfg.MODEL.HEAD.HEATMAP_ARCH != 'vitpose':
-                raise ValueError("MODEL.HEAD.HEATMAP_ARCH must be 'vitpose'")
-            in_channels = backbone.head_in_channels
-            head = ViTPoseHead(
-                in_channels, cfg.DATASET.NUM_KEYPOINTS,
-                init=cfg.MODEL.HEAD.VITPOSE_INIT,
-                act=cfg.MODEL.HEAD.VITPOSE_ACT,
-                deconv_kernel=cfg.MODEL.HEAD.VITPOSE_DECONV_KERNEL,
-                deconv_bias=cfg.MODEL.HEAD.VITPOSE_DECONV_BIAS)
-        else:
-            raise ValueError(f'{name}-type head is not supported; only heatmap remains')
-
+        head = build_head(name, in_channels, cfg, i)
         logger.info(f'   - Head #{i+1}: {name} (# param: {num_total_parameters(head):,d})')
-
         heads.append(head)
 
-    logger.info('   - ViTPose %d -> 128 -> 128, k=%d, bias=%s, LayerNorm2d + %s, init=%s',
-                backbone.head_in_channels, cfg.MODEL.HEAD.VITPOSE_DECONV_KERNEL,
-                cfg.MODEL.HEAD.VITPOSE_DECONV_BIAS, cfg.MODEL.HEAD.VITPOSE_ACT,
-                cfg.MODEL.HEAD.VITPOSE_INIT)
+    if cfg.MODEL.HEAD.NAMES == ['heatmap']:
+        logger.info('   - ViTPose %d -> 128 -> 128, k=%d, bias=%s, LayerNorm2d + %s, init=%s',
+                    in_channels, cfg.MODEL.HEAD.VITPOSE_DECONV_KERNEL,
+                    cfg.MODEL.HEAD.VITPOSE_DECONV_BIAS, cfg.MODEL.HEAD.VITPOSE_ACT,
+                    cfg.MODEL.HEAD.VITPOSE_INIT)
+    else:
+        logger.info('   - Heads: %s (decode input stays the 11 heatmaps)',
+                    cfg.MODEL.HEAD.NAMES)
 
     return nn.ModuleList(heads)
+
 
 class SPNv2(nn.Module):
     ''' Generic ViT + heatmap network for spacecraft pose estimation.
@@ -80,12 +84,19 @@ class SPNv2(nn.Module):
         super().__init__()
         logger.info(f'Creating model for {cfg.EXP_NAME} ...')
 
-        # Build backbone
+        self.mode = cfg.MODE
+        # Baseline keeps the original single-head forward path; research runs
+        # share a mutable context so a head may read another head's prediction
+        # (predicted region features) during both training and inference.
+        self.use_context = self.mode == 'research'
+
+        # Build backbone and optional neck
         self.backbone = _build_backbone(cfg)
+        self.neck     = _build_neck(cfg, self.backbone.head_in_channels)
 
         # Build task-specific heads
-        self.heads      = _build_heads(cfg, self.backbone)
-        self.head_names = cfg.MODEL.HEAD.NAMES
+        self.heads      = _build_heads(cfg, self.neck.out_channels)
+        self.head_names = list(cfg.MODEL.HEAD.NAMES)
 
         # Which heads to compute loss?
         self.loss_h_idx = [self.head_names.index(h) for h in cfg.MODEL.HEAD.LOSS_HEADS]
@@ -94,29 +105,36 @@ class SPNv2(nn.Module):
         self.loss_factors = cfg.MODEL.HEAD.LOSS_FACTORS
 
         # Which head for inference?
-        self.test_h_idx = [self.head_names.index(h) for h in cfg.TEST.HEAD]
+        self.test_h_names = list(cfg.TEST.HEAD)
+        self.test_h_idx = [self.head_names.index(h) for h in self.test_h_names]
+
+        self.head_target_keys = _RESEARCH_TARGETS if self.use_context else _BASELINE_TARGETS
 
     def forward(self, x, is_train=False, gpu=torch.device('cpu'), **targets):
 
-        # Backbone forward pass
-        x = self.backbone(x.to(gpu, non_blocking=True))
+        # Backbone + neck forward pass
+        features = self.backbone(x.to(gpu, non_blocking=True))
+        features = self.neck(features)
 
         if is_train:
             # Training - prediction heads
             loss = 0
             losses = {}
+            context = {} if self.use_context else None
             for i, head in enumerate(self.heads):
                 # --- Supervised loss if specified --- #
                 if i in self.loss_h_idx:
-                    if self.head_names[i] != 'heatmap':
-                        raise NotImplementedError(f'{self.head_names[i]} is not implemented')
                     head_targets = {
                         k: v.to(gpu, non_blocking=True) for k, v in targets.items() \
-                            if k in ['heatmap']
+                            if k in self.head_target_keys
                     }
 
                     # Through i-th head
-                    loss_i, loss_items = head(x, **head_targets)
+                    if self.use_context:
+                        loss_i, loss_items = head(features, context=context,
+                                                  **head_targets)
+                    else:
+                        loss_i, loss_items = head(features, **head_targets)
 
                     # Append individual loss
                     loss = loss + self.loss_factors[self.loss_h_idx.index(i)] * loss_i
@@ -124,10 +142,22 @@ class SPNv2(nn.Module):
 
             return loss, losses
         else:
+            if self.use_context:
+                # Research: run every head so an internal head can feed the
+                # heatmap head; return only the solver input (the 11 heatmaps).
+                context = {'features': features}
+                outputs = {}
+                for i, head in enumerate(self.heads):
+                    out = head(features, context=context)
+                    outputs[self.head_names[i]] = out
+                    context[self.head_names[i]] = out
+                return [outputs[name] for name in self.test_h_names]
+
             out = []
             for i in self.test_h_idx:
-                out.append(self.heads[i](x))
+                out.append(self.heads[i](features))
             return out
+
 
 def _check_bn_exists(module, module_name):
     """ Check if BN layers exist in a module """
@@ -180,6 +210,10 @@ def build_spnv2(cfg):
 
     if cfg.MODEL.PRETRAIN_FILE:
         load_dict = torch.load(cfg.MODEL.PRETRAIN_FILE, map_location='cpu')
+        # Accept a raw state dict or a training checkpoint written by
+        # utils.checkpoints.save_checkpoint.
+        if isinstance(load_dict, dict) and 'state_dict' in load_dict:
+            load_dict = load_dict['state_dict']
         load_dict = _remap_head_indices(
             load_dict,
             cfg.MODEL.PRETRAIN_HEAD_NAMES,

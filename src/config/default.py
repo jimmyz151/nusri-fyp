@@ -23,6 +23,15 @@ _C.LOG_DIR    = 'logs'                              # Name of the folder to save
 _C.RESULT_DIR = 'results'                           # Name of the folder to save evaluation results
 _C.EXP_NAME   = 'exp1'                              # Current experiment name
 
+# Run mode.  Model-design permission is decided here, not by the test protocol.
+#   'baseline': frozen zznet-S reproduction. Single DeiT III ViT-S/16, one
+#               heatmap head, one loss weight, no auxiliary branch.
+#   'research': method line. Opens the backbone family (vitpose_vit), optional
+#               neck, extra heads (multi-task / segmentation / geometry),
+#               custom losses and inference-internal predicted region features.
+#               The evaluation protocol is identical to 'baseline'.
+_C.MODE = 'baseline'
+
 # Basic settings
 _C.CUDA        = True                               # Single-GPU training; verify CUDA on server
 _C.FP16        = False                              # Use mixed precision?
@@ -224,6 +233,14 @@ _C.TEST.TEST_CSV = 'lightbox/splits/lightbox.csv'           # CSV file to contai
 _C.TEST.SPEED_THRESHOLD_Q = 0.169    # [deg]
 _C.TEST.SPEED_THRESHOLD_T = 2.173e-3 # [m/m]
 
+# - Inference cost report (Params / FLOPs / latency). Off by default so the strict
+#   baseline evaluation path and its timing are untouched. A method-line run turns
+#   it on and reports the numbers; cost is measured at batch 1, one forward pass.
+_C.TEST.REPORT_COST = False
+_C.TEST.COST_WARMUP = 20             # warm-up frames before timing
+_C.TEST.COST_ITERS  = 500            # timed frames per repeat (instruction §6)
+_C.TEST.COST_REPEATS = 3
+
 # - In-training probe on a target-domain subset (monitoring only; never stops training)
 _C.TEST.PROBE_ENABLE = True
 _C.TEST.PROBE_CSV = 'sunlamp/labels/sunlamp_probe400.csv'   # w.r.t. DATASET.ROOT/DATANAME
@@ -256,7 +273,8 @@ _C.MODEL.GROUPNORM_SIZE = 16                                # Legacy, no-op
 
 # - Backbone
 _C.MODEL.BACKBONE = CN()
-_C.MODEL.BACKBONE.NAME = 'vitpose_vits16'                   # 'vitpose_vits16' (main) or 'vitpose_vitb16' (history)
+_C.MODEL.BACKBONE.NAME = 'vitpose_vits16'                   # 'vitpose_vits16' (main) / 'vitpose_vitb16' (history);
+                                                            # research may also use 'vitpose_vit' with any timm ViT.
 _C.MODEL.BACKBONE.PRETRAINED = None                         # Local checkpoint (.pth/.safetensors) or timm tag
 _C.MODEL.BACKBONE.USE_OUTPUT_LN = True                      # Legacy, no-op
 _C.MODEL.BACKBONE.VIT_BACKEND = 'timm'                      # ViTPose: 'timm' or 'torchvision'
@@ -265,6 +283,11 @@ _C.MODEL.BACKBONE.POS_EMBED_ANTIALIAS = True                # timm bicubic 14x14
                                                             # False is the DeiT resize without antialias.
 _C.MODEL.BACKBONE.EXTRA = CN(new_allowed=True)              # Legacy, unused after the cleanup
 
+# - Neck between backbone and heads (research only; baseline is 'none')
+_C.MODEL.NECK = CN()
+_C.MODEL.NECK.NAME = 'none'                                 # 'none' / 'conv' or a registered neck
+_C.MODEL.NECK.CHANNELS = 128                                # ConvNeck output width
+
 # - Heads
 _C.MODEL.HEAD = CN()
 _C.MODEL.HEAD.NAMES = ['heatmap']                           # Prediction heads to BUILD
@@ -272,16 +295,26 @@ _C.MODEL.HEAD.LOSS_HEADS = ['heatmap']                      # Prediction heads t
 _C.MODEL.HEAD.LOSS_FACTORS = [1.0]                          # Scaling factors for losses from each prediction heads
 _C.MODEL.HEAD.LOSS_NUMS = [2]                               # Number of loss items per each prediction head
 _C.MODEL.HEAD.HEATMAP_ARCH = 'vitpose'                      # Only 'vitpose' after the 2026-12-13 cleanup
+_C.MODEL.HEAD.HEATMAP_LOSS = 'mse'                          # Heatmap loss registry name (research: any registered loss)
+_C.MODEL.HEAD.ATTACHMENT_LOSS_WEIGHT = 1.0                  # Research: relative MSE weight for attachment keypoints 8-10; mean-preserving, 1.0 = baseline
 _C.MODEL.HEAD.VITPOSE_ACT = 'gelu'                          # ViTPose head activation: 'relu' or 'gelu'
 _C.MODEL.HEAD.VITPOSE_DECONV_KERNEL = 4                     # transposed-conv kernel: 2 (pad 0) or 4 (pad 1)
                                                             # 4 matches the paper's 22.7M parameter count
 _C.MODEL.HEAD.VITPOSE_DECONV_BIAS = False                   # ConvTranspose2d bias, before LayerNorm.
                                                             # False matches the ViTPose head.
 _C.MODEL.HEAD.VITPOSE_INIT = 'torch'                        # 'torch' or 'vitpose' (normal std=0.001)
+_C.MODEL.HEAD.AUX_CHANNELS = 128                            # Research auxiliary-head width
+_C.MODEL.HEAD.AUX_CLASSES = 1                               # Research auxiliary-head output channels
 _C.MODEL.HEAD.EFFICIENTPOSE_LOSS_FACTOR = None              # Legacy, no-op
 _C.MODEL.HEAD.ANCHOR_SCALE = None                           # Legacy, no-op
 _C.MODEL.HEAD.ANCHOR_RATIO = None                           # Legacy, no-op
 _C.MODEL.HEAD.POSE_REGRESSION_LOSS = 'transformation'       # Legacy, no-op
+
+
+# Snapshot of the shipped defaults, captured at import before any run mutates
+# the shared config.  `tools/zznet_s.py` uses it to accept a training record
+# written before a key existed (the missing key takes its shipped default).
+DEFAULT_CONFIG_TEXT = str(_C)
 
 
 def update_config(cfg, args):
@@ -289,11 +322,20 @@ def update_config(cfg, args):
     cfg.merge_from_file(args.cfg)
     cfg.merge_from_list(args.opts)
 
-    # The 2026-12-13 cleanup leaves a single ViT + heatmap path.
-    if 'vitpose' not in cfg.MODEL.BACKBONE.NAME:
+    # ------------------------------------------------------------------ #
+    # Run mode.  Model-design permission is decided here; the evaluation
+    # protocol below is the same in both modes.
+    # ------------------------------------------------------------------ #
+    if cfg.MODE not in ('baseline', 'research'):
+        raise ValueError("MODE must be 'baseline' or 'research'")
+
+    # The 2026-12-13 cleanup leaves a single ViT + heatmap path.  Research may
+    # choose the generic 'vitpose_vit' entry, or any backbone registered in
+    # nets.backbones (the factory is the authority on what can be built).
+    if cfg.MODE == 'baseline' and 'vitpose' not in cfg.MODEL.BACKBONE.NAME:
         raise AssertionError(
-            "Only vitpose_vits16 (main) and vitpose_vitb16 (history) are supported; "
-            "the EfficientDet / ConvNeXt / BiFPN backbones were removed.")
+            "Only the vitpose backbone family is supported in MODE=baseline; the "
+            "EfficientDet / ConvNeXt / BiFPN backbones were removed.")
 
     # Full paths to auxiliary files
     cfg.DATASET.CAMERA    = join(cfg.DATASET.ROOT, cfg.DATASET.DATANAME, cfg.DATASET.CAMERA)
@@ -339,16 +381,20 @@ def update_config(cfg, args):
         if not (cfg.DATASET.UDP and roi.ENABLE and roi.VAL_K == 1.2
                 and cfg.TEST.HEAD == ['heatmap'] and cfg.DATASET.NUM_KEYPOINTS == 11):
             raise ValueError('spnv3 requires UDP, 11 keypoints, heatmap only and RoI x1.2')
+        if list(cfg.DATASET.INPUT_SIZE) != [448, 448]:
+            raise ValueError('spnv3 requires the 448x448 input')
         if (cfg.TEST.SPEED_THRESHOLD_Q, cfg.TEST.SPEED_THRESHOLD_T) != (0.169, 0.002173):
             raise ValueError('spnv3 requires the SPEED+ HIL thresholds from Eq. 4')
         if cfg.DATASET.SIGMA <= 0:
             raise ValueError('Heatmap sigma must be positive')
     if not isinstance(cfg.DATASET.OUTPUT_SIZE, (list, tuple)):
         cfg.DATASET.OUTPUT_SIZE = [cfg.DATASET.OUTPUT_SIZE]
-    if not isinstance(cfg.MODEL.HEAD.NAMES, (list, tuple)):
-        cfg.MODEL.HEAD.NAMES = [cfg.MODEL.HEAD.NAMES]
-    if not isinstance(cfg.MODEL.HEAD.LOSS_FACTORS, (list, tuple)):
-        cfg.MODEL.HEAD.LOSS_FACTORS = [cfg.MODEL.HEAD.LOSS_FACTORS]
+    for key in ('NAMES', 'LOSS_HEADS', 'LOSS_FACTORS', 'LOSS_NUMS'):
+        value = getattr(cfg.MODEL.HEAD, key)
+        if isinstance(value, (list, tuple)):
+            setattr(cfg.MODEL.HEAD, key, list(value))
+        else:
+            setattr(cfg.MODEL.HEAD, key, [value])
 
     if cfg.DATASET.ROI.BOX_SOURCE != 'keypoints':
         raise ValueError(
@@ -366,10 +412,10 @@ def update_config(cfg, args):
             "DATASET.ROI.CROP_MODE 'krn' keeps out-of-frame axes outside "
             "[0, 1]; set DATASET.ROI.REFLECT_KEYPOINTS False")
 
+    if float(cfg.MODEL.HEAD.ATTACHMENT_LOSS_WEIGHT) <= 0:
+        raise ValueError('MODEL.HEAD.ATTACHMENT_LOSS_WEIGHT must be positive')
     if cfg.MODEL.HEAD.HEATMAP_ARCH != 'vitpose':
         raise ValueError("MODEL.HEAD.HEATMAP_ARCH must be 'vitpose'")
-    if cfg.MODEL.HEAD.NAMES != ['heatmap'] or cfg.MODEL.HEAD.LOSS_HEADS != ['heatmap']:
-        raise ValueError('Only a single heatmap head is supported')
     if cfg.MODEL.HEAD.VITPOSE_ACT not in ['relu', 'gelu']:
         raise ValueError("MODEL.HEAD.VITPOSE_ACT must be 'relu' or 'gelu'")
     if int(cfg.MODEL.HEAD.VITPOSE_DECONV_KERNEL) not in (2, 4):
@@ -381,7 +427,76 @@ def update_config(cfg, args):
     if cfg.TRAIN.ADAM_EPS is not None and float(cfg.TRAIN.ADAM_EPS) <= 0:
         raise ValueError('TRAIN.ADAM_EPS must be positive or None')
 
-    if cfg.MODEL.HEAD.HEATMAP_ARCH == 'vitpose' and \
+    # Model-design permission.  The registry names are imported lazily so the
+    # config module stays importable without torch.
+    from nets import BACKBONES, BASELINE_BACKBONES, HEADS, NECKS, LOSSES
+
+    if cfg.MODE == 'baseline':
+        # Frozen zznet-S recipe: one DeiT III ViT-S/16, one heatmap head, one
+        # loss weight, no neck and the pinned 'mse' loss.
+        if cfg.MODEL.BACKBONE.NAME not in BASELINE_BACKBONES:
+            raise ValueError('MODE=baseline keeps the pinned ViT-S/16 or ViT-B/16 backbone')
+        if cfg.MODEL.HEAD.NAMES != ['heatmap'] or cfg.MODEL.HEAD.LOSS_HEADS != ['heatmap']:
+            raise ValueError('Only a single heatmap head is supported in MODE=baseline')
+        if cfg.MODEL.HEAD.LOSS_FACTORS != [1.0]:
+            raise ValueError('MODE=baseline uses a single heatmap loss weight')
+        if cfg.MODEL.HEAD.HEATMAP_LOSS != 'mse':
+            raise ValueError("MODE=baseline uses the 'mse' heatmap loss")
+        if float(cfg.MODEL.HEAD.ATTACHMENT_LOSS_WEIGHT) != 1.0:
+            raise ValueError('MODE=baseline uses ATTACHMENT_LOSS_WEIGHT 1.0')
+        if cfg.MODEL.NECK.NAME != 'none':
+            raise ValueError("MODE=baseline has no neck (MODEL.NECK.NAME must be 'none')")
+        if (cfg.MODEL.HEAD.AUX_CHANNELS, cfg.MODEL.HEAD.AUX_CLASSES) != (128, 1):
+            raise ValueError('MODE=baseline has no auxiliary heads')
+    else:
+        # Research: open model and training design, keep the evaluation protocol.
+        if cfg.TEST.POSE_PROTOCOL != 'spnv3':
+            raise ValueError('MODE=research keeps the strict spnv3 evaluation protocol')
+        if cfg.TEST.ENSEMBLE_MODELS or cfg.TEST.ENSEMBLE_DIAGNOSTIC:
+            raise ValueError('MODE=research reports single-model results; '
+                             'heatmap ensembles stay a baseline diagnostic')
+        if cfg.TEST.PROBE_ENABLE:
+            raise ValueError('MODE=research reported runs keep TEST.PROBE_ENABLE False; '
+                             'HIL is not a probe for method selection')
+        if cfg.ODR.MIN_ENTROPY:
+            raise ValueError('MODE=research does not use the legacy ODR switch')
+        if (cfg.TRAIN.TRAIN_CSV != 'synthetic/labels/train.csv'
+                or cfg.TRAIN.VAL_CSV != 'synthetic/labels/validation.csv'):
+            raise ValueError('MODE=research trains and validates on the synthetic splits')
+        if cfg.MODEL.BACKBONE.NAME not in BACKBONES:
+            raise ValueError(
+                f'unknown backbone; registered: {sorted(BACKBONES)}. Add a new '
+                'backbone with nets.backbones.register_backbone.')
+        if cfg.MODEL.NECK.NAME not in NECKS:
+            raise ValueError(f'unknown MODEL.NECK.NAME; available: {sorted(NECKS)}')
+        if cfg.MODEL.HEAD.NAMES.count('heatmap') != 1:
+            raise ValueError('MODE=research needs exactly one heatmap head')
+        if len(set(cfg.MODEL.HEAD.NAMES)) != len(cfg.MODEL.HEAD.NAMES):
+            raise ValueError('MODE=research head names must be unique')
+        unknown = [h for h in cfg.MODEL.HEAD.NAMES if h not in HEADS]
+        if unknown:
+            raise ValueError(f'unknown heads {unknown}; available: {sorted(HEADS)}')
+        unknown = [h for h in cfg.MODEL.HEAD.LOSS_HEADS if h not in HEADS]
+        if unknown:
+            raise ValueError(f'unknown supervised heads {unknown}; available: {sorted(HEADS)}')
+        missing = [h for h in cfg.MODEL.HEAD.LOSS_HEADS if h not in cfg.MODEL.HEAD.NAMES]
+        if missing:
+            raise ValueError(f'supervised heads not built: {missing}')
+        if 'heatmap' not in cfg.MODEL.HEAD.LOSS_HEADS:
+            raise ValueError('the heatmap head must be supervised')
+        if len(cfg.MODEL.HEAD.LOSS_FACTORS) != len(cfg.MODEL.HEAD.LOSS_HEADS):
+            raise ValueError('LOSS_FACTORS must align with LOSS_HEADS')
+        if len(cfg.MODEL.HEAD.LOSS_NUMS) != len(cfg.MODEL.HEAD.LOSS_HEADS):
+            raise ValueError('LOSS_NUMS must align with LOSS_HEADS')
+        if cfg.MODEL.HEAD.HEATMAP_LOSS not in LOSSES:
+            raise ValueError(f'unknown heatmap loss; available: {sorted(LOSSES)}')
+        if (cfg.MODEL.BACKBONE.NAME == 'vitpose_vits16'
+                and cfg.MODEL.BACKBONE.VIT_MODEL_NAME != 'deit3_small_patch16_224'):
+            raise ValueError(
+                'vitpose_vits16 stays the pinned DeiT III S; use the generic '
+                "'vitpose_vit' entry for another timm ViT")
+
+    if cfg.MODE == 'baseline' and cfg.MODEL.HEAD.HEATMAP_ARCH == 'vitpose' and \
             'vitpose' not in cfg.MODEL.BACKBONE.NAME:
         raise ValueError('HEATMAP_ARCH=vitpose requires a vitpose backbone')
 
@@ -392,6 +507,12 @@ def update_config(cfg, args):
             raise ValueError('vitpose backbone requires HEATMAP_ARCH=vitpose')
         if cfg.MODEL.BACKBONE.VIT_BACKEND not in ['timm', 'torchvision']:
             raise ValueError("MODEL.BACKBONE.VIT_BACKEND must be 'timm' or 'torchvision'")
+
+    if cfg.MODE == 'research' and 'vitpose' not in cfg.MODEL.BACKBONE.NAME:
+        # A registered non-ViT backbone must still feed the stride-4 heatmap grid.
+        if cfg.DATASET.OUTPUT_SIZE[0] != 4 or any(
+                s <= 0 or s % 16 for s in cfg.DATASET.INPUT_SIZE):
+            raise ValueError('heatmap head requires stride 4 targets and inputs divisible by 16')
 
     if cfg.TEST.ENSEMBLE_DIAGNOSTIC:
         # 诊断闸门：显式打开才放行 zznet-S 的热图集成；名称带标记，保证与上报目录可区分。
@@ -405,7 +526,7 @@ def update_config(cfg, args):
             raise ValueError("ENSEMBLE_DIAGNOSTIC requires '_ensdiag' in EXP_NAME; "
                              'reported runs stay single-model')
 
-    if cfg.MODEL.BACKBONE.NAME == 'vitpose_vits16':
+    if cfg.MODE == 'baseline' and cfg.MODEL.BACKBONE.NAME == 'vitpose_vits16':
         bb, head = cfg.MODEL.BACKBONE, cfg.MODEL.HEAD
         if bb.VIT_BACKEND != 'timm' or bb.VIT_MODEL_NAME != 'deit3_small_patch16_224':
             raise ValueError('vitpose_vits16 requires timm deit3_small_patch16_224')

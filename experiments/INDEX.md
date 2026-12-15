@@ -4,7 +4,7 @@
 
 | 目录 | `EXP_NAME` 前缀 | 内容 | 数量 |
 | --- | --- | --- | ---: |
-| `baseline_s/` | `zznet-S_` | 冻结的三 seed 对照与集成诊断 | 1 |
+| `baseline_s/` | `zznet-S_` | 冻结基线对照、方法线简单对照与集成诊断 | 4 |
 | `baseline_b/` | `zznet_baseline` | 历史 ViT-B 线（原 v4.5）与 14 个单变量对照 | 15 |
 | `legacy_spnv2/` | `SPNv2_` | SPNv2 方向，只作历史 | 9 |
 | `legacy_spnv3/` | `SPNv3_` | SPNv3 各版本 | 13 |
@@ -21,4 +21,4 @@
 
 - 新建实验必须用新的 `EXP_NAME`；目录已存在就拒绝。分类由名称前缀决定，不要手工放进别的线路。
 - 归类不改变任何历史内容：`config.yaml`、`metrics.csv`、`notes.md` 原样搬运，路径变化只由上面的对照表解释。
-- `line_keypoints/` 里 22 个实验的权重留在原 `keypoints` worktree，`line_preprocess/` 的权重留在原 `preprocess` worktree；本仓库只保存记录与结果。
+- `line_keypoints/` 的 22 个实验与 `line_preprocess/` 的权重均未保留（两个原 worktree 已于 2026-12-14 删除）；本仓库只保存记录与结果，重评需重训。

@@ -4,7 +4,7 @@
 
 | Category | `EXP_NAME` prefix |
 | --- | --- |
-| `baseline_s/` | `zznet-S_` (the frozen three-seed control) |
+| `baseline_s/` | `zznet-S_` (the frozen S-line control and method-line arms) |
 | `baseline_b/` | `zznet_baseline` (historical ViT-B line) |
 | `legacy_spnv2/`, `legacy_spnv3/` | `SPNv2_`, `SPNv3_` |
 | `reference/` | `official_offline` |
@@ -66,9 +66,10 @@ The synthetic split used during training is the 10% split (about 1,199 images). 
 
 ## 4. Main-line rules for a record
 
-- Report every domain in full. A main-line record is lightbox, sunlamp, and synthetic, each on its whole split. A subset, an epoch, or a single seed is exploratory and says so.
+- Report every domain in full. A main-line record is lightbox, sunlamp, and synthetic, each on its whole split. Method screening uses a single model (seed 2025) per arm and labels the row as single-model; a subset or an epoch is exploratory and says so.
 - Never choose a weight, a seed, an epoch, or a threshold by HIL results. HIL is reported once after the method is fixed; using it to pick is disclosed in `notes.md` and makes that data a development domain.
-- A formal comparison uses the same 3 seeds; a core claim plans 5. Per-seed values and differences go in `metrics.csv`; the mean and the `ddof` used are stated.
+- Multi-seed confirmation runs after the method is locked. The formal confirmation comparison uses the same 3 seeds; a core claim plans 5. Per-seed values and differences go in `metrics.csv`; the mean and the `ddof` used are stated.
 - `fail30` is reported beside `E_q*`, `E_t*`, and `E_pose*`. Rejections, failed solves, and non-finite outputs count as failures and stay in `n`.
+- A method-line record also reports Params, FLOPs and same-condition latency (median / P95) from `cost.json`; an auxiliary head kept at inference is included in that cost. `missing` when it was not measured.
 - An external check (SHIRT, SPEED-UE-Cube) runs fixed weights frame by frame, no finetune and no filtering, and is recorded in its own experiment directory. Do not present it as a cross-target or on-orbit result.
 - When a direction closes with a negative result, say so and state the change relative to the target in `README.md`. Do not delete the record.

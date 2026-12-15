@@ -156,6 +156,9 @@ class ViTPoseBackbone(nn.Module):
 
         backend = cfg.MODEL.BACKBONE.VIT_BACKEND
         small = cfg.MODEL.BACKBONE.NAME == 'vitpose_vits16'
+        # Research-only generic ViT entry: the timm/torchvision architecture is
+        # named by VIT_MODEL_NAME.  Baseline names stay the pinned ViT-S/B.
+        generic = cfg.MODEL.BACKBONE.NAME == 'vitpose_vit'
         pretrained = cfg.MODEL.BACKBONE.PRETRAINED
         pretrained_path = _resolve_path(cfg.ROOT, pretrained) \
             if isinstance(pretrained, str) else pretrained
@@ -164,6 +167,8 @@ class ViTPoseBackbone(nn.Module):
             raise ValueError('ViT-S/16 requires the timm DeiT III backbone')
         if small and pretrained and not os.path.isfile(pretrained_path):
             raise FileNotFoundError(f'DeiT III Small checkpoint not found: {pretrained_path}')
+        if generic and backend == 'timm' and not cfg.MODEL.BACKBONE.VIT_MODEL_NAME:
+            raise ValueError('vitpose_vit requires MODEL.BACKBONE.VIT_MODEL_NAME')
 
         if backend == 'timm':
             import timm

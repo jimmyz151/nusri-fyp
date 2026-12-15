@@ -37,7 +37,7 @@ Lead with the named run: experiment, domain, protocol, weight, `E_q*`, and wheth
 
 Units: `E_q*` in degrees, `E_t*` normalized and dimensionless, `E_pose* = eR_HIL [rad] + eT_norm_HIL [-]` dimensionless. Also report `fail30`, the share of raw angular error above 30 degrees; it is the severe-failure figure. Rejections, failed solves, and non-finite outputs count as failures and stay in `n`.
 
-The mean is reported with the `ddof` it used. Old tables keep `ddof=0`; a new table uses `ddof=1` and says so. A formal comparison uses the same 3 seeds; a core claim plans 5. Do not pick a seed, an epoch, or a threshold by HIL.
+The mean is reported with the `ddof` it used. Old tables keep `ddof=0`; a new table uses `ddof=1` and says so. Method screening uses a single model (seed 2025) per arm and reports it as single-model. Multi-seed confirmation runs after the method is locked; the formal confirmation comparison uses the same 3 seeds and a core claim plans 5. Do not pick a seed, an epoch, or a threshold by HIL.
 
 Recording stays the three tracked files in `experiments/AGENTS.md`. When `mean_performance.txt` exists and `metrics.csv` does not, create `metrics.csv` by copying those fields. Do not replace an existing `metrics.csv` or `config.yaml`. State what `notes.md` should contain, in at most 20 lines: config path, date, weight path, the three domain metrics, the delta versus the main-line target, and 1–3 conclusions. Do not write that file. `experiment-reviewer` writes it from this statement and the on-disk results. The cross-run tables stay in the report. Do not create `experiments/SUMMARY.md`. Probe and subset statements go to `experiments/probes/<category>/<NAME>/`.
 
@@ -86,7 +86,7 @@ Panels:
 
 | tag | meaning |
 | --- | --- |
-| `ref/baseline/<domain>/{Eq,Epose,fail30}` | frozen three-seed baseline as a constant line (3.088/4.062 deg) |
+| `ref/baseline/<domain>/{Eq,Epose,fail30}` | frozen baseline as a constant line (3.088/4.062 deg) |
 | `ref/target/<domain>/{Eq,fail30}` | stage-1 target as a constant line (2.80/3.70 deg) |
 | `panel/metrics_guide` | unit, direction and protocol for every tag above |
 | `panel/run_summary` | full-test table copied from `metrics.csv` |

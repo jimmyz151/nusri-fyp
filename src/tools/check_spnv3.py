@@ -105,6 +105,121 @@ class Checks(unittest.TestCase):
         adjust_learning_rate(opt, 29, c)
         self.assertAlmostEqual(opt.param_groups[0]['lr'], 0.0005 * (1 + np.cos(np.pi*28/29)))
 
+        # Cost reporting: params unchanged, FLOPs measured on a small grid.
+        from utils.cost import parameter_counts, count_flops
+        counts = parameter_counts(model)
+        self.assertEqual(counts['params_total'], 22725003)
+        self.assertEqual(counts['params']['neck'], 0)
+        self.assertGreater(count_flops(model, c, torch.device('cpu'),
+                                       input_size=(64, 64)), 0)
+
+    def test_research_mode(self):
+        # MODE=baseline keeps the frozen single-head recipe.
+        for key, value in (
+            ('MODE', 'other'),
+            ('MODEL.HEAD.NAMES', "['heatmap','heatmap_ds']"),
+            ('MODEL.NECK.NAME', 'conv'),
+            ('MODEL.BACKBONE.NAME', 'vitpose_vit'),
+            ('MODEL.HEAD.HEATMAP_LOSS', 'ce'),
+            ('MODEL.HEAD.AUX_CHANNELS', '64'),
+        ):
+            with self.assertRaises(ValueError):
+                recipe(key, value)
+
+        # MODE=research opens neck + extra heads + loss weights.
+        research = recipe(
+            'MODE', 'research', 'MODEL.BACKBONE.PRETRAINED', 'None',
+            'MODEL.NECK.NAME', 'conv', 'MODEL.NECK.CHANNELS', '64',
+            'MODEL.HEAD.NAMES', "['heatmap','heatmap_ds']",
+            'MODEL.HEAD.LOSS_HEADS', "['heatmap','heatmap_ds']",
+            'MODEL.HEAD.LOSS_FACTORS', '[1.0,0.5]',
+            'MODEL.HEAD.LOSS_NUMS', '[2,2]')
+        self.assertEqual(research.MODE, 'research')
+        model = build_spnv2(research)
+        self.assertGreater(sum(p.numel() for p in model.parameters()), 0)
+        loss, items = model(torch.rand(2, 3, 64, 64), is_train=True,
+                            heatmap=torch.rand(2, 11, 16, 16))
+        self.assertTrue(torch.isfinite(loss))
+        self.assertEqual(set(items), {'hmap', 'hmap_ds'})
+        model.eval()
+        out = model(torch.rand(1, 3, 64, 64))
+        self.assertEqual(len(out), 1)
+        self.assertEqual(tuple(out[0].shape), (1, 11, 16, 16))
+
+        # Research opens the generic ViT entry without a pinned arch.
+        generic = recipe('MODE', 'research', 'MODEL.BACKBONE.NAME', 'vitpose_vit',
+                         'MODEL.BACKBONE.VIT_MODEL_NAME', 'deit3_small_patch16_224',
+                         'MODEL.BACKBONE.PRETRAINED', 'None')
+        self.assertEqual(generic.MODEL.BACKBONE.NAME, 'vitpose_vit')
+
+        # The strict evaluation protocol is not relaxed by research mode.
+        for key, value in (
+            ('TEST.POSE_PROTOCOL', 'spnv2'),
+            ('DATASET.UDP', 'False'),
+            ('DATASET.ROI.VAL_K', '1.0'),
+            ('DATASET.NUM_KEYPOINTS', '10'),
+            ('DATASET.INPUT_SIZE', '[384,384]'),
+            ('TEST.HEAD', "['heatmap','heatmap_ds']"),
+            ('TEST.PROBE_ENABLE', 'True'),
+            ('TEST.ENSEMBLE_MODELS', "['a','b']"),
+        ):
+            with self.assertRaises(ValueError):
+                recipe('MODE', 'research', key, value)
+
+        with self.assertRaises(ValueError):
+            recipe('MODE', 'research', 'MODEL.HEAD.NAMES', "['heatmap','heatmap']")
+        with self.assertRaises(ValueError):
+            recipe('MODE', 'research', 'MODEL.HEAD.NAMES',
+                   "['heatmap','heatmap_ds']", 'MODEL.HEAD.LOSS_HEADS',
+                   "['heatmap_ds']")
+        with self.assertRaises(ValueError):
+            recipe('MODE', 'research', 'TRAIN.TRAIN_CSV',
+                   'lightbox/labels/lightbox.csv')
+
+    def test_config_identity(self):
+        self.assertEqual(zznet_s._config_fields('A: 1\nB:\n  C: 2\n'),
+                         {'A': 'A: 1', 'B': 'B:', 'B.C': 'C: 2'})
+        saved = {'A': 'A: 1'}
+        current = {'A': 'A: 1', 'MODE': 'MODE: baseline'}
+        defaults = {'MODE': 'MODE: baseline'}
+        self.assertEqual(zznet_s._config_drift(saved, current, defaults), [])
+        current['MODE'] = 'MODE: research'
+        self.assertEqual(zznet_s._config_drift(saved, current, defaults), ['MODE'])
+        self.assertEqual(zznet_s._config_drift(
+            {'A': 'A: 2'}, {'A': 'A: 1'}, {'A': 'A: 1'}), ['A'])
+
+        # A record written before MODE / NECK existed must still validate.
+        log = next(iter(Path('logs/zznet-S_baseline_v1_261213_seed2025').glob(
+            'train_*/config.txt')), None)
+        if log is not None:
+            c, _ = zznet_s.recipe('base', 2025)
+            self.assertEqual(zznet_s._config_drift(
+                zznet_s._training_config(log.read_text(encoding='utf-8')),
+                zznet_s._training_config(str(c)),
+                zznet_s._training_config(zznet_s._DEFAULT_CONFIG_TEXT)), [])
+
+    def test_mechanism_metrics(self):
+        from utils.eval_metrics import mechanism_metrics, mechanism_lines
+        peak = np.array([[0.] * 11, [5, 5, 5, 5, 5, 5, 15, 15, 15, 15, 15]])
+        dark = np.array([[20.] * 11, [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 11]])
+        row = mechanism_metrics(peak, dark, np.array([100., 200.]),
+                                np.array([0., 40.]))
+        self.assertAlmostEqual(row['peak_pck_5px'], 17 / 22)
+        self.assertAlmostEqual(row['dark_pck_5px'], 10 / 22)
+        self.assertAlmostEqual(row['dark_j6_rate'], 0.5)
+        self.assertEqual((row['j6_f30_none'], row['j6_f30_j6_only'],
+                          row['j6_f30_f30_only'], row['j6_f30_both']),
+                         (0, 1, 1, 0))
+        self.assertAlmostEqual(row['dark_body_mean_px'], 10.5)
+        self.assertAlmostEqual(row['dark_attachment_mean_px'], 73 / 6)
+        self.assertAlmostEqual(row['dark_body_pck_10px'], 0.5)
+        self.assertAlmostEqual(row['dark_attachment_pck_10px'], 1 / 3)
+        self.assertAlmostEqual(row['peak_body_pck_5px'], 0.875)
+        self.assertAlmostEqual(row['peak_attachment_pck_5px'], 0.5)
+        text = '\n'.join(mechanism_lines(row))
+        self.assertIn('PCK@0.05', text)
+        self.assertIn('Group DARK mean', text)
+
     def test_small_recipe(self):
         base, _ = zznet_s.recipe('base', 2025)
         for name, change in zznet_s.ARMS.items():
@@ -237,6 +352,13 @@ class Checks(unittest.TestCase):
             mat = loadmat(Path(tmp)/'lightbox'/'per_sample_performance.mat')
             summary(Path(tmp)/'lightbox', 2)
             self.assertLess(mat['dark_error_px'].max(), .05)
+            self.assertIn('gt_roi_side_px', mat)
+            text = (Path(tmp)/'lightbox'/'mean_performance.txt').read_text()
+            self.assertIn('Final Pose [rad]:', text)   # unchanged primary lines
+            self.assertIn('E_q* [deg]:', text)
+            self.assertIn('F30 [share]:', text)        # severe-failure endpoint
+            self.assertIn('PCK@10px', text)            # additive mechanism block
+            self.assertIn('J6xF30', text)
             np.testing.assert_allclose(mat['points_original_px'][0], px, atol=.1)
             with patch('cv2.solvePnP',return_value=(False,None,None)), self.assertRaises(RuntimeError):
                 do_valid(0,c,model,loader,camera,xyz,show_progress=False)

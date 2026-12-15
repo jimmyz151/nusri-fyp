@@ -46,7 +46,7 @@
 | `keypoints/results/tables/zznet_keypoints_*/` | `results/tables/line_keypoints/<同名>/` |
 | `preprocess/results/tables/zznet_preprocess_v1_fgstyle_261203/` | `results/tables/line_preprocess/<同名>/` |
 | `results/tensorboard/<EXP>/` | `results/tensorboard/<category>/<EXP>/` |
-| `keypoints/results/tensorboard/zznet_keypoints_*/` | `results/tensorboard/line_keypoints/<同名>/` |
+| `keypoints/results/tensorboard/zznet_keypoints_*/` | 未迁移（约 408K，随 worktree 一起删除） |
 | `preprocess/logs/zznet_preprocess_v1_fgstyle_261203/` | `logs/zznet_preprocess_v1_fgstyle_261203/` |
 | `results/review/<EXP>/` | `results/reference/<EXP>/` |
 
@@ -67,6 +67,7 @@
 
 ## 未移动内容
 
-- 数据集 `/opt/data/private/SPEED+`、`checkpoints/`、`logs/`（除 preprocess 那一份）保持原样。
-- `keypoints/`、`preprocess/` 两个 worktree 未删除，权重留在原处。
+- 数据集 `/opt/data/private/SPEED+` 与 `logs/`（除 preprocess 那一份）保持原样。
+- 2026-12-14 后续清理：`checkpoints/` 下 B 线（ViT-B/16）16 个实验目录与 `v4.5_gelu` 软链已删除（26.4G），只留 S 线三 seed 与 `pretrained/`；`src/`、`docs/zznet_s_261213_manifest.txt` 等已锁定的证据文件内容未改。
+- `keypoints/`、`preprocess/` 两个 worktree 已于 2026-12-14 删除：记录、配置、结果已并入本仓库，31.7G 权重与 `keypoints/src` 独有源码（分割头、镜像排序、LoRA 等）未保留，重跑需按归档配置重写实现并重训。
 - `src/`、`docs/zznet_s_261213_manifest.txt` 等已锁定的证据文件内容未改。

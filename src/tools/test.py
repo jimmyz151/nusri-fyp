@@ -8,6 +8,8 @@ from __future__ import absolute_import
 from __future__ import division
 from __future__ import print_function
 
+import json
+import os
 import os.path as osp
 import argparse
 
@@ -63,8 +65,11 @@ def resolve_weights(cfg):
         if len(set(map(osp.realpath, paths))) != len(paths):
             raise ValueError('Duplicate ensemble member')
     else:
-        default = ('model_final.pth.tar' if cfg.MODEL.BACKBONE.NAME == 'vitpose_vits16'
-                   else 'model_best.pth.tar')
+        # Method-line runs (research) report model_final like the main line;
+        # the historical ViT-B protocol keeps model_best.
+        reported_final = (cfg.MODE == 'research'
+                          or cfg.MODEL.BACKBONE.NAME == 'vitpose_vits16')
+        default = 'model_final.pth.tar' if reported_final else 'model_best.pth.tar'
         relative = cfg.TEST.MODEL_FILE or osp.join(cfg.EXP_NAME, default)
         paths = [osp.join(cfg.OUTPUT_DIR, relative)]
     for path in paths:
@@ -88,10 +93,10 @@ def main(cfg):
     # Logger & directories
     logger, output_dir, _ = create_logger_directories(cfg, 'test')
     result_dir = table_dir(cfg.RESULT_DIR, cfg.EXP_NAME)
-    if cfg.MODEL.BACKBONE.NAME == 'vitpose_vits16':
+    if cfg.MODE == 'research' or cfg.MODEL.BACKBONE.NAME == 'vitpose_vits16':
         domain_dir = osp.join(result_dir, csv_domain(cfg.TEST.TEST_CSV))
         if osp.lexists(domain_dir):
-            raise FileExistsError(f'Existing zznet-S evaluation: {domain_dir}')
+            raise FileExistsError(f'Existing reported evaluation: {domain_dir}')
 
     # Set all seeds & cudNN
     set_seeds_cudnn(cfg, seed=cfg.SEED)
@@ -130,6 +135,22 @@ def main(cfg):
             model.load_state_dict(torch.load(cfg.TEST.MODEL_FILE, map_location='cpu'), strict=True)
             logger.info('   - Model loaded from {}'.format(cfg.TEST.MODEL_FILE))
     model = model.to(device)
+
+    # Inference cost (Params / FLOPs; latency when TEST.REPORT_COST is on).
+    # Never part of the accuracy path. Written to
+    # results/tables/<category>/<EXP>/cost.json next to the domain folders.
+    if not ensemble_files:
+        from utils.cost import measure_cost
+        try:
+            cost = measure_cost(model, cfg, device,
+                                with_latency=bool(cfg.TEST.REPORT_COST))
+            cost['latency_measured'] = bool(cfg.TEST.REPORT_COST)
+            os.makedirs(result_dir, exist_ok=True)
+            with open(osp.join(result_dir, 'cost.json'), 'w') as handle:
+                json.dump(cost, handle, indent=2)
+            logger.info('   - Inference cost: %s', json.dumps(cost))
+        except Exception as exc:  # noqa: BLE001 - a cost report must not stop the eval
+            logger.warning('Inference cost report skipped: %s', exc)
 
     # Dataloaders
     test_loader = get_dataloader(cfg, split='test', load_labels=True)

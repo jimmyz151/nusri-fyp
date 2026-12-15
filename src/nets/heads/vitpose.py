@@ -6,6 +6,10 @@ Two stride-2 transposed convolutions upsample the 1/16 ViT feature map to
 padding 0 (one token per 4x4 tile).  kernel=4 uses padding 1, the ViTPose
 setting, and mixes a local neighborhood of tokens.  Both keep the same
 output grid.  Normalization is LayerNorm2d so the model stays batch-agnostic.
+
+The head is also the building block for research auxiliary heads: the output
+width, supervised target key, loss and log tag are constructor arguments.  The
+frozen zznet-S path keeps the exact defaults (`heatmap`, `mse`, tag `hmap`).
 '''
 
 from __future__ import absolute_import
@@ -15,7 +19,7 @@ from __future__ import print_function
 import torch.nn as nn
 
 from ..layers import LayerNorm2d
-from ..loss   import LossHeatmapMSE
+from ..loss   import build_loss
 
 
 def _deconv_padding(kernel):
@@ -30,7 +34,9 @@ def _deconv_padding(kernel):
 
 class ViTPoseHead(nn.Module):
     def __init__(self, in_channels, num_keypoints, mid_channels=128, act='relu',
-                 deconv_kernel=2, deconv_bias=True, init='torch'):
+                 deconv_kernel=2, deconv_bias=True, init='torch',
+                 target_key='heatmap', loss_name='mse', loss_tag='hmap',
+                 loss_kwargs=None):
         super(ViTPoseHead, self).__init__()
 
         kernel = int(deconv_kernel)
@@ -38,6 +44,8 @@ class ViTPoseHead(nn.Module):
         bias = bool(deconv_bias)
         self.deconv_kernel = kernel
         self.deconv_bias = bias
+        self.target_key = target_key
+        self.loss_tag = loss_tag
 
         self.deconv1 = nn.ConvTranspose2d(
             in_channels, mid_channels, kernel_size=kernel, stride=2,
@@ -68,9 +76,9 @@ class ViTPoseHead(nn.Module):
         elif init != 'torch':
             raise ValueError(f'Unknown ViTPose initialization: {init}')
 
-        self.loss = LossHeatmapMSE()
+        self.loss = build_loss(loss_name, **(loss_kwargs or {}))
 
-    def forward(self, features, **targets):
+    def forward(self, features, context=None, **targets):
         # features: [feature map at 1/16 resolution]
         feature = features[0]
 
@@ -79,8 +87,12 @@ class ViTPoseHead(nn.Module):
         heatmap = self.head(feature)  # [B, K, H/4, W/4]
 
         if targets:
-            loss = self.loss(heatmap, targets['heatmap'])
-            loss_item = {'hmap': loss.detach()}
+            if self.target_key not in targets:
+                raise KeyError(
+                    f'{self.target_key!r} target is missing; a research head '
+                    'needs a training target from the configured data adapter')
+            loss = self.loss(heatmap, targets[self.target_key])
+            loss_item = {self.loss_tag: loss.detach()}
             return loss, loss_item
         else:
             return heatmap

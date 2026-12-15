@@ -1,6 +1,6 @@
 # keypoints-line · 分割辅助关键点（2026-12-03 → 12-10）
 
-从 `keypoints` worktree 并入，原分支 `keypoints`（commit `d6cc05a`）。22 个模型实验 + 8 个独有探针。记录 [experiments/line_keypoints/](../../experiments/line_keypoints/)，配置 [configs/archive/line_keypoints/](../../configs/archive/line_keypoints/)，逐帧结果 [results/tables/line_keypoints/](../../results/tables/line_keypoints/)。权重未复制，仍在 `keypoints/checkpoints/`。
+从 `keypoints` worktree 并入，原分支 `keypoints`（commit `d6cc05a`）。22 个模型实验 + 8 个独有探针。记录 [experiments/line_keypoints/](../../experiments/line_keypoints/)，配置 [configs/archive/line_keypoints/](../../configs/archive/line_keypoints/)，逐帧结果 [results/tables/line_keypoints/](../../results/tables/line_keypoints/)。权重与源码未复制；原 worktree 已于 2026-12-14 删除（含 121M 快照 zip），本仓库只保留记录、配置与结果，重跑该线需按归档配置重写对应实现并重训。
 
 **前提**：这条线全部用 ViT-B/16（约 86M），超出方法线 ≤25M 预算，因此它的分数只用于判定「某个机制有没有信号」，不能直接进 S 主表。所有实验都是单 seed，且只在 synthetic 训练，评测协议 strict spnv3。
 
@@ -67,6 +67,6 @@
 
 ## 仍然有用的资产
 
-- 分割辅助头与表面/部件标签的加载代码、`zznet_keypoints_v*` 配置，全部留在 `configs/archive/line_keypoints/`，可以直接拿来复现对照。
+- `zznet_keypoints_v*` 配置留在 `configs/archive/line_keypoints/`，可直接复现配方；分割辅助头与表面/部件标签的加载代码只在原 `keypoints/src`（`partseg.py`、`segmentation.py`、`mirror_pair.py`、`mirror_rank.py`、`surface_consistency.py`、`lora.py` 等），未并入本仓库，已随 worktree 于 2026-12-14 删除，重跑需按配置重写。
 - 8 个探针的判定口径（R@1/R@3、J6、F30、窗内像素、GT 选峰上界）写入 [IDEAS.md §2](../../IDEAS.md)，S 线诊断沿用。
 - `epoch_ladder.csv` 提供了「同配方不同 epoch 的真实域波动」样本，可用来估 seed/epoch 噪声下限。

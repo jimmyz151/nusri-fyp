@@ -5,7 +5,35 @@ Author: Tae Ha Park (tpark94@stanford.edu)
 '''
 
 from .heatmap_loss import LossHeatmapMSE
+from .segmentation_loss import LossSegmentationCE
+
+# Loss registry.  `MODE=baseline` only ever asks for 'mse'; research heads may
+# pick another entry, and a new method can register its own loss without
+# touching the model factory.
+LOSSES = {
+    'mse': LossHeatmapMSE,
+    'ce': LossSegmentationCE,
+}
+
+
+def register_loss(name, factory):
+    if name in LOSSES:
+        raise ValueError(f'duplicate loss name: {name}')
+    LOSSES[name] = factory
+
+
+def build_loss(name, **kwargs):
+    if name not in LOSSES:
+        raise ValueError(
+            f'unknown loss {name!r}; available: {sorted(LOSSES)}. '
+            'Register a new loss with nets.loss.register_loss.')
+    return LOSSES[name](**kwargs)
+
 
 __all__ = [
-    'LossHeatmapMSE'
+    'LossHeatmapMSE',
+    'LossSegmentationCE',
+    'LOSSES',
+    'register_loss',
+    'build_loss',
 ]

@@ -2,7 +2,7 @@
 
 - 来源：`preprocess` 分支（原 worktree `d6cc05a`），2026-12-03 → 12-04 训练，本次并入 `zznet` 归档。
 - 配方：`zznet_baseline`（原 v4.5，ViT-B/16）唯一变量 `AUGMENT.FG_LOCK True`。二值前景掩码把 DeepAugment / 风格化 / RandConv / RandAugment-5 限制在轮廓内，轮廓外保持原图像素；推理仍 strict spnv3。
-- 协议：A（GT RoI）+ 标准解算（11 点全用、UDP/DARK、plain EPnP，不筛点不拒识）。权重 `model_final.pth.tar` 留在 `preprocess/checkpoints/`，未复制进本仓库。
+- 协议：A（GT RoI）+ 标准解算（11 点全用、UDP/DARK、plain EPnP，不筛点不拒识）。权重 `model_final.pth.tar` 未复制进本仓库；原 `preprocess` worktree 已于 2026-12-14 删除，重评需重训。
 - 种子 2025。训练 30 轮，1498 batch/轮，174.7 ms/batch；末轮合成验证 final_pose 0.02 rad。
 
 ## 指标

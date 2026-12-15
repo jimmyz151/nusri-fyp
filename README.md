@@ -6,9 +6,11 @@
 
 当前决策：优先研究训练期方法，推理仍走原解码与 EPnP。`final_pose = eR_HIL [rad] + eT_norm_HIL [-]`，越小越好。协议固定 strict spnv3：全部热图峰值、Huang UDP（像素间隔尺度 + DARK）、plain EPnP，不筛点、不拒识、不用 RANSAC。
 
+**验证策略**　方法筛选阶段以单模型（seed 2025）验证每个 arm，先看方向，不在每个方法臂上重复跑多 seed；方法锁定后再统一安排多 seed 确认（正式确认比较用相同 3 个种子，核心结论预先安排 5 个）。
+
 ## 当前状态
 
-S 线复现已结项：三个独立 seed（2025 / 2026 / 2027）各训练 30 轮，固定第 30 轮 `model_final.pth.tar`，三域零拒识，正式登记完成。记录见 [experiments/baseline_s/zznet-S_baseline_v1_261213/](experiments/baseline_s/zznet-S_baseline_v1_261213/)。
+S 线复现已结项：固定第 30 轮 `model_final.pth.tar`，三域零拒识，正式登记完成（冻结记录含 seed 2025 / 2026 / 2027 的复现与汇总）。记录见 [experiments/baseline_s/zznet-S_baseline_v1_261213/](experiments/baseline_s/zznet-S_baseline_v1_261213/)。
 
 | 域 | 样本数 | E_q* ↓（主） | E_t* ↓ | E_pose* ↓ | >30° 占比 | >10° 占比 | 中位数 |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -20,8 +22,8 @@ S 线复现已结项：三个独立 seed（2025 / 2026 / 2027）各训练 30 轮
 - **主指标 E_q\***（单位度）。E_t*（归一化）与 E_pose*（无量纲）并列报告；位姿级结论必须同时检查平移与综合分数。GT RoI 下平移在构造上由裁剪框决定，E_t* 不作独立判据，论文 §6.2.2 同样只报 E_q。
 - 判定：**sunlamp 的 E_q 与 E_pose 都优于论文**（−7.1%，t=−6.0）。**lightbox 与论文统计上不可分**（t=+0.72），但点估计高 1.44%，严格 `≤` 判据不成立，记为「复刻达成，lightbox 略高」。「两域同时低于论文」的原判据未成立，已退役，不再作为后续目标。
 - 可靠性主指标是原始角误差 `>30°` 的比例（0.964% / 1.433%）。`>10°` 与 `>150°` 只作分布和机制描述：`>10°` 帧占 3.86% / 3.75%，却贡献 42.1% / 40.9% 的 E_q；中位数仅 1.39° / 2.06°，均值几乎全部由尾部撑起。
-- 三 seed 热图集成（论文 †，仅诊断）已跑：lightbox E_q 2.816、sunlamp 3.725，比单模型均值各降 8.8% / 8.3%；命令是 `run_s ensemble --execute`，结果不进表 8 主口径。
-- 本线跨 seed std（0.106 / 0.090）小于论文的 0.234 / 0.314，三 seed 更一致；synthetic E_q 三 seed 几乎相同，差异产生在 sim→real 迁移。
+- 热图集成（论文 †，仅诊断）已跑：lightbox E_q 2.816、sunlamp 3.725，比单模型均值各降 8.8% / 8.3%；命令是 `run_s ensemble --execute`，结果不进表 8 主口径。
+- 方法线当前按单模型结果推进；跨 seed 波动与均值稳定性在方法锁定后统一多 seed 确认，不按目标域挑选种子或轮次。
 - 训练期验证切片偏易 19–23%，只能横向比；验收数字一律来自全量测试。
 
 ## 当前阶段目标
@@ -33,7 +35,7 @@ S 线复现已结项：三个独立 seed（2025 / 2026 / 2027）各训练 30 轮
 | `E_q*` | 3.088° / 4.062° | ≤2.80° / 3.70° | ≤2.60° / 3.40° |
 | `E_pose*` | 0.07147 / 0.09158 | ≤0.065 / 0.085 | ≤0.060 / 0.078 |
 | `>30°` 失效率 | 0.964% / 1.433% | 各域相对下降 20% | 各域相对下降 35% |
-| 推理规模 | 22.725M | ≤25M | 约 23M |
+| 推理规模（参考） | 22.725M | 如实报告 Params/FLOPs/时延 | ≤25M（仅小模型子组） |
 | 同条件时延增幅 | missing（绝对时延未测） | ≤15% | ≤5% |
 | 协议 A 标准覆盖率 | 100% | 100% | 100% |
 | 外部验证 | 当前快照未见 | SHIRT | SHIRT 加第二目标 |
@@ -57,7 +59,7 @@ S 线复现已结项：三个独立 seed（2025 / 2026 / 2027）各训练 30 轮
 | 增强 | RC_mix → DeepAugment CAE（p=0.5，按图重抽权重 p=0.05，shift-only 分支 8）→ Ghiasi 风格（p=0.5）→ 表 1 十选五 → ImageNet 归一化 |
 | 监督 | 训练标签关闭 RoI 折返（`REFLECT_KEYPOINTS=False`）；σ=2 高斯，空间求和、点和 batch 平均 |
 
-方法线索的约束：推理模型不超过 25M 参数，11 点、热图解码与 plain EPnP 不变，优先在训练期增加监督；训练后可移除的辅助头不进入推理。若必须改动推理头、点集或求解器，要同时给出原解码下的可比项，无法兼容时单列。k4 是为了对齐论文 22.7M；k2 在相同无偏置配置下只有 21,938,571。头随机初始化由 `VITPOSE_INIT='vitpose'` 固定为 std=0.001。完整依据见 [review.md](review.md)。
+方法线索的约束：评测协议固定（11 点、UDP/DARK、plain EPnP、单模型单次前向，送入解算器的只有 11 张热图），`MODE='research'` 开放骨干、颈、热图头、多任务辅助头、分割与几何监督、自定义损失，推理内部也可使用自身预测的区域特征；参数量与计算量可变化，须如实报告 Params / FLOPs / 时延，≤25M 只作小模型主张的子组条件。若改动点集或求解器，要同时给出原解码下的可比项，无法兼容时单列。k4 是为了对齐论文 22.7M；k2 在相同无偏置配置下只有 21,938,571。头随机初始化由 `VITPOSE_INIT='vitpose'` 固定为 std=0.001。完整依据见 [review.md](review.md)。
 
 ## 环境
 
@@ -90,11 +92,11 @@ export CUDA_VISIBLE_DEVICES=0 PYTHONUNBUFFERED=1 MPLCONFIGDIR=/tmp/mpl
 export PYTHONPATH="$PWD/src:$PWD/src/style-augmentation-master/style-augmentation-master"
 run_s() { "$PY" src/tools/zznet_s.py "$@"; }
 
-run_s train --seeds 2025            # 预览命令
+run_s train --seeds 2025            # 预览命令（方法筛选阶段单模型先跑 seed 2025）
 run_s train --seeds 2025 --execute  # 正式训练
 run_s test --domains lightbox --execute
 run_s report                        # 只读汇总
-run_s ensemble --execute            # 仅诊断：三 seed 热图集成（论文 †），不进 report
+run_s ensemble --execute            # 仅诊断：热图集成（论文 †），不进 report
 ```
 
 直接调用入口也可以，但需要自己保证目录和记录：
@@ -144,7 +146,7 @@ review.md           S 线实现审查与证据边界
 [docs/history/PATH-MAP_261214.md](docs/history/PATH-MAP_261214.md)。
 `checkpoints/`、`logs/`、`results/` 不入库。
 
-阶段封存副本在仓库外 `/opt/data/private/zznet-baseline/`：只含 S 线三 seed 权重、
+阶段封存副本在仓库外 `/opt/data/private/zznet-baseline/`：只含 S 线冻结基线权重、
 结果、日志、配置与文档，目录结构与 2026-12-14 之前的布局一致，不再修改。
 
 ## 历史
@@ -152,8 +154,8 @@ review.md           S 线实现审查与证据边界
 B 线（ViT-B/16）、SPNv2 各方向和历史分支的成绩与结论已移到
 [docs/history/README-B-line_261213.md](docs/history/README-B-line_261213.md)，
 归纳见 [docs/knowledge/baseline-b.md](docs/knowledge/baseline-b.md)，只作经验参考，不是本主线的验收对象。
-旧配置在 `configs/archive/`，旧 EfficientDet / ConvNeXt / 分割 / ODR 代码已删除，
-B 线权重不再保证重放。
+旧配置在 `configs/archive/`，旧 EfficientDet / ConvNeXt / 分割 / ODR 代码已删除。
+B 线权重已于 2026-12-14 删除，`checkpoints/` 只留 S 线冻结基线权重与 `pretrained/`，B 线无法重放，只能按归档配置重训。
 
 2026-12-14 并入的两条分支：
 
@@ -163,4 +165,4 @@ B 线权重不再保证重放。
 - 前景锁定增强线（FG_LOCK）：lightbox E_pose 0.65279，对照 0.06139，叫停。
   归纳见 [docs/knowledge/preprocess-line.md](docs/knowledge/preprocess-line.md)。
 
-两条分支的权重留在原 worktree（`keypoints/`、`preprocess/`），本仓库只保存记录与结果。
+两条分支的权重未保留（原 `keypoints/`、`preprocess/` worktree 已于 2026-12-14 删除），本仓库只保存记录与结果，重评需重训。

@@ -37,6 +37,10 @@ ARMS = {
     'shift': ('AUGMENT.DEEPAUGMENT.SHIFT_ONLY', 'False'),
     'noflip': ('AUGMENT.DEEPAUGMENT.SKIP_GLOBAL_FLIP', 'True'),
     'keep': ('DATASET.ROI.KEEP_KEYPOINTS', 'True'),
+    'noflip_keep': ('AUGMENT.DEEPAUGMENT.SKIP_GLOBAL_FLIP', 'True',
+                    'DATASET.ROI.KEEP_KEYPOINTS', 'True'),
+    'noflip_shift': ('AUGMENT.DEEPAUGMENT.SKIP_GLOBAL_FLIP', 'True',
+                     'AUGMENT.DEEPAUGMENT.SHIFT_ONLY', 'False'),
     'eps': ('TRAIN.ADAM_EPS', '1e-8'),
 }
 # Table 8, SPNv3-S, in summary() order: pose, q* [deg], normalized t*.
@@ -49,7 +53,8 @@ def recipe(arm, seed):
     opts = ['EXP_NAME', name, 'SEED', str(seed), *ARMS[arm]]
     c = cfg.clone()
     update_config(c, SimpleNamespace(cfg=CONFIG, opts=opts))
-    if (c.MODEL.BACKBONE.NAME != 'vitpose_vits16' or c.AUTO_RESUME
+    if (c.MODE != 'baseline' or c.MODEL.BACKBONE.NAME != 'vitpose_vits16'
+            or c.AUTO_RESUME
             or c.DIST.MULTIPROCESSING_DISTRIBUTED or c.TRAIN.BEGIN_EPOCH != 0
             or c.TRAIN.END_EPOCH != 30 or c.TRAIN.IMAGES_PER_GPU != 32
             or c.DATASET.INPUT_SIZE != [448, 448] or c.DATASET.SIGMA != 2):
@@ -86,12 +91,43 @@ def _repo_roots():
     return sorted({current, _LEGACY_ROOT}, key=len, reverse=True)
 
 
+# Snapshot of the shipped defaults, captured at import before any run mutates
+# the global config.  A record written before a key existed uses this value for
+# that key, so adding a default does not invalidate an old run; changing a
+# recorded value still fails.
+from config.default import DEFAULT_CONFIG_TEXT as _DEFAULT_CONFIG_TEXT
+
+
+def _config_fields(text):
+    """Dotted key -> normalized printed line (`TEST.HEAD` -> `HEAD: [...]`)."""
+    fields = {}
+    stack = []
+    for raw in text.splitlines():
+        if ':' not in raw or not raw.strip():
+            continue
+        indent = len(raw) - len(raw.lstrip())
+        name = raw.split(':', 1)[0].strip()
+        stack = stack[:max(0, indent // 2)] + [name]
+        value = raw.strip()
+        for root in _repo_roots():
+            value = value.replace(root, '<ROOT>')
+        fields['.'.join(stack)] = value
+    return fields
+
+
 def _training_config(text):
-    lines = [line for line in text.splitlines()
-             if line.split(':', 1)[0].strip() not in _LOG_ONLY_KEYS]
-    for root in _repo_roots():
-        lines = [line.replace(root, '<ROOT>') for line in lines]
-    return lines
+    # Compare every printed leaf value; only monitoring switches that never
+    # reach the model, loss, optimizer or data pipeline are exempt.
+    return {key: value for key, value in _config_fields(text).items()
+            if key.rsplit('.', 1)[-1] not in _LOG_ONLY_KEYS}
+
+
+def _config_drift(saved, current, defaults):
+    """Fields whose current value differs from the record (or the default)."""
+    drift = [key for key, value in current.items()
+             if saved.get(key, defaults.get(key)) != value]
+    drift += sorted(set(saved) - set(current))
+    return drift
 
 
 def identity(c):
@@ -99,8 +135,12 @@ def identity(c):
     logs = list((Path(c.LOG_DIR)/c.EXP_NAME).glob('train_*/config.txt'))
     if len(logs) != 1:
         raise ValueError(f'{c.EXP_NAME}: missing, resumed or mismatched training run')
-    if _training_config(logs[0].read_text(encoding='utf-8')) != _training_config(str(c)):
-        raise ValueError(f'{c.EXP_NAME}: missing, resumed or mismatched training run')
+    saved = _training_config(logs[0].read_text(encoding='utf-8'))
+    current = _training_config(str(c))
+    drift = _config_drift(saved, current, _training_config(_DEFAULT_CONFIG_TEXT))
+    if drift:
+        raise ValueError(f'{c.EXP_NAME}: missing, resumed or mismatched training run '
+                         f'(fields: {drift[:5]})')
     weight = Path(c.OUTPUT_DIR)/c.EXP_NAME/'model_final.pth.tar'
     return dict(run=c.EXP_NAME, seed=c.SEED, epoch=c.TRAIN.END_EPOCH,
                 config_sha256=sha256(logs[0]), model_sha256=sha256(weight))

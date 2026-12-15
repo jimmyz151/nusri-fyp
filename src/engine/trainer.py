@@ -18,6 +18,7 @@ from torch.nn.utils import clip_grad_norm_
 
 from utils.utils     import AverageMeter, ProgressMeter
 from utils.visualize import *
+from nets.heads      import head_loss_tag
 
 logger = logging.getLogger("Training")
 
@@ -28,8 +29,8 @@ def do_train(epoch, cfg, model, data_loader, optimizer, log_dir=None,
     data_time  = AverageMeter('', 'ms', ':6.1f')
 
     loss_names = []
-    if 'heatmap' in cfg.MODEL.HEAD.LOSS_HEADS:
-        loss_names += ['hmap']
+    for head_name in cfg.MODEL.HEAD.LOSS_HEADS:
+        loss_names.append(head_loss_tag(head_name))
 
     loss_meters = {}
     for name in loss_names:
@@ -118,6 +119,8 @@ def do_train(epoch, cfg, model, data_loader, optimizer, log_dir=None,
 
         # Record losses
         for k, v in loss_items.items():
+            if k not in loss_meters:
+                loss_meters[k] = AverageMeter(k, '', ':.2e')
             loss_meters[k].update(float(v), images.shape[0])
 
         # Full step, including the wait for this batch. Elapsed time and ETA

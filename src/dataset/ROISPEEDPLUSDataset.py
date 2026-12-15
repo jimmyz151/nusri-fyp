@@ -178,11 +178,14 @@ class ROISPEEDPLUSDataset(SPEEDPLUSDataset):
 
         if self.is_train:
             for i, h in enumerate(self.head_names):
-                if h == 'heatmap':
+                if h in ('heatmap', 'heatmap_ds'):
+                    # A deep-supervision head shares the 11-keypoint heatmap.
                     heatmap = self.target_generators[i](anno['keypoints'])
                     targets['heatmap'] = torch.from_numpy(
                         heatmap.astype(np.float32))
                 else:
-                    raise ValueError(f'{h} is not a valid head name')
+                    raise ValueError(
+                        f'{h} needs a research data target adapter; this tree '
+                        'only generates the heatmap target')
 
         return image_crop, targets

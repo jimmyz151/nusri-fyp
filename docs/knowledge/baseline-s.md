@@ -1,6 +1,8 @@
 # baseline_s · zznet-S 主线（冻结对照）
 
-2026-12-14 · 三 seed 复现结项。记录 [experiments/baseline_s/zznet-S_baseline_v1_261213/](../../experiments/baseline_s/zznet-S_baseline_v1_261213/)，逐帧结果 [results/tables/baseline_s/](../../results/tables/baseline_s/)，配置 [configs/active/zznet-S-baseline.yaml](../../configs/active/zznet-S-baseline.yaml)。
+2026-12-14 · 基线复现结项。记录 [experiments/baseline_s/zznet-S_baseline_v1_261213/](../../experiments/baseline_s/zznet-S_baseline_v1_261213/)，逐帧结果 [results/tables/baseline_s/](../../results/tables/baseline_s/)，配置 [configs/active/zznet-S-baseline.yaml](../../configs/active/zznet-S-baseline.yaml)。
+
+> 方法线当前按单模型（seed 2025）逐臂验证方向；多 seed 确认在方法锁定后统一安排。下方三 seed 汇总保留为冻结基线的复现记录，不要求每个方法臂照跑三 seed。
 
 ## 配方
 
@@ -14,7 +16,7 @@
 | 训练 | AdamW 1e-3 / wd 1e-4 / ε 1e-4，warmup 1 + cosine，30 轮，batch 32，BF16 |
 | 推理 | strict spnv3：全峰值 + UDP/DARK + plain EPnP，不筛点不拒识 |
 
-## 三 seed 结果（`model_final`，strict spnv3，reject 0）
+## 基线复现结果（`model_final`，strict spnv3，reject 0）
 
 取 `results/tables/baseline_s/<EXP>/<域>/mean_performance.txt`。数值与 `zznet_s.py report` 输出一致。
 
@@ -31,12 +33,12 @@
 ## 可靠性
 
 - 尾部主导均值：`>10°` 帧占 3.86% / 3.75%，却贡献 42.1% / 40.9% 的 E_q；中位数只有 1.39° / 2.06°。
-- 三 seed 合并后 `>30°` 占比 0.964% / 1.433%，`>150°` 帧为 10/15/12 与 11/10/7。
+- 冻结基线汇总后 `>30°` 占比 0.964% / 1.433%，`>150°` 帧为 10/15/12 与 11/10/7。
 - 热点结论：88.72% / 91.67% 的严重失败帧同时有 6 个以上点误差 >10 px，但出现多点失误的帧里只有 17.60% / 12.87% 演变为严重失败。逐帧计数见 [IDEAS.md §1](../../IDEAS.md)。
 
 ## 集成（只作诊断，不进表 8）
 
-三 seed 热图平均 `run_s ensemble --execute`：lightbox 2.816（−8.8%），sunlamp 3.725（−8.3%），E_pose 0.06528 / 0.08430。记录在 `experiments/baseline_s/zznet-S_baseline_v1_261213/`，结果目录 `..._ensdiag`。
+热图集成（仅诊断）`run_s ensemble --execute`：lightbox 2.816（−8.8%），sunlamp 3.725（−8.3%），E_pose 0.06528 / 0.08430。记录在 `experiments/baseline_s/zznet-S_baseline_v1_261213/`，结果目录 `..._ensdiag`。
 
 ## 已关闭的假设
 
@@ -50,5 +52,5 @@
 ## 用法
 
 - 新方法都要和这张表比：`E_q*` 与 fail30 是主判据，`E_t*` / `E_pose*` 并列。
-- 参数上限 25M、单次前向、11 点、原解码与原解算；辅助头必须在推理时移除。
+- 推理契约：单次前向、11 点、原解码与原解算，送入解算器的只有 11 张热图。`MODE='research'` 开放模型设计并须报 Params / FLOPs / 时延；≤25M 只作小模型主张的子组条件，辅助头若在推理时保留则计入成本。
 - 权重 `checkpoints/zznet-S_baseline_v1_261213_seed{2025,2026,2027}/model_final.pth.tar`；独立封存副本见 `/opt/data/private/zznet-baseline/`。

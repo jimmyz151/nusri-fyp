@@ -33,14 +33,20 @@ def build_dataset(cfg, split='train', load_labels=True):
     if load_labels:
         target_generators = []
         for h in cfg.MODEL.HEAD.LOSS_HEADS:
-            if h == 'heatmap': g = HeatmapGenerator(
-                [int(in_size/cfg.DATASET.OUTPUT_SIZE[0]) for in_size in cfg.DATASET.INPUT_SIZE],
-                cfg.DATASET.NUM_KEYPOINTS, cfg.DATASET.SIGMA, udp=cfg.DATASET.UDP,
-                input_size=cfg.DATASET.INPUT_SIZE,
-                reflect_roi=cfg.DATASET.ROI.REFLECT_KEYPOINTS,
-            )
+            if h in ('heatmap', 'heatmap_ds'):
+                # Deep-supervision heatmap head shares the 11-keypoint target.
+                g = HeatmapGenerator(
+                    [int(in_size/cfg.DATASET.OUTPUT_SIZE[0])
+                     for in_size in cfg.DATASET.INPUT_SIZE],
+                    cfg.DATASET.NUM_KEYPOINTS, cfg.DATASET.SIGMA,
+                    udp=cfg.DATASET.UDP,
+                    input_size=cfg.DATASET.INPUT_SIZE,
+                    reflect_roi=cfg.DATASET.ROI.REFLECT_KEYPOINTS,
+                )
             else:
-                raise ValueError(f'{h} is not a valid head name; only heatmap remains')
+                raise ValueError(
+                    f'{h} supervision needs a research data adapter; only the '
+                    'heatmap / heatmap_ds targets exist in this tree')
 
             target_generators.append(g)
     else:

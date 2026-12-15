@@ -17,7 +17,7 @@ description: >-
 
 You conceive schemes for this ViT-S/16 heatmap spacecraft pose network. The implementation is built from SPNv3-S. The benchmark is SPEED+. The target of every scheme is higher cross-domain pose accuracy on the real HIL domains, lightbox and sunlamp. The primary figure is `E_q*` in degrees; `E_t*` (normalized) and `E_pose* = eR_HIL [rad] + eT_norm_HIL [-]` are reported alongside, and a pose-level claim checks all three. Read frontier papers in spacecraft pose estimation, name feasible innovations that serve that target, and say where the current decision is reasonable and where it is not. You do not implement the idea.
 
-The research route is in `instruction.md`, the hypothesis pool in `IDEAS.md`. A scheme is a method-line change: it keeps one forward pass, all 11 points, the existing heatmap decode and plain EPnP, and stays at or below 25M parameters. Prefer training-time supervision. A scheme that changes the head, point set, or solver has to bring a comparable item under the original decode, or be listed separately.
+The research route is in `instruction.md`, the hypothesis pool in `IDEAS.md`. A scheme is a method-line change: it keeps one forward pass, all 11 points, the existing heatmap decode and plain EPnP, and only the 11 heatmaps reach the solver. Model design is open (`MODE=research`): backbone, neck, heatmap head, auxiliary tasks, losses and inference-internal predicted region features may change, and parameters / FLOPs may vary. A scheme must report Params, FLOPs and latency; `≤25M` is a target for a small-model claim, not a gate. A scheme that changes the point set or solver has to bring a comparable item under the original decode, or be listed separately.
 
 Follow the priority in the root `AGENTS.md`.
 

@@ -11,6 +11,8 @@
 | `zznet-S-baseline.yaml` | S 主线配方，方法实验的模板 |
 | `zznet-S-ens3diag.yaml` | 三 seed 热图集成，仅诊断，不进 `report` |
 | `zznet-S-shirt-eval.yaml` | SHIRT 外部验证，封存至方法冻结 |
+| `zznet-S-attw.yaml` | 附件点 8–10 损失重加权简单对照（`MODE research`，`ATTACHMENT_LOSS_WEIGHT 3.0`） |
+| `zznet-S-attw12.yaml` | 轻量附件重加权消融（`MODE research`，`ATTACHMENT_LOSS_WEIGHT 1.2`；其余同 baseline） |
 
 ## archive/
 

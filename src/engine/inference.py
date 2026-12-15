@@ -49,12 +49,15 @@ def _pose_diagnostics(hm, points, q, t, camera, xyz, size, affine, target):
     reproj = (project_keypoints(q, t, camera['cameraMatrix'],
                                 camera['distCoeffs'], xyz).T - origin) * scale
     gt = target.numpy() * size
+    side = float(max(np.ptp(gt[:, 0]), np.ptp(gt[:, 1])))
     return {
         'peak_error_px': np.linalg.norm(peak - gt, axis=1),
         'dark_error_px': np.linalg.norm(refined - gt, axis=1),
         'dark_step_px': np.linalg.norm(refined - peak, axis=1),
         'reprojection_px': np.linalg.norm(reproj - refined, axis=1),
         'points_original_px': points.numpy(),
+        # GT RoI long side in the 448 crop; PCK@0.02 / 0.05 normalizer.
+        'gt_roi_side_px': side,
     }
 
 
@@ -296,6 +299,27 @@ def do_valid(epoch, cfg, model, data_loader, camera, keypts_true_3D,
             results_mat['heat_eR_HIL_deg'] = np.rad2deg(metrics['heat_eR_HIL'].avg)
             results_str += [f"Samples: {results_mat['count']}\n",
                             f"E_q* [deg]: {results_mat['heat_eR_HIL_deg']:.6f}\n"]
+            # F30 is the pre-registered severe-failure endpoint: raw angular
+            # error > 30 deg over the full denominator (no frame removed).
+            er_raw = np.asarray(per_sample_metrics.get('heat_eR', []), dtype=np.float64)
+            if er_raw.size:
+                fail30 = int(np.sum(er_raw > 30))
+                results_mat['fail30_count'] = fail30
+                results_mat['fail30_rate'] = float(fail30 / er_raw.size)
+                results_str += [f'F30 [count]: {fail30}\n',
+                                f"F30 [share]: {results_mat['fail30_rate']:.6f}\n"]
+
+        # Mechanism block: additive, derived from the per-sample point errors
+        # above. It never changes E_q*, E_t*, E_pose* or F30.
+        mechanism = None
+        if paper_protocol and save_artifacts:
+            from utils.eval_metrics import mechanism_metrics, mechanism_lines
+            mechanism = mechanism_metrics(
+                per_sample_metrics.get('peak_error_px'),
+                per_sample_metrics.get('dark_error_px'),
+                per_sample_metrics.get('gt_roi_side_px'),
+                per_sample_metrics.get('heat_eR'))
+            results_mat.update(mechanism)
 
         # Final pose
         final_values = np.asarray(per_sample_metrics['final_pose'], dtype=np.float64)
@@ -306,6 +330,9 @@ def do_valid(epoch, cfg, model, data_loader, camera, keypts_true_3D,
         else:
             results_str += ['Final Pose [rad]: {:.5f}\n'.format(metrics['final_pose'].avg)]
         results_mat['final_pose'] = metrics['final_pose'].avg
+
+        if mechanism:
+            results_str += ['\n'] + [line + '\n' for line in mechanism_lines(mechanism)]
 
         # Write average performances
         resultfn = os.path.join(log_dir, 'mean_performance.txt')
