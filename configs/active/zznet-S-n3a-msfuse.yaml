@@ -1,7 +1,9 @@
-# zznet-S v1.5 N3-A | top-down multi-scale pyramid fusion (research).
+# zznet-S v1.5 N3-A revised | deep-main-path top-down fusion (research).
 # Base: zznet_v1.1 (frozen v1 + noflip + shift). Single main variable:
-# HEATMAP_FUSE 'msfuse' over Blocks 3/6/9/12 at 112/56/28/14; fixed widths
-# 64/96/128/128, fusion hidden 64, final 1x1 64->11.
+# HEATMAP_FUSE 'msfuse2' over Blocks 3/6/9/12 at 112/56/28; Block 12 uses the
+# pretrained final norm, shallow blocks get independent LayerNorm2d; deep
+# residual main path + shallow local corrections; PixelShuffle upsampling;
+# internal convs Xavier/Kaiming, final 1x1 64->11 keeps ViTPose std=0.001.
 OUTPUT_DIR: 'checkpoints'
 LOG_DIR: 'logs'
 EXP_NAME: 'zznet-S_baseline_v1.5_n3a_msfuse_261216_seed2025'
@@ -52,14 +54,14 @@ MODEL:
     VIT_BACKEND: 'timm'
     VIT_MODEL_NAME: 'deit3_small_patch16_224'
     POS_EMBED_ANTIALIAS: True
-    OUT_INDICES: [2, 5, 8, 11]  # 0-based Block 3/6/9/12
+    OUT_INDICES: [2, 5, 8]  # 0-based Block 3/6/9; Block 12 comes from the final norm
   HEAD:
     NAMES: ['heatmap']
     LOSS_HEADS: ['heatmap']
     LOSS_FACTORS: [1.0]
     LOSS_NUMS: [1]
     HEATMAP_ARCH: 'vitpose'
-    HEATMAP_FUSE: 'msfuse'
+    HEATMAP_FUSE: 'msfuse2'
     VITPOSE_ACT: 'gelu'
     VITPOSE_DECONV_KERNEL: 4
     VITPOSE_DECONV_BIAS: False

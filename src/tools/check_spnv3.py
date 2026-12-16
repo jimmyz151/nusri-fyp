@@ -177,7 +177,8 @@ class Checks(unittest.TestCase):
                    'lightbox/labels/lightbox.csv')
 
     def test_fuse_heads(self):
-        from nets.heads import ViTPoseMDFuseHead, ViTPoseMSFuseHead
+        from nets.heads import (
+            ViTPoseMDFuseHead, ViTPoseMSFuseHead, ViTPoseMSFuse2Head)
 
         def load(path):
             c = cfg.clone()
@@ -189,15 +190,26 @@ class Checks(unittest.TestCase):
 
         for path, fuse, indices, n_params in (
                 ('configs/active/zznet-S-n2a-mdfuse.yaml', 'mdfuse', [3, 7], 22823309),
-                ('configs/active/zznet-S-n3a-msfuse.yaml', 'msfuse', [2, 5, 8, 11], 21899531)):
+                ('configs/active/zznet-S-n3a-msfuse.yaml', 'msfuse2', [2, 5, 8], 21971467)):
             c = load(path)
             self.assertEqual(str(c.MODEL.HEAD.HEATMAP_FUSE), fuse)
             self.assertEqual(c.MODEL.BACKBONE.OUT_INDICES, indices)
             model = build_spnv2(c)
             self.assertEqual(sum(p.numel() for p in model.parameters()), n_params)
             head, = model.heads
-            self.assertIsInstance(head, ViTPoseMDFuseHead if fuse == 'mdfuse'
-                                  else ViTPoseMSFuseHead)
+            cls = {'mdfuse': ViTPoseMDFuseHead,
+                   'msfuse': ViTPoseMSFuseHead,
+                   'msfuse2': ViTPoseMSFuse2Head}[fuse]
+            self.assertIsInstance(head, cls)
+            if fuse == 'msfuse2':
+                # Internal convs use Xavier/Kaiming, final head keeps ViTPose.
+                self.assertAlmostEqual(head.head.weight.std().item(), .001, delta=.00005)
+                self.assertEqual(head.head.bias.abs().max().item(), 0.)
+                for name, conv in head.named_modules():
+                    if not isinstance(conv, torch.nn.Conv2d) or conv is head.head:
+                        continue
+                    self.assertIsNone(conv.bias, name)
+                    self.assertGreater(conv.weight.std().item(), .01, name)
             model.eval()
             with torch.no_grad():
                 out, = model(torch.rand(1, 3, 448, 448))
@@ -209,6 +221,40 @@ class Checks(unittest.TestCase):
             self.assertEqual(set(items), {'hmap'})
             loss.backward()
             self.assertGreater(head.head.weight.grad.abs().max().item(), 0.)
+            if fuse == 'msfuse2':
+                # Every projection, fusion, upsampling and head parameter must
+                # receive a finite non-zero gradient, and so must the deep ViT.
+                for name, param in head.named_parameters():
+                    self.assertIsNotNone(param.grad, name)
+                    self.assertTrue(torch.isfinite(param.grad).all(), name)
+                    self.assertGreater(param.grad.abs().max().item(), 0., name)
+                backbone = dict(model.named_parameters())
+                for key in ('backbone.model.blocks.2.attn.qkv.weight',
+                            'backbone.model.blocks.5.attn.qkv.weight',
+                            'backbone.model.blocks.8.attn.qkv.weight',
+                            'backbone.model.blocks.11.attn.qkv.weight',
+                            'backbone.model.norm.weight'):
+                    grad = backbone[key].grad
+                    self.assertIsNotNone(grad, key)
+                    self.assertTrue(torch.isfinite(grad).all(), key)
+                    self.assertGreater(grad.abs().max().item(), 0., key)
+                # Feature amplitude and fusion-branch contribution monitoring.
+                model.eval()
+                with torch.no_grad():
+                    feats = model.backbone(torch.rand(1, 3, 64, 64))
+                    stats = head.monitor(feats)
+                    hm = head.decode(feats)
+                self.assertEqual(tuple(hm.shape), (1, 11, 16, 16))
+                self.assertTrue(all(np.isfinite(v) for v in stats.values()), stats)
+                for key in ('feat_norm_b3_rms', 'feat_norm_b6_rms',
+                            'feat_norm_b9_rms'):
+                    self.assertGreater(stats[key], 0.9, key)
+                    self.assertLess(stats[key], 1.1, key)
+                for name in ('28', '56', '112'):
+                    self.assertGreater(stats[f'fuse{name}_residual_rms'], 0.)
+                    self.assertGreater(stats[f'fuse{name}_correction_rms'], 0.)
+                    self.assertGreater(stats[f'fuse{name}_branch_ratio'], 1e-3)
+                    self.assertLess(stats[f'fuse{name}_branch_ratio'], 5.)
 
         # N2-A starts bit-identical to the frozen head at alpha=0.
         base_cfg = recipe()
@@ -233,6 +279,13 @@ class Checks(unittest.TestCase):
         with self.assertRaises(ValueError):
             recipe('MODE', 'research', 'MODEL.HEAD.HEATMAP_FUSE', 'msfuse',
                    'MODEL.BACKBONE.OUT_INDICES', '[2, 5, 8, 11]',
+                   'MODEL.NECK.NAME', 'conv')
+        with self.assertRaises(ValueError):
+            recipe('MODE', 'research', 'MODEL.HEAD.HEATMAP_FUSE', 'msfuse2',
+                   'MODEL.BACKBONE.OUT_INDICES', '[2, 5, 8, 11]')
+        with self.assertRaises(ValueError):
+            recipe('MODE', 'research', 'MODEL.HEAD.HEATMAP_FUSE', 'msfuse2',
+                   'MODEL.BACKBONE.OUT_INDICES', '[2, 5, 8]',
                    'MODEL.NECK.NAME', 'conv')
         with self.assertRaises(ValueError):
             recipe('MODE', 'research', 'MODEL.BACKBONE.OUT_INDICES', '[3, 7]')

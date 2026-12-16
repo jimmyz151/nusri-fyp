@@ -317,8 +317,9 @@ _C.MODEL.HEAD.LOSS_FACTORS = [1.0]                          # Scaling factors fo
 _C.MODEL.HEAD.LOSS_NUMS = [2]                               # Number of loss items per each prediction head
 _C.MODEL.HEAD.HEATMAP_ARCH = 'vitpose'                      # Only 'vitpose' after the 2026-12-13 cleanup
 _C.MODEL.HEAD.HEATMAP_FUSE = 'none'                         # Research heatmap-head variant: 'none' (frozen
-                                                            # ViTPose head), 'mdfuse' (N2 multi-depth residual)
-                                                            # or 'msfuse' (N3 multi-scale pyramid).
+                                                            # ViTPose head), 'mdfuse' (N2 multi-depth residual),
+                                                            # 'msfuse' (N3 multi-scale pyramid, v1.5) or
+                                                            # 'msfuse2' (N3 revised deep-main path, v1.6).
 _C.MODEL.HEAD.HEATMAP_LOSS = 'mse'                          # Heatmap loss registry name (research: any registered loss)
 _C.MODEL.HEAD.ATTACHMENT_LOSS_WEIGHT = 1.0                  # Research: relative MSE weight for attachment keypoints 8-10; mean-preserving, 1.0 = baseline
 _C.MODEL.HEAD.VITPOSE_ACT = 'gelu'                          # ViTPose head activation: 'relu' or 'gelu'
@@ -575,8 +576,9 @@ def update_config(cfg, args):
                              'reported runs stay single-model')
 
     fuse = str(cfg.MODEL.HEAD.HEATMAP_FUSE)
-    if fuse not in ('none', 'mdfuse', 'msfuse'):
-        raise ValueError("MODEL.HEAD.HEATMAP_FUSE must be 'none', 'mdfuse' or 'msfuse'")
+    if fuse not in ('none', 'mdfuse', 'msfuse', 'msfuse2'):
+        raise ValueError(
+            "MODEL.HEAD.HEATMAP_FUSE must be 'none', 'mdfuse', 'msfuse' or 'msfuse2'")
     raw_indices = cfg.MODEL.BACKBONE.OUT_INDICES
     if not isinstance(raw_indices, (list, tuple)) or any(
             isinstance(i, bool) or not isinstance(i, int) for i in raw_indices):
@@ -602,8 +604,15 @@ def update_config(cfg, args):
                                  '(Blocks 3, 6, 9 and 12)')
             if cfg.MODEL.NECK.NAME not in ('none', 'identity'):
                 raise ValueError('HEATMAP_FUSE msfuse requires the identity neck')
+        elif fuse == 'msfuse2':
+            if out_indices != [2, 5, 8]:
+                raise ValueError('HEATMAP_FUSE msfuse2 requires OUT_INDICES [2, 5, 8] '
+                                 '(Blocks 3, 6 and 9; Block 12 comes from the final norm)')
+            if cfg.MODEL.NECK.NAME not in ('none', 'identity'):
+                raise ValueError('HEATMAP_FUSE msfuse2 requires the identity neck')
         elif out_indices:
-            raise ValueError('MODEL.BACKBONE.OUT_INDICES requires HEATMAP_FUSE mdfuse or msfuse')
+            raise ValueError('MODEL.BACKBONE.OUT_INDICES requires a registered '
+                             'HEATMAP_FUSE variant')
 
     if cfg.MODE == 'baseline' and cfg.MODEL.BACKBONE.NAME == 'vitpose_vits16':
         bb, head = cfg.MODEL.BACKBONE, cfg.MODEL.HEAD

@@ -469,21 +469,35 @@ def solve_pose(dark_crop_px, affine, camera, xyz):
 # ---------------------------------------------------------------------------
 # Model and forward pass
 # ---------------------------------------------------------------------------
-_CONSISTENCY_ARMS = {
-    'c1_uniform': 'configs/active/zznet-S-consist-uniform.yaml',
-    'c2_surface': 'configs/active/zznet-S-consist-surface.yaml',
+# Research arms whose configs do not live in zznet_s.ARMS.  Each entry maps
+# the diagnostic --arm value to (config, EXP_NAME template), matching the
+# registered experiment names so stress diagnostics load the right weights.
+_DIAG_ARMS = {
+    'c1_uniform': ('configs/active/zznet-S-consist-uniform.yaml',
+                   'zznet-S_baseline_v1.2_c1_uniform_261215_seed{seed}'),
+    'c2_surface': ('configs/active/zznet-S-consist-surface.yaml',
+                   'zznet-S_baseline_v1.3_c2_surface_261215_seed{seed}'),
+    'n2a_mdfuse': ('configs/active/zznet-S-n2a-mdfuse.yaml',
+                   'zznet-S_baseline_v1.4_n2a_mdfuse_261216_seed{seed}'),
+    'n3a_msfuse': ('configs/active/zznet-S-n3a-msfuse.yaml',
+                   'zznet-S_baseline_v1.5_n3a_msfuse_261216_seed{seed}'),
+}
+_DIAG_ARM_ALIASES = {
+    'n2a': 'n2a_mdfuse',
+    'n3a': 'n3a_msfuse',
 }
 
 
 def load_config(seed, arm='base'):
-    if arm in _CONSISTENCY_ARMS:
+    arm = _DIAG_ARM_ALIASES.get(arm, arm)
+    if arm in _DIAG_ARMS:
+        path, exp_template = _DIAG_ARMS[arm]
         from config import cfg as base_cfg, update_config
         c = base_cfg.clone()
         update_config(c, SimpleNamespace(
-            cfg=_CONSISTENCY_ARMS[arm],
+            cfg=path,
             opts=['SEED', str(seed),
-                  'EXP_NAME', f'zznet-S_baseline_v1.{2 if arm == "c1_uniform" else 3}_'
-                              f'{arm}_261215_seed{seed}']))
+                  'EXP_NAME', exp_template.format(seed=seed)]))
         return c
     from tools import zznet_s
     cfg, _ = zznet_s.recipe(arm, seed)

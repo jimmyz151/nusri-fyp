@@ -368,6 +368,8 @@ $PY src/tools/diag_report.py --s1 results/diagnostics/s1_v11 --s2 results/diagno
   --align results/diagnostics/alignment_v11 --out results/diagnostics/tables_v11.md
 ```
 
+- 阶段 4 研究臂已注册到 `src/tools/diag_lib.py`：`--arm n2a_mdfuse`（v1.4）、`--arm n3a_msfuse`（v1.5 修订；别名 `n2a` / `n3a`）。`load_config` 按各自 `configs/active/` 配置与其 `EXP_NAME` 模板（seed 2025）构建，`load_model` 以 strict 加载 `checkpoints/<EXP_NAME>/model_final.pth.tar`；固定合成压力集只读合成验证集，不读 HIL。权重未产出前不会加载或启动评测。
+
 - **对齐（§2 复核）**：裁剪往返 `2.54e-13 px`、UDP 热图往返 `8.04e-14 px`、harness 与数据集裁剪差 `1 LSB`，与 v1 一致；分割/面拓扑不变。**CAE 位移改变**：option 8 相位位移中位数 `0.18 px`（v1 的 shift-only 为 `3.57 px`），随机 option 中位数 `0.07 px`（v1 `0.12 px`，均值受 flip 离群影响从 `33.3 px` 降到 `0.18 px`）；`SKIP_GLOBAL_FLIP=True` 使全局翻转实际触发率为 0。这确认 v1.1 的两个增强变量按预期生效。
 - **S1 全量干净（11,994 帧，seed 2025，射线遮挡分层）**：近侧板/远侧板/附件原始 DARK `1.422 / 1.840 / 1.861 px`；射线可见 `1.333 / 1.428 / 1.641 px`；射线遮挡 `3.602 / 2.461 / 3.107 px`；遮挡占比 `3.9% / 39.9% / 15.0%`。逐帧配对远−近原始 `+0.418 px [0.390,0.450]`、射线可见 `+0.088 px [0.058,0.123]`；附件−近侧板原始 `+0.439 [0.391,0.500]`、射线可见 `+0.312 [0.266,0.370]`；遮挡点占 `>10 px` 点的 `51.6%`、总误差 `31.6%`。方向与 §9 的 v1 三 seed 一致（数值为单 seed，不能直接与三 seed 均值逐位比较）。
 - **S1 固定 512 帧压力集（seed 2025）**：clean 可见/背面/附件 `1.332 / 1.710 / 1.742 px`（F30 `0/512`）；blur `2.697 / 3.193 / 3.555`（`0`）；box_shift `1.514 / 1.916 / 2.492`（`0`）；overexpose_shadow `7.785 / 7.401 / 9.175`（`5/512 = 0.98%`；v1 seed 2025 为 `7/512`），其中近侧视 `depth_gap<0.02 m` `2/31 = 6.45%`、其余 `3/481 = 0.62%`。配对附件−可见在 blur `+0.858 [0.697,1.025]`、框移 `+0.979 [0.876,1.087]`、overexpose_shadow `+1.391 [0.236,2.709]`，方向与 v1 相同（附件在干净/模糊/框移下仍较弱；F30 仍集中在近侧视过曝+阴影）。候选峰 R@3 相对 R@1 余量仍 <1–2 个百分点，L3 杠杆小的结论不变。
