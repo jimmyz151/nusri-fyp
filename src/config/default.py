@@ -101,6 +101,7 @@ _C.DATASET.ROI.CROP_MODE    = 'warp'                        # 'warp': affine pad
 _C.DATASET.ROI.MIN_SIDE     = 64                            # Minimum ROI side in original pixels
 _C.DATASET.ROI.IMAGE_DIR    = 'images'                      # Original-resolution images
 _C.DATASET.ROI.MASK_DIR     = 'masks'                       # Legacy mask folder, unused by the heatmap path
+_C.DATASET.SURFACE_MASK_DIR = 'mask_sets/legrand_surface_mask/synthetic/train/faces'  # Legrand surface PNGs for training-only consistency sampling
 
 # ------------------------------------------------------------------------------ #
 # Training-related parameters
@@ -140,7 +141,7 @@ _C.TRAIN.FREEZE_BACKBONE = False                            # 微调探针：冻
 # - TensorBoard (rank 0 only, results/tensorboard/<category>/<EXP_NAME>; failure never stops training)
 _C.TRAIN.TENSORBOARD = True
 _C.TRAIN.TENSORBOARD_ALL = False                             # False: 只写关键曲线（见 train.py TB_KEY_TAGS）；True: 记录全部标量
-_C.TRAIN.TB_IMAGES = True                                    # 图像面板：pipeline 图、增强阶段、固定验证样本的预测演变（只影响监控）
+_C.TRAIN.TB_IMAGES = False                                   # 图像面板默认关闭，避免冗余图干扰训练监督；只在需要时显式打开
 _C.TRAIN.TB_IMAGE_SAMPLES = 4                                # 图像面板使用前 N 张固定验证样本；0 或 TB_IMAGES False 时不记录
 
 # - Mixed precision
@@ -208,6 +209,23 @@ _C.AUGMENT.DEEPAUGMENT.RESAMPLE_PROB = 1.0                  # Per-image probabil
 _C.AUGMENT.DEEPAUGMENT.RESAMPLE_SCOPE = 'image'             # 'image': resample per image (with
                                                             # RESAMPLE_PROB); 'batch': redraw once per
                                                             # batch and share it (v4 semantics)
+
+# ------------------------------------------------------------------------------ #
+# Training-only cross-lighting feature consistency (research only, off by default)
+# ------------------------------------------------------------------------------ #
+_C.CONSISTENCY = CN()
+_C.CONSISTENCY.ENABLE = False                               # False keeps the baseline path bit-identical
+_C.CONSISTENCY.SAMPLE = 'uniform'                           # 'uniform' or 'surface' (equal slots per surface)
+_C.CONSISTENCY.FEATURE = 'backbone_final'                   # 28x28x384 feature before the heatmap head
+_C.CONSISTENCY.NUM_POINTS = 64                              # Sampled valid tokens per image
+_C.CONSISTENCY.WEIGHT = 0.1                                 # L_total = L_heatmap + WEIGHT * L_cons
+_C.CONSISTENCY.PATCH_PURITY = 0.75                          # Single-surface share required in a 16x16 patch
+_C.CONSISTENCY.SURFACE_BALANCED = False                     # Per-surface mean before averaging surfaces
+_C.CONSISTENCY.GAMMA_MIN = 0.5                              # View B gamma range, per sample
+_C.CONSISTENCY.GAMMA_MAX = 2.0
+_C.CONSISTENCY.GAIN_MIN = 0.7                               # View B gain range, per sample
+_C.CONSISTENCY.GAIN_MAX = 1.4
+_C.CONSISTENCY.EPS = 1e-6                                   # Cosine-normalization epsilon
 
 # ------------------------------------------------------------------------------ #
 # Testing-related parameters
@@ -414,6 +432,30 @@ def update_config(cfg, args):
 
     if float(cfg.MODEL.HEAD.ATTACHMENT_LOSS_WEIGHT) <= 0:
         raise ValueError('MODEL.HEAD.ATTACHMENT_LOSS_WEIGHT must be positive')
+
+    cons = cfg.CONSISTENCY
+    if not isinstance(cons.ENABLE, bool) or not isinstance(cons.SURFACE_BALANCED, bool):
+        raise ValueError('CONSISTENCY.ENABLE and CONSISTENCY.SURFACE_BALANCED must be boolean')
+    if str(cons.SAMPLE) not in ('uniform', 'surface'):
+        raise ValueError("CONSISTENCY.SAMPLE must be 'uniform' or 'surface'")
+    if str(cons.FEATURE) != 'backbone_final':
+        raise ValueError("CONSISTENCY.FEATURE must be 'backbone_final'")
+    if int(cons.NUM_POINTS) <= 0:
+        raise ValueError('CONSISTENCY.NUM_POINTS must be positive')
+    if float(cons.WEIGHT) < 0:
+        raise ValueError('CONSISTENCY.WEIGHT must be nonnegative')
+    if not 0 < float(cons.PATCH_PURITY) <= 1:
+        raise ValueError('CONSISTENCY.PATCH_PURITY must be in (0, 1]')
+    if not 0 < float(cons.GAMMA_MIN) <= float(cons.GAMMA_MAX):
+        raise ValueError('CONSISTENCY gamma range must satisfy 0 < MIN <= MAX')
+    if not 0 < float(cons.GAIN_MIN) <= float(cons.GAIN_MAX):
+        raise ValueError('CONSISTENCY gain range must satisfy 0 < MIN <= MAX')
+    if float(cons.EPS) <= 0:
+        raise ValueError('CONSISTENCY.EPS must be positive')
+    if cons.ENABLE and cfg.MODE != 'research':
+        raise ValueError('CONSISTENCY.ENABLE requires MODE research')
+    if cons.ENABLE and not str(cfg.DATASET.SURFACE_MASK_DIR):
+        raise ValueError('CONSISTENCY.ENABLE requires DATASET.SURFACE_MASK_DIR')
     if cfg.MODEL.HEAD.HEATMAP_ARCH != 'vitpose':
         raise ValueError("MODEL.HEAD.HEATMAP_ARCH must be 'vitpose'")
     if cfg.MODEL.HEAD.VITPOSE_ACT not in ['relu', 'gelu']:

@@ -250,6 +250,61 @@ class Checks(unittest.TestCase):
             final.touch()
             self.assertEqual(resolve_weights(base), [str(final)])
 
+    def test_consistency(self):
+        from nets.consistency import ConsistencyLoss, _allocate_quotas
+        self.assertEqual(_allocate_quotas([10, 2, 0, 0, 0, 0], 64),
+                         [10, 2, 0, 0, 0, 0])
+        self.assertEqual(_allocate_quotas([5, 2, 1, 0, 0, 0], 4),
+                         [2, 1, 1, 0, 0, 0])
+
+        def load(path):
+            c = cfg.clone()
+            update_config(c, SimpleNamespace(
+                cfg=path,
+                opts=['CUDA', 'False', 'PIN_MEMORY', 'False']))
+            return c
+
+        c2 = load('configs/active/zznet-S-consist-surface.yaml')
+        c1 = load('configs/active/zznet-S-consist-uniform.yaml')
+        self.assertTrue(c2.CONSISTENCY.ENABLE)
+        self.assertEqual((c2.CONSISTENCY.SAMPLE, c2.CONSISTENCY.SURFACE_BALANCED),
+                         ('surface', True))
+        self.assertEqual((c1.CONSISTENCY.SAMPLE, c1.CONSISTENCY.SURFACE_BALANCED),
+                         ('uniform', False))
+        self.assertEqual(c2.CONSISTENCY.FEATURE, 'backbone_final')
+        self.assertEqual(c2.CONSISTENCY.NUM_POINTS, 64)
+        self.assertEqual(c2.CONSISTENCY.WEIGHT, 0.1)
+        self.assertEqual(c2.CONSISTENCY.PATCH_PURITY, 0.75)
+        self.assertFalse(recipe().CONSISTENCY.ENABLE)
+        for key, value in (('CONSISTENCY.SAMPLE', 'bad'),
+                           ('CONSISTENCY.FEATURE', 'other'),
+                           ('CONSISTENCY.NUM_POINTS', '0'),
+                           ('CONSISTENCY.PATCH_PURITY', '0'),
+                           ('CONSISTENCY.EPS', '0')):
+            with self.assertRaises(ValueError):
+                recipe('MODE', 'research', key, value)
+
+        for c in (c1, c2):
+            cl = ConsistencyLoss(c)
+            fa = torch.randn(2, 8, 4, 4, requires_grad=True)
+            fb = torch.randn(2, 8, 4, 4, requires_grad=True)
+            tok = torch.zeros(2, 4, 4, dtype=torch.long)
+            tok[0, :2, :] = 1
+            tok[0, 2:, :] = 2
+            loss, stats = cl(fa, fb, tok)
+            self.assertTrue(torch.isfinite(loss))
+            self.assertIn('cons_feat_cos', stats)
+            loss.backward()
+            self.assertIsNotNone(fa.grad)
+            # An entirely invalid batch returns a connected zero loss.
+            tok0 = torch.zeros(2, 4, 4, dtype=torch.long)
+            fa0 = torch.randn(2, 8, 4, 4, requires_grad=True)
+            fb0 = torch.randn(2, 8, 4, 4, requires_grad=True)
+            l0, _ = cl(fa0, fb0, tok0)
+            self.assertEqual(float(l0), 0.0)
+            l0.backward()
+            self.assertIsNotNone(fa0.grad)
+
     def test_augment(self):
         z = -torch.ones(1, 32, 8, 8)
         z[:, :, 1, 2] = 1

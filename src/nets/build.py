@@ -17,6 +17,7 @@ import torch.nn as nn
 from .backbones import build_backbone
 from .heads     import build_head
 from .necks     import build_neck
+from .consistency import ConsistencyLoss
 from utils.utils import num_total_parameters
 
 logger = logging.getLogger(__name__)
@@ -110,11 +111,22 @@ class SPNv2(nn.Module):
 
         self.head_target_keys = _RESEARCH_TARGETS if self.use_context else _BASELINE_TARGETS
 
+        # Training-only cross-lighting feature consistency (research mode).
+        # Off by default; no parameters are added, so inference is identical.
+        self.consistency = None
+        self.consistency_weight = 0.0
+        self.last_terms = None
+        if self.mode == 'research' and cfg.CONSISTENCY.ENABLE:
+            self.consistency = ConsistencyLoss(cfg)
+            self.consistency_weight = float(cfg.CONSISTENCY.WEIGHT)
+            self.consistency_eps = float(cfg.CONSISTENCY.EPS)
+
     def forward(self, x, is_train=False, gpu=torch.device('cpu'), **targets):
 
         # Backbone + neck forward pass
-        features = self.backbone(x.to(gpu, non_blocking=True))
-        features = self.neck(features)
+        images_a = x.to(gpu, non_blocking=True)
+        backbone_features = self.backbone(images_a)
+        features = self.neck(backbone_features)
 
         if is_train:
             # Training - prediction heads
@@ -139,6 +151,28 @@ class SPNv2(nn.Module):
                     # Append individual loss
                     loss = loss + self.loss_factors[self.loss_h_idx.index(i)] * loss_i
                     losses = {**losses, **loss_items}
+
+            self.last_terms = None
+            if self.consistency is not None:
+                if 'surface' not in targets:
+                    raise KeyError(
+                        'CONSISTENCY.ENABLE needs the training target "surface"; '
+                        'check the dataset adapter and split')
+                surface = targets['surface'].to(gpu, non_blocking=True)
+                images_b = self.consistency.lighting_view(images_a)
+                backbone_b = self.backbone(images_b)
+                cons_loss, cons_stats = self.consistency(
+                    backbone_features[0], backbone_b[0], surface)
+                weighted_cons = self.consistency_weight * cons_loss
+                heatmap_term = loss
+                loss = loss + weighted_cons
+                self.last_terms = {'heatmap': heatmap_term,
+                                   'consistency': weighted_cons}
+                losses.update(cons_stats)
+                losses['loss_cons'] = cons_loss.detach()
+                losses['consist_ratio'] = (
+                    weighted_cons.detach()
+                    / (heatmap_term.detach() + self.consistency_eps))
 
             return loss, losses
         else:

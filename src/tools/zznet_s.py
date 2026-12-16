@@ -77,7 +77,8 @@ def sha256(path):
 # re-running the seed. Every other key stays byte-exact, so a real recipe change
 # still fails the check. ENSEMBLE_DIAGNOSTIC is a test-only gate added after the
 # three seeds finished; it never reaches training.
-_LOG_ONLY_KEYS = frozenset({'TENSORBOARD', 'TENSORBOARD_ALL', 'ENSEMBLE_DIAGNOSTIC'})
+_LOG_ONLY_KEYS = frozenset({'TENSORBOARD', 'TENSORBOARD_ALL', 'ENSEMBLE_DIAGNOSTIC',
+                            'TB_IMAGES', 'TB_IMAGE_SAMPLES'})
 
 # 仓库在 2026-12 由 `speNet` 改名为 `zznet`。ROOT、DATASET.KEYPOINTS、
 # AUGMENT.DEEPAUGMENT.WEIGHTS 的值是绝对路径，训练记录里仍是旧根。两个根都替换成

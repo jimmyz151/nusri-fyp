@@ -4,9 +4,9 @@
 
 ## 根 AGENTS.md
 
-当前主线是 `zznet-S-baseline`：架构和表 8 指标已追平 SPNv3-S，复现已结项（冻结记录含 seed 2025/2026/2027），S 线冻结为方法研究的固定对照。研究路线、评测约定和阶段判据在 `instruction.md`，假设池在 `IDEAS.md`，唯一的现行计划和任务清单是 `TODO.md`，S 审查与证据边界是 `review.md`。主配置是 `configs/active/zznet-S-baseline.yaml`，报告权重是 `checkpoints/<EXP_NAME>/model_final.pth.tar`。历史 B 线（`zznet_baseline`，原 v4.5）的分数在 `docs/history/README-B-line_261213.md`，审查在 `docs/history/review-SPNv3-B.md`，配置快照归档在 `configs/archive/`。`configs/archive/legacy_spnv3/SPNv3_S_baseline_v1_261213.yaml` 是更早的 S 复现快照，不是主线。快速开始也在 `README.md`。改文件之前，先读离该文件最近的 `AGENTS.md`。
+当前主线是 `zznet-S-baseline`：架构和表 8 指标已追平 SPNv3-S，复现已结项（冻结记录含 seed 2025/2026/2027），S 线冻结为方法研究的固定对照。研究协议在 `docs/knowledge/research-protocol.md`，目标与主张在 `README.md`，假设池在 `IDEAS.md`，唯一的现行计划和任务清单是 `TODO.md`，S 审查与证据边界是 `review.md`。主配置是 `configs/active/zznet-S-baseline.yaml`，报告权重是 `checkpoints/<EXP_NAME>/model_final.pth.tar`。历史 B 线（`zznet_baseline`，原 v4.5）的分数在 `docs/history/README-B-line_261213.md`，审查在 `docs/history/review-SPNv3-B.md`，配置快照归档在 `configs/archive/`。`configs/archive/legacy_spnv3/SPNv3_S_baseline_v1_261213.yaml` 是更早的 S 复现快照，不是主线。快速开始也在 `README.md`。改文件之前，先读离该文件最近的 `AGENTS.md`。
 
-`instruction.md` 只给研究约束，不授权训练、测试、改协议或读原始数据。新协议须另建实验；现有实验、权重和历史都保留。
+`docs/knowledge/research-protocol.md` 只给研究约束，不授权训练、测试、改协议或读原始数据。新协议须另建实验；现有实验、权重和历史都保留。
 
 优先级：
 
@@ -29,7 +29,7 @@
 - 当前消息不是关于 `src/style-augmentation-master/` 时，不改这个包。
 - 只有当前消息要求时才更新 `README.md`。
 
-研究约束（来自 `instruction.md`，数字冲突时以它为准，实测结果以 `notes.md` / `metrics.csv` 为准）：
+研究约束（来自 `docs/knowledge/research-protocol.md`，数字冲突时以它为准，实测结果以 `notes.md` / `metrics.csv` 为准）：
 
 - 指标单位：`E_q*` 用度，是主精度；`E_t*` 是归一化平移；`E_pose* = eR_HIL [rad] + eT_norm_HIL [-]` 无量纲。三项都要报；位姿结论必须同时检查平移和综合分数。GT RoI 下 `E_t*` 由裁剪框决定，不作独立判据。
 - 可靠性：预定严重失效事件是原始角误差 `>30°`（`fail30`）。`>10°`、`>90°`、`>150°` 只作分布和机制描述。不得用「去掉若干帧」倒推成功标准，也不得看完 HIL 再调目标。
@@ -39,7 +39,7 @@
 - 种子与统计：方法筛选阶段每个 arm 先用单模型（seed 2025）判方向；方法锁定后再统一安排多 seed 确认，正式确认比较用相同 3 个种子，核心结论预先安排 5 个。逐 seed 报原值和差值；训练波动用样本标准差、分母 n−1。旧表 `ddof=0` 保留，比较时重算。连续指标按 filename 做配对 bootstrap（固定种子，10,000 次，报差值与 95% 区间）。二元逐帧事件可用精确 McNemar，重复种子不扩样本量。多域多终点要预定义检验族并做 Holm。
 - 外部验证：SHIRT（ROE1/ROE2）封存至方法冻结，之后固定权重逐帧测试，不微调不滤波。它同为硬件在环，不能支持跨目标或在轨主张。SPEED-UE-Cube 是第二目标重训，只证明可迁移。不在盘上的数字写 `missing`，不估算；失败、拒识、非有限输出计入失败，禁止填零误差。
 
-文档同步清单（`instruction.md` §7）：改根目录、`src`、`configs`、`experiments` 的 `AGENTS.md` 或 `.cursor/agents/` 角色时，逐项核对创新权限、指标单位、外部验证和种子规则（方法筛选期单模型 seed 2025，方法锁定后多 seed 确认；正式确认用相同 3 个种子）。
+文档同步清单（`docs/knowledge/research-protocol.md` §7）：改根目录、`src`、`configs`、`experiments` 的 `AGENTS.md` 或 `.cursor/agents/` 角色时，逐项核对创新权限、指标单位、外部验证和种子规则（方法筛选期单模型 seed 2025，方法锁定后多 seed 确认；正式确认用相同 3 个种子）。
 
 记录刷新：训练、测试或评测结束的同一轮刷新 `TODO.md`（§0 状态、相关阶段行、已关闭假设）、`review.md`（判定、决策表、当前数字、风险）、`experiments/<category>/<EXP_NAME>/notes.md` 与 `metrics.csv`。`TODO.md` 只放未完成项：做完就删，证据移到 `docs/history/` 或 `review.md`，不得长成流水账。方法线记录在 `E_q*`、`E_t*`、`E_pose*` 旁加 `fail30`。缺失写 `missing`。刷新归 `experiment-reviewer`，不授权启动任务。
 

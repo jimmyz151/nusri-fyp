@@ -1,6 +1,6 @@
 # zznet-S 阶段 1 · 协议登记结项记录
 
-2026-12-14 归档 · 阶段 1「协议登记」完成记录。现行任务单见 [TODO.md](../../TODO.md)，评测约定见 [instruction.md](../../instruction.md)，诊断快照见 [docs/diagnostics/README.md](../diagnostics/README.md)。本文件只读，不改写已发布结果。
+2026-12-14 归档 · 阶段 1「协议登记」完成记录。现行任务单见 [TODO.md](../../TODO.md)，研究协议见 [research-protocol.md](../../docs/knowledge/research-protocol.md)，诊断快照见 [docs/diagnostics/README.md](../diagnostics/README.md)。本文件只读，不改写已发布结果。
 
 ## 1 · 输入协议
 

@@ -1,10 +1,10 @@
 # Agent rules
 
-The main line is `zznet-S-baseline`. Its architecture and Table 8 metrics match SPNv3-S, the reproduction is closed (the frozen record includes seed 2025/2026/2027), and the line is now the frozen control for method work. The research route, evaluation rules, and stage gates are in `instruction.md`. The hypothesis pool is `IDEAS.md`. The single current plan and task list is `TODO.md`. The S review and evidence boundary is `review.md`. The main config is `configs/active/zznet-S-baseline.yaml`; the reported weight is `checkpoints/<EXP_NAME>/model_final.pth.tar`. The historical B line (`zznet_baseline`, formerly v4.5) keeps its scores in `docs/history/README-B-line_261213.md` and its review in `docs/history/review-SPNv3-B.md`; its config snapshot is archived in `configs/archive/`. `configs/archive/legacy_spnv3/SPNv3_S_baseline_v1_261213.yaml` is the earlier S-reproduction snapshot, not the main line. The quick start lives in `README.md`. Before editing a file, read the nearest `AGENTS.md` above it.
+The main line is `zznet-S-baseline`. Its architecture and Table 8 metrics match SPNv3-S, the reproduction is closed (the frozen record includes seed 2025/2026/2027), and the line is now the frozen control for method work. The research protocol rules are in `docs/knowledge/research-protocol.md`; the goals and claims are in `README.md`. The hypothesis pool is `IDEAS.md`. The single current plan and task list is `TODO.md`. The S review and evidence boundary is `review.md`. The main config is `configs/active/zznet-S-baseline.yaml`; the reported weight is `checkpoints/<EXP_NAME>/model_final.pth.tar`. The historical B line (`zznet_baseline`, formerly v4.5) keeps its scores in `docs/history/README-B-line_261213.md` and its review in `docs/history/review-SPNv3-B.md`; its config snapshot is archived in `configs/archive/`. `configs/archive/legacy_spnv3/SPNv3_S_baseline_v1_261213.yaml` is the earlier S-reproduction snapshot, not the main line. The quick start lives in `README.md`. Before editing a file, read the nearest `AGENTS.md` above it.
 
 Layout since 2026-12-14: `experiments/`, `configs/`, and `results/` are grouped by line (`baseline_s`, `baseline_b`, `legacy_spnv2`, `legacy_spnv3`, `line_keypoints`, `line_preprocess`, `probes`). The index files are `experiments/INDEX.md`, `configs/INDEX.md`, and `results/INDEX.md`; the name-to-directory mapping is `src/utils/experiment_paths.py`; the old-to-new table is `docs/history/PATH-MAP_261214.md`. Line-level lessons and closed directions are in `docs/knowledge/INDEX.md`; read it before proposing work that the merged `keypoints` or `preprocess` lines already closed. A frozen copy of the S baseline lives at `/opt/data/private/zznet-baseline/` and is not edited.
 
-`instruction.md` states the research constraints. It is not permission to train, test, change the protocol, or read the raw data. A new protocol needs a new experiment; existing experiments, weights, and history stay.
+`docs/knowledge/research-protocol.md` states the research constraints. It is not permission to train, test, change the protocol, or read the raw data. A new protocol needs a new experiment; existing experiments, weights, and history stay.
 
 ## Priority
 
@@ -24,7 +24,7 @@ Update `README.md` only when this message asks. `TODO.md`, `review.md`, and the 
 
 ## Research constraints
 
-These come from `instruction.md`. When a number here and a number there disagree, `instruction.md` wins for research planning and `notes.md` / `metrics.csv` win for measured results.
+These come from `docs/knowledge/research-protocol.md`. When a number here and a number there disagree, `docs/knowledge/research-protocol.md` wins for research planning and `notes.md` / `metrics.csv` win for measured results.
 
 - Metric units. `E_q*` in degrees is the primary accuracy figure. `E_t*` is normalized translation and `E_pose* = eR_HIL [rad] + eT_norm_HIL [-]` is dimensionless. Report all three. A pose-level claim must check translation and the combined score together. Under GT RoI, `E_t*` is fixed by the crop box and is not an independent measure; do not read a pose conclusion from it alone.
 - Reliability. The pre-registered severe-failure event is the raw angular error above 30 degrees (`fail30`). The above-10, above-90, and above-150 counts are distribution and mechanism descriptors. Do not turn "drop the worst frames" into a success criterion, and do not retune targets after seeing HIL.
@@ -36,7 +36,7 @@ These come from `instruction.md`. When a number here and a number there disagree
 
 ## Doc sync checklist
 
-`instruction.md` section 7 requires the root, `src`, `configs`, and `experiments` `AGENTS.md`, and the role notes, to be checked together. When you edit one of those files or a role under `.cursor/agents/`, check four things in the text you touch:
+The doc sync checklist requires the root, `src`, `configs`, and `experiments` `AGENTS.md`, and the role notes, to be checked together (protocol: `docs/knowledge/research-protocol.md`). When you edit one of those files or a role under `.cursor/agents/`, check four things in the text you touch:
 
 1. Innovation permission: which change is allowed on the method line, and which needs a new protocol or row.
 2. Metric units: degrees for `E_q*`, normalized for `E_t*`, dimensionless for `E_pose*`, and `fail30` as the severe-failure event.
@@ -62,6 +62,15 @@ These records are for the user to approve, so write them to be skimmed:
 - If a number is not on disk, write `missing`. Never estimate or invent one.
 
 `experiment-reviewer` owns this refresh. This bookkeeping is not permission to launch a job and does not relax the confirmation invariant.
+
+## Language and audience
+
+Two audiences, two styles:
+
+- **User-facing docs** (`README.md`, `IDEAS.md`, `TODO.md`, `review.md`, `docs/history/`, `experiments/**/notes.md`): write in concise, plain Chinese. Conclusion first, short sentences, one fact per line. Explain any symbol or metric the first time it appears in a file.
+- **Agent-facing knowledge base** (`docs/knowledge/`, `docs/diagnostics/`, rule files): may be English and detailed. Write so an agent can act on it without guessing: exact numbers, paths, and the reason a direction was closed.
+
+Do not translate a measurement when moving between the two; the number and its evidence path stay identical. When an agent-facing note changes a conclusion, update the matching user-facing line in the same turn.
 
 ## Worktree
 

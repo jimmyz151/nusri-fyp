@@ -1,6 +1,6 @@
 # zznet-S 现行任务单
 
-2026-12-15 · 只保留当前任务，完成即清出并归档到 [history/](history/)。研究路线与评测约定见 [instruction.md](instruction.md)，假设池见 [IDEAS.md](IDEAS.md)，实现审查与证据边界见 [review.md](review.md)。主配置 [../configs/active/zznet-S-baseline.yaml](../configs/active/zznet-S-baseline.yaml)，编排脚本 [../src/tools/zznet_s.py](../src/tools/zznet_s.py)。
+2026-12-15 · 只保留当前任务，完成即清出并归档到 [history/](history/)。研究协议见 [research-protocol.md](knowledge/research-protocol.md)，假设池见 [IDEAS.md](IDEAS.md)，实现审查与证据边界见 [review.md](review.md)。主配置 [../configs/active/zznet-S-baseline.yaml](../configs/active/zznet-S-baseline.yaml)，编排脚本 [../src/tools/zznet_s.py](../src/tools/zznet_s.py)。
 
 > **当前版本 `zznet_v1.1`**：冻结基线 `v1`（`zznet-S_baseline_v1_261213` 三 seed）＋ `noflip`（`AUGMENT.DEEPAUGMENT.SKIP_GLOBAL_FLIP=True`）＋ `shift`（`AUGMENT.DEEPAUGMENT.SHIFT_ONLY=False`），由单模型 `noflip_shift`（seed 2025）方向结果确定。阶段 0–3 已结项，记录见 [history/](history/)（[阶段 3 结项](history/TODO-zznet-S-stage3_261215.md)）。
 
@@ -9,20 +9,19 @@
 | 项目 | 状态 |
 | --- | --- |
 | 阶段 0–3 · 基线 / 协议 / 诊断 / 简单对照 | ✅ 已结项（[归档](history/INDEX.md)） |
-| 阶段 4 · 核心方法 | 🟡 待选可证伪主假设（下一项） |
-| 阶段 5 · 确认性比较 | ⬜ 方法锁定后统一多 seed 确认 |
+| 阶段 4 · 核心方法 | 🟡 表面一致性 C1/C2 已测，C2 否决关闭（[记录](history/TODO-zznet-S-stage4-consistency_261216.md)）；待选下一主假设 |
+| 阶段 5 · 确认性比较 | 🟡 `zznet_v1.1` 三 seed 测试已补齐：E_q* 2.9423° / 3.9679°（F30 0.816% / 1.230%），相对冻结基线 −4.7% / −2.3%；方法未锁定，正式确认待阶段 4 选定主假设 |
 | 阶段 6 · 泛化（协议 B、SHIRT、第二目标） | ⬜ |
 | 阶段 7 · 投稿 | ⬜ |
 
-## 1 · 当前任务：阶段 4 · 核心方法（待选主假设）
+## 1 · 当前任务：阶段 4 · 核心方法（待选下一主假设）
 
-当前版本 `zznet_v1.1`；诊断已按 v1.1 重跑（[报告 §10](diagnostics/README.md)）：K1 多峰不优先、S2 附件身份关闭、S1 控制实际遮挡后远/近侧板无结构性退化而实际遮挡主导尾部误差、近侧视 F30 在重压力下集中但为多点共同失败。
+当前方法线版本 `zznet_v1.1`；表面引导跨光照一致性已按预登记结项：**C1 / v1.2 `uniform` 2.8853 / 3.8497 / 0.5842，C2 / v1.3 `surface` 2.8993 / 3.9584 / 0.5845（F30 61/42/4）**，C2 相对 C1 两域 E_q* 均略高、F30 更差，否决关闭（[结项记录](history/TODO-zznet-S-stage4-consistency_261216.md)）。不补 C3，不推进多 seed；不追加 λ 扫描或阈值回改。诊断证据仍指向实际遮挡主导的尾部误差、附件局部地标、L3 多峰余量小。
+
+- [ ] 从 [IDEAS.md](IDEAS.md) 另选一个可证伪主假设（与诊断匹配），登记唯一主变量、预期副作用与否决条件；先最小对照再决定是否全量；单模型 seed 2025，协议 A + 标准解算，不读 HIL 选权/种子/阈值。
+- [ ] 重开表面一致性方向需新可证伪假设（例如不同监督对象或强度），不能沿用本轮 λ=0.1 / purity 0.75 直接调参重试。
 
 **种子策略**　方法筛选阶段每个 arm 先做单模型（seed 2025）验证，按单模型结果判断方向，不提前补第二/第三个种子；方法锁定后再统一安排多 seed 确认（正式比较用相同 3 个种子，核心结论预先安排 5 个），届时补跑缺失种子，不覆盖已有单模型记录。
-
-- [ ] 从 [IDEAS.md](IDEAS.md) 选一个可证伪主假设（与诊断匹配，优先面向实际遮挡主导的尾部/多点失效），登记唯一主变量、预期副作用与否决条件。
-- [ ] 先做最小对照再决定是否全量；只做单模型（seed 2025）探索；协议 A + 标准解算；不读取 HIL 用于选权重/种子/阈值。
-- [ ] 待主假设确认后再登记阶段 4 的具体 arm、配置与预算。
 
 ```bash
 set -euo pipefail
@@ -33,15 +32,20 @@ export PYTHONPATH="$PWD/src:$PWD/src/style-augmentation-master/style-augmentatio
 unset LD_LIBRARY_PATH
 run_s() { "$PY" src/tools/zznet_s.py "$@"; }
 
-# 阶段 4 单模型筛选命令示例（确认主假设后再启动）
-run_s train --arm <arm> --seeds 2025 --execute
-run_s test --arm <arm> --domains lightbox sunlamp synthetic --execute
-run_s report --arm <arm>
+# 阶段 4 已测臂复现（表面一致性 C1/C2，单模型 seed 2025；已结项，仅作命令参考）
+$PY src/train.py --cfg configs/active/zznet-S-consist-uniform.yaml \
+  EXP_NAME zznet-S_baseline_v1.2_c1_uniform_261215_seed2025 AUTO_RESUME False VERBOSE True
+$PY src/train.py --cfg configs/active/zznet-S-consist-surface.yaml \
+  EXP_NAME zznet-S_baseline_v1.3_c2_surface_261215_seed2025 AUTO_RESUME False VERBOSE True
+$PY src/tools/test.py --cfg configs/active/zznet-S-consist-uniform.yaml \
+  EXP_NAME zznet-S_baseline_v1.2_c1_uniform_261215_seed2025 VERBOSE True
+$PY src/tools/test.py --cfg configs/active/zznet-S-consist-surface.yaml \
+  EXP_NAME zznet-S_baseline_v1.3_c2_surface_261215_seed2025 VERBOSE True
 ```
 
 ## 2 · 后续阶段
 
-阶段定义与完成条件见 [instruction.md](instruction.md) 第 7 节。
+阶段定义与完成条件见 [research-protocol.md](knowledge/research-protocol.md) §7。
 
 | 阶段 | 工作 |
 | --- | --- |
@@ -73,11 +77,11 @@ unset LD_LIBRARY_PATH
 run_s() { "$PY" src/tools/zznet_s.py "$@"; }
 ```
 
-- 2 × RTX 5090 31.4 GiB，128 核 / 503 GB；训练 350–360 ms/batch（约 520 s/轮）。同条件时延按 [instruction.md](../instruction.md) §6 另行测量。
+- 2 × RTX 5090 31.4 GiB，128 核 / 503 GB；训练 350–360 ms/batch（约 520 s/轮）。同条件时延按 [research-protocol.md](knowledge/research-protocol.md) §6 另行测量。
 - 权重：S `.pth` 88,301,517 B / `7936e704…14584f`；CAE `ef321b18…a3e0250`。哈希核对与标签审计命令见 [README.md](../README.md) 与 [zznet_s_261213_manifest.txt](zznet_s_261213_manifest.txt)。
 - 训练、测试命令与目录约定见 [README.md](../README.md)；`run_s` 默认只打印命令，正式执行加 `--execute`。
 - SHIRT 外部验证（封存至方法冻结）：`preprocess` 已生成标签，`shirt_eval.py prepare/check/run` 分别做生成、几何核对与固定权重评测；`run --execute` 另需 `--frozen`。标签与哈希见 [清单](shirtv1_261214_manifest.md)。
-- 统计与判读规则（配对 bootstrap、ddof、McNemar、Holm、不得按 HIL 筛选）见 [instruction.md](instruction.md) §5。
+- 统计与判读规则（配对 bootstrap、ddof、McNemar、Holm、不得按 HIL 筛选）见 [research-protocol.md](knowledge/research-protocol.md) §5。
 
 ## 5 · 已归档
 

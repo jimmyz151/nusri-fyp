@@ -1,56 +1,68 @@
-# baseline_s · zznet-S 主线（冻结对照）
+# baseline_s · zznet-S main line (frozen control)
 
-2026-12-14 · 基线复现结项。记录 [experiments/baseline_s/zznet-S_baseline_v1_261213/](../../experiments/baseline_s/zznet-S_baseline_v1_261213/)，逐帧结果 [results/tables/baseline_s/](../../results/tables/baseline_s/)，配置 [configs/active/zznet-S-baseline.yaml](../../configs/active/zznet-S-baseline.yaml)。
+2026-12-14 · Baseline reproduction closed. Record: [experiments/baseline_s/zznet-S_baseline_v1_261213/](../../experiments/baseline_s/zznet-S_baseline_v1_261213/); per-frame results: [results/tables/baseline_s/](../../results/tables/baseline_s/); config: [configs/active/zznet-S-baseline.yaml](../../configs/active/zznet-S-baseline.yaml).
 
-> 方法线当前按单模型（seed 2025）逐臂验证方向；多 seed 确认在方法锁定后统一安排。下方三 seed 汇总保留为冻结基线的复现记录，不要求每个方法臂照跑三 seed。
+> The method line validates each new arm with one model (seed 2025); multi-seed confirmation is scheduled after the method is locked. `zznet_v1.1` already has three seeds (see the method-line section below). The three-seed summary below stays as the frozen baseline reproduction record; other method arms do not have to run three seeds.
 
-## 配方
+## Recipe
 
-| 组件 | 取值 |
+| Component | Value |
 | --- | --- |
-| 骨干 | DeiT III ViT-S/16，IN-22K→IN-1K 224 权重，448 前向，28×28 token |
-| 解码头 | ViTPose 风格，k4 / stride 2 / pad 1，128 mid，LayerNorm + GELU，1×1 输出 |
-| 热图 | 11×112×112，σ=2，UDP 编码，DARK 亚像素 |
-| 输入 | 448×448 keypoint RoI，训练 1–1.5× + 中心抖动 10%，测试 1.2× |
-| 参数 | 22,725,003（骨干 21,674,496 + 头 1,050,507）|
-| 训练 | AdamW 1e-3 / wd 1e-4 / ε 1e-4，warmup 1 + cosine，30 轮，batch 32，BF16 |
-| 推理 | strict spnv3：全峰值 + UDP/DARK + plain EPnP，不筛点不拒识 |
+| Backbone | DeiT III ViT-S/16, IN-22K→IN-1K 224 weights, 448 forward, 28×28 tokens |
+| Decode head | ViTPose style, k4 / stride 2 / pad 1, 128 mid, LayerNorm + GELU, 1×1 output |
+| Heatmap | 11×112×112, σ=2, UDP encoding, DARK subpixel |
+| Input | 448×448 keypoint RoI; train 1–1.5× + 10% center jitter, test 1.2× |
+| Params | 22,725,003 (backbone 21,674,496 + head 1,050,507) |
+| Training | AdamW 1e-3 / wd 1e-4 / ε 1e-4, warmup 1 + cosine, 30 epochs, batch 32, BF16 |
+| Inference | Strict spnv3: all peaks + UDP/DARK + plain EPnP, no point filtering, no rejection |
 
-## 基线复现结果（`model_final`，strict spnv3，reject 0）
+## Baseline reproduction (`model_final`, strict spnv3, reject 0)
 
-取 `results/tables/baseline_s/<EXP>/<域>/mean_performance.txt`。数值与 `zznet_s.py report` 输出一致。
+Source: `results/tables/baseline_s/<EXP>/<domain>/mean_performance.txt`. Matches `zznet_s.py report`.
 
-| 域 | n | E_q* [deg] | E_t* | E_pose* | fail30 | 中位数 |
+| Domain | n | E_q* [deg] | E_t* | E_pose* | fail30 | Median |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | lightbox | 6,740 | 3.088 ± 0.106 | 0.01758 | 0.0715 ± 0.0029 | 0.964% | 1.39° |
 | sunlamp | 2,791 | 4.062 ± 0.090 | 0.02070 | 0.0916 ± 0.0003 | 1.433% | 2.06° |
-| synthetic（诊断） | 11,994 | 0.601 ± 0.005 | 0.00405 | 0.0145 | — | — |
+| synthetic (diagnostic) | 11,994 | 0.601 ± 0.005 | 0.00405 | 0.0145 | — | — |
 
-逐 seed E_q*：lightbox 3.0934 / 2.9553 / 3.2151，sunlamp 4.1879 / 4.0089 / 3.9881，synthetic 0.6083 / 0.5963 / 0.5985（2025 / 2026 / 2027）。
+Per-seed E_q*: lightbox 3.0934 / 2.9553 / 3.2151; sunlamp 4.1879 / 4.0089 / 3.9881; synthetic 0.6083 / 0.5963 / 0.5985 (seeds 2025 / 2026 / 2027).
 
-论文表 8 对照：lightbox 3.044（+1.44%，t=+0.72，统计不可分），sunlamp 4.371（−7.1%，t=−6.0，优于论文）。跨 seed std 0.106 / 0.090，小于论文的 0.234 / 0.314。
+Against paper Table 8: lightbox 3.044 (+1.44%, t=+0.72, statistically indistinguishable); sunlamp 4.371 (−7.1%, t=−6.0, better than the paper). Cross-seed std 0.106 / 0.090, smaller than the paper's 0.234 / 0.314.
 
-## 可靠性
+## Reliability
 
-- 尾部主导均值：`>10°` 帧占 3.86% / 3.75%，却贡献 42.1% / 40.9% 的 E_q；中位数只有 1.39° / 2.06°。
-- 冻结基线汇总后 `>30°` 占比 0.964% / 1.433%，`>150°` 帧为 10/15/12 与 11/10/7。
-- 热点结论：88.72% / 91.67% 的严重失败帧同时有 6 个以上点误差 >10 px，但出现多点失误的帧里只有 17.60% / 12.87% 演变为严重失败。逐帧计数见 [IDEAS.md §1](../../IDEAS.md)。
+- The tail drives the mean: `>10°` frames are 3.86% / 3.75%, yet contribute 42.1% / 40.9% of E_q; the median is only 1.39° / 2.06°.
+- After pooling the frozen baseline, `>30°` share is 0.964% / 1.433%; `>150°` frames are 10/15/12 and 11/10/7.
+- Key fact: 88.72% / 91.67% of severe-failure frames also have ≥6 points with error >10 px, but only 17.60% / 12.87% of multi-point-miss frames become severe failures. Per-frame diagnostics are in [diagnostics/README.md](../diagnostics/README.md).
 
-## 集成（只作诊断，不进表 8）
+## Ensemble (diagnostic only, not in Table 8)
 
-热图集成（仅诊断）`run_s ensemble --execute`：lightbox 2.816（−8.8%），sunlamp 3.725（−8.3%），E_pose 0.06528 / 0.08430。记录在 `experiments/baseline_s/zznet-S_baseline_v1_261213/`，结果目录 `..._ensdiag`。
+Heatmap ensemble (diagnostic only), `run_s ensemble --execute`: lightbox 2.816 (−8.8%), sunlamp 3.725 (−8.3%), E_pose 0.06528 / 0.08430. Recorded in `experiments/baseline_s/zznet-S_baseline_v1_261213/`; results dir `..._ensdiag`.
 
-## 已关闭的假设
+## Method line: `zznet_v1.1` (three seeds)
 
-| 假设 | 结论 |
+`zznet_v1.1` = frozen baseline + `AUGMENT.DEEPAUGMENT.SKIP_GLOBAL_FLIP=True` + `AUGMENT.DEEPAUGMENT.SHIFT_ONLY=False`. Seeds 2025/2026/2027 trained and tested 2026-12-15/16 with the same recipe, protocol A, `model_final`; per-seed records in `experiments/baseline_s/zznet-S_baseline_v1_noflip_shift_261213_seed{2025,2026,2027}/`.
+
+| Domain | E_q* [deg] mean ± std (ddof=1) | E_t* | E_pose* | fail30 (pooled) |
+| --- | ---: | ---: | ---: | ---: |
+| lightbox | 2.9423 ± 0.1173 | 0.01573 | 0.06709 ± 0.00246 | 0.816% (165/20220) |
+| sunlamp | 3.9679 ± 0.1719 | 0.02057 | 0.08982 ± 0.00478 | 1.230% (103/8373) |
+| synthetic | 0.5775 ± 0.0015 | 0.00388 | 0.01396 ± 0.00004 | 0.031% (11/35982) |
+
+Per-seed `E_q*` lightbox 2.8151 / 3.0462 / 2.9656, sunlamp 3.7980 / 3.9642 / 4.1417 (seeds 2025/2026/2027). Mean delta vs frozen baseline 3.0879 / 4.0616 is −4.72% / −2.31%, but per-seed differences are −0.2784 / +0.0909 / −0.2495° (lightbox) and −0.3899 / −0.0447 / +0.1536° (sunlamp), so the two HIL domains do not improve consistently across seeds. Synthetic improves on all three seeds (−3.92% mean). Stage-1 targets (2.80° / 3.70°, E_pose* 0.065 / 0.085, F30 0.772% / 1.147%) are not met. Against paper Table 8, all three-seed means are below the paper on both HIL domains (`zznet_s.py report --arm noflip_shift`: both HIL pose targets met).
+
+## Closed hypotheses
+
+| Hypothesis | Verdict |
 | --- | --- |
-| 单 seed 噪声 | 跨 seed std 0.106 / 0.090，均值稳定 |
-| 径向精度不足 | GT RoI 下平移 98.8% 落径向，E_t 不作独立判据 |
-| 裁剪尺度 / 仿射错误 | `VAL_K` 在 spnv3 下硬锁 1.2，与论文一致 |
-| deconv bias、AdamW ε 拉近论文 | 分别 −0.037°、+0.114°，均 ≤1σ，需几十个 seed 才能分辨 |
+| Single-seed noise | Cross-seed std 0.106 / 0.090; mean is stable |
+| Radial accuracy lacking | Under GT RoI, 98.8% of translation is radial; E_t is not an independent criterion |
+| Crop scale / affine bug | `VAL_K` is hard-locked to 1.2 under spnv3, matching the paper |
+| Deconv bias, AdamW ε, | −0.037° and +0.114° respectively, both ≤1σ; dozens of seeds would be needed to tell |
 
-## 用法
+## Usage
 
-- 新方法都要和这张表比：`E_q*` 与 fail30 是主判据，`E_t*` / `E_pose*` 并列。
-- 推理契约：单次前向、11 点、原解码与原解算，送入解算器的只有 11 张热图。`MODE='research'` 开放模型设计并须报 Params / FLOPs / 时延；≤25M 只作小模型主张的子组条件，辅助头若在推理时保留则计入成本。
-- 权重 `checkpoints/zznet-S_baseline_v1_261213_seed{2025,2026,2027}/model_final.pth.tar`；独立封存副本见 `/opt/data/private/zznet-baseline/`。
+- Every new method is compared against this table: `E_q*` and fail30 are primary; `E_t*` / `E_pose*` are checked alongside.
+- Inference contract: one forward pass, 11 points, original decode and solver, only 11 heatmaps reach the solver. `MODE='research'` opens model design and must report Params / FLOPs / latency; ≤25M is only a subgroup condition for a small-model claim, and any auxiliary head kept at inference pays its cost.
+- Weights: `checkpoints/zznet-S_baseline_v1_261213_seed{2025,2026,2027}/model_final.pth.tar`; a sealed copy is at `/opt/data/private/zznet-baseline/`.

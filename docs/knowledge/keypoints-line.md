@@ -1,72 +1,72 @@
-# keypoints-line · 分割辅助关键点（2026-12-03 → 12-10）
+# keypoints-line · segmentation-aided keypoints (2026-12-03 → 12-10)
 
-从 `keypoints` worktree 并入，原分支 `keypoints`（commit `d6cc05a`）。22 个模型实验 + 8 个独有探针。记录 [experiments/line_keypoints/](../../experiments/line_keypoints/)，配置 [configs/archive/line_keypoints/](../../configs/archive/line_keypoints/)，逐帧结果 [results/tables/line_keypoints/](../../results/tables/line_keypoints/)。权重与源码未复制；原 worktree 已于 2026-12-14 删除（含 121M 快照 zip），本仓库只保留记录、配置与结果，重跑该线需按归档配置重写对应实现并重训。
+Merged from the `keypoints` worktree, original branch `keypoints` (commit `d6cc05a`). 22 model experiments + 8 probes. Records: [experiments/line_keypoints/](../../experiments/line_keypoints/); configs: [configs/archive/line_keypoints/](../../configs/archive/line_keypoints/); per-frame results: [results/tables/line_keypoints/](../../results/tables/line_keypoints/). Weights and source were not copied; the original worktree was deleted on 2026-12-14 (including a 121M snapshot zip). Only records, configs, and results remain; rerunning this line means rewriting the code from archived configs and retraining.
 
-**前提**：这条线全部用 ViT-B/16（约 86M），超出方法线 ≤25M 预算，因此它的分数只用于判定「某个机制有没有信号」，不能直接进 S 主表。所有实验都是单 seed，且只在 synthetic 训练，评测协议 strict spnv3。
+**Premise**: the whole line uses ViT-B/16 (~86M), above the method-line ≤25M budget. Its scores only answer "does this mechanism have signal" and cannot enter the S main table. All experiments use a single seed, train on synthetic only, and evaluate under strict spnv3.
 
-对照基准是 B 线默认 `zznet_baseline`（[experiments/baseline_b/zznet_baseline](../../experiments/baseline_b/zznet_baseline/)）：lightbox 0.06139 / sunlamp 0.08228 / synthetic 0.01062。
+Control baseline is the B-line default `zznet_baseline` ([experiments/baseline_b/zznet_baseline](../../experiments/baseline_b/zznet_baseline/)): lightbox 0.06139 / sunlamp 0.08228 / synthetic 0.01062.
 
-## 版本梯子
+## Version ladder
 
-`final_pose`，取自各自 `metrics.csv` 的 `final,final_pose` 行。
+`final_pose`, taken from the `final,final_pose` row of each `metrics.csv`.
 
-| 实验 | 相对上一版的主变量 | lightbox | sunlamp | synthetic | 状态 |
+| Experiment | Main variable vs previous | lightbox | sunlamp | synthetic | Status |
 | --- | --- | ---: | ---: | ---: | --- |
-| v1_partseg | 加 6 类部件分割辅助头（factor 0.1） | 0.06314 | missing | missing | 只测 lightbox |
-| v2_surfaces | 换 7 类面级标签 | 0.06180 | 0.08393 | 0.01020 | 起点 |
-| v2.1_segfeat | 表面特征零初始化相加进热图头 | 0.06264 | 0.08759 | 0.01018 | 负，结项 |
-| v2.2_pair | 关键点对表面特征交叉注意力 | 0.06450 | 0.08259 | 0.01018 | 负，结项 |
-| v3_uniformce | 类别权重 uniform | 0.06260 | 0.08669 | 0.01015 | 对照 |
-| v4_sqrtce | 类别权重 sqrt | 0.06231 | 0.08186 | 0.01005 | 对照 |
-| v5_boundary | 只监督面边界 + inverse 权重 | 0.06283 | **0.08009** | 0.01036 | sunlamp 最好，lightbox 变差 |
-| v5.1_band2 | 边界再膨胀 2 px | 0.06251 | 0.08193 | 0.01020 | 负，结项 |
-| v5.2_loss1 | 分割损失 0.1 → 1.0 | 0.06282 | 0.08729 | 0.01002 | 负，结项 |
-| v6_dist | 镜像位置排序项，只用距离门控（δ=p01=0.4193，λ=31.731） | 0.06922 | 0.10334 | 0.01311 | 负 |
-| v6_layout | 排序权重再乘部件/表面总变差，α=1.844 | 0.06504 | 0.10125 | 0.01405 | 负 |
-| v7_conv | 第 8 层卷积残差 | 0.07275 | 0.09211 | 0.01057 | 负，结项 |
-| v7.1_boundary | 第 8 层加边界监督 | 0.07008 | 0.09254 | 0.01070 | 负，结项 |
-| v9_dinouni | DINOv3 ViT-B 骨干 + 一致性采样 uniform | 0.06128 | 0.08415 | 0.00973 | 参考臂 |
-| v9_dinosurf | 只改一致性采样为 surface | **0.05902** | 0.08254 | 0.00974 | lightbox 最好（第 29 轮）|
-| v9_dinosurf_e30 | 同上，第 30 轮同轮对照 | 0.06035 | 0.08152 | 0.00965 | 与 dinouni 同轮比更优 |
-| v9_dinosurf_save20 | 20–30 轮逐 epoch 阶梯 | 见 `epoch_ladder.csv` | 同左 | — | 只用于事后选模 |
-| v9_hmap | 关闭一致性，骨干 LR 1e-4 | 0.12585 | 0.12310 | 0.01330 | 负 |
-| v9_surf | 打开一致性，骨干 LR 1e-4 | 0.11284 | 0.11471 | 0.01315 | 负 |
-| v9.1.1_lora16 | 全量微调换冻结底座 LoRA r16 | 0.18167 | 0.15254 | 0.01576 | 负，结项 |
-| v9.1.2_lora3e4 | LoRA r16，峰值学习率 3e-4 | 0.23310 | 0.21075 | 0.02382 | 负 |
-| v9.2.1_bb5e4 | 骨干 LR 5e-4 | 0.10548 | 0.12301 | 0.01202 | 负 |
-| v9.2_dinos16 | DINOv3 ViT-S/16 | 记录合并时源目录已被清理，只剩配置 | missing | missing | missing |
+| v1_partseg | Add 6-class part segmentation auxiliary head (factor 0.1) | 0.06314 | missing | missing | lightbox only |
+| v2_surfaces | Switch to 7-class surface labels | 0.06180 | 0.08393 | 0.01020 | Starting point |
+| v2.1_segfeat | Zero-init add of surface features into heatmap head | 0.06264 | 0.08759 | 0.01018 | Negative, closed |
+| v2.2_pair | Keypoint-to-surface-feature cross attention | 0.06450 | 0.08259 | 0.01018 | Negative, closed |
+| v3_uniformce | Uniform class weights | 0.06260 | 0.08669 | 0.01015 | Control |
+| v4_sqrtce | sqrt class weights | 0.06231 | 0.08186 | 0.01005 | Control |
+| v5_boundary | Supervise face boundaries only + inverse weights | 0.06283 | **0.08009** | 0.01036 | Best sunlamp, lightbox worse |
+| v5.1_band2 | Dilate boundary by 2 px | 0.06251 | 0.08193 | 0.01020 | Negative, closed |
+| v5.2_loss1 | Seg loss 0.1 → 1.0 | 0.06282 | 0.08729 | 0.01002 | Negative, closed |
+| v6_dist | Mirror-position ranking, distance gate only (δ=p01=0.4193, λ=31.731) | 0.06922 | 0.10334 | 0.01311 | Negative |
+| v6_layout | Ranking weight × part/surface total variation, α=1.844 | 0.06504 | 0.10125 | 0.01405 | Negative |
+| v7_conv | Layer-8 conv residual | 0.07275 | 0.09211 | 0.01057 | Negative, closed |
+| v7.1_boundary | Layer 8 + boundary supervision | 0.07008 | 0.09254 | 0.01070 | Negative, closed |
+| v9_dinouni | DINOv3 ViT-B backbone + uniform consistency sampling | 0.06128 | 0.08415 | 0.00973 | Reference arm |
+| v9_dinosurf | Same, consistency sampling set to surface | **0.05902** | 0.08254 | 0.00974 | Best lightbox (epoch 29) |
+| v9_dinosurf_e30 | Same, same-epoch control at epoch 30 | 0.06035 | 0.08152 | 0.00965 | Better than dinouni at same epoch |
+| v9_dinosurf_save20 | Epoch ladder 20–30 | see `epoch_ladder.csv` | same | — | Post-hoc model selection only |
+| v9_hmap | Consistency off, backbone LR 1e-4 | 0.12585 | 0.12310 | 0.01330 | Negative |
+| v9_surf | Consistency on, backbone LR 1e-4 | 0.11284 | 0.11471 | 0.01315 | Negative |
+| v9.1.1_lora16 | Full finetune → frozen base + LoRA r16 | 0.18167 | 0.15254 | 0.01576 | Negative, closed |
+| v9.1.2_lora3e4 | LoRA r16, peak LR 3e-4 | 0.23310 | 0.21075 | 0.02382 | Negative |
+| v9.2.1_bb5e4 | Backbone LR 5e-4 | 0.10548 | 0.12301 | 0.01202 | Negative |
+| v9.2_dinos16 | DINOv3 ViT-S/16 | source dir cleaned before merge; config only | missing | missing | missing |
 
-`v9_dinosurf_save20` 的阶梯里最好的是第 25 轮 lightbox 0.05991，第 30 轮 0.06172。按真实域挑 epoch 违反选择规则，这里只把它记成「不可用证据」，不据此报告。
+Best epoch in the `v9_dinosurf_save20` ladder is epoch 25 lightbox 0.05991; epoch 30 is 0.06172. Picking an epoch on the real domain violates the selection rule; recorded here as unusable evidence, not reported.
 
-## 探针结论
+## Probe verdicts
 
-记录在 [experiments/probes/line_keypoints/](../../experiments/probes/line_keypoints/)：
+Records in [experiments/probes/line_keypoints/](../../experiments/probes/line_keypoints/):
 
-| 探针 | 结论 |
+| Probe | Verdict |
 | --- | --- |
-| seg_ap_paper_261208 | GT 框裁剪下分割 AP 87.84 / 84.29（lightbox / sunlamp），说明分割头本身没问题 |
-| seg_ap_fullframe_261208 | 整图口径掉到 30.47 / 19.81，紧裁剪训练的分割头不能直接当全图分割用 |
-| zznet_keypoints_v6_delta_261207 | δ 取合成全量峰差 p01 = 0.4193，120/11991 帧低于 δ；δ、λ 只来自合成域 |
-| zznet_keypoints_v6_gate_261207 | 布局门控 α=1.844（<5），点对上有区分力，但不足以保证位姿收益 |
-| zznet_keypoints_v8_layprior_261208 | 负：预测布局在大误差点上更近的次数不到一半，融合还让准确点多出 4–9 px |
-| zznet_keypoints_v91_hilcf_261209 | 失败帧约 6 个点同时没有 8 px 内候选；把窗内点换成 GT 只救回 4/62 与 1/38 |
-| zznet_keypoints_v91_peak_261209 | 干净合成帧误差在 8 px 内；只有涂白才出现缺峰，Top-3 只收回 16 点 |
-| zznet_keypoints_v91_resid_261209 | 负：局部热图 + RGB 小块读不出能改善真实域姿态的修正方向 |
+| seg_ap_paper_261208 | Under GT-box crop, seg AP 87.84 / 84.29 (lightbox / sunlamp): the seg head itself works |
+| seg_ap_fullframe_261208 | Full-frame drops to 30.47 / 19.81: a tight-crop seg head is not a full-frame segmenter |
+| zznet_keypoints_v6_delta_261207 | δ = synthetic full-set peak-diff p01 = 0.4193; 120/11991 frames below δ; δ, λ from synthetic only |
+| zznet_keypoints_v6_gate_261207 | Layout gate α=1.844 (<5); discriminates point pairs but not enough for pose gain |
+| zznet_keypoints_v8_layprior_261208 | Negative: predicted layout is closer on fewer than half of large-error points, and fusion adds 4–9 px to accurate points |
+| zznet_keypoints_v91_hilcf_261209 | Failure frames have ~6 points with no candidate within 8 px at once; replacing in-window points with GT rescues only 4/62 and 1/38 |
+| zznet_keypoints_v91_peak_261209 | Clean synthetic error within 8 px; missing peaks appear only under whiteout; Top-3 recovers only 16 points |
+| zznet_keypoints_v91_resid_261209 | Negative: local heatmap + RGB patch cannot predict a correction that improves real-domain pose |
 
-## 已关闭的路线（对 S 线最重要）
+## Closed routes (most important for the S line)
 
-| 路线 | 证据 | 对 [IDEAS.md](../../IDEAS.md) 的含义 |
+| Route | Evidence | Implication for [IDEAS.md](../../IDEAS.md) |
 | --- | --- | --- |
-| 表面/部件语义辅助监督（普通分割、面级、部件级、双任务） | v1–v5.2 全部没有翻过 B 线默认；最好只有 sunlamp 单项 0.08009 | 对应 MF / MP / MFP：普通多任务正则化不足以改善跨域定位，别再单独重开 |
-| 表面特征融合（相加 / 关键点对交叉注意力） | v2.1 +0.00084 lightbox、v2.2 +0.00270 lightbox | S3「推理内部保留预测区域」的轻量前置已经失败 |
-| 结构/布局先验做排序或粗热图 | v6_dist、v6_layout、v8 layprior 全部退化 | S1 与 N3 需要新的可证伪形式，不能只改排序权重 |
-| 镜像峰重排与单点投票 | hilcf：失败帧平均只有 1.69–1.79 个近候选，GT 选峰后仍剩 35/19 张 >30° | K1 的前提（正确峰仍在）在 B 线部分帧不成立，必须先做合成压力集诊断 |
-| 局部高分辨率精修（小头） | v91_resid：B 55186 参数、C 45848，合成与真实都没有稳定收益 | A1 类「只看局部窗口」的修正不成立 |
-| 换骨干（DINOv3 ViT-B / ViT-S、ConvNeXt） | DINOv3 最好 0.05902 也只与 B 线同量级，低骨干 LR 直接崩 | 不是方法线方向；≤25M 预算下更不值得 |
-| 冻结底座 + LoRA 替换全量微调 | v9.1.1 0.18167、v9.1.2 0.23310 | 彻底否掉：冻结底座在跨域上严重退化 |
+| Surface/part semantic auxiliary supervision (plain seg, face-level, part-level, dual-task) | v1–v5.2 none beat the B-line default; best was sunlamp-only 0.08009 | Covers MF / MP / MFP: plain multi-task regularization does not improve cross-domain localization; do not reopen alone |
+| Surface feature fusion (add / keypoint cross attention) | v2.1 +0.00084 lightbox, v2.2 +0.00270 lightbox | Lightweight precursor of N1 "keep predicted region inside inference" already failed |
+| Structure/layout prior as ranking or coarse heatmap | v6_dist, v6_layout, v8 layprior all degrade | L2 and L1 need a new falsifiable form, not just a weight change |
+| Mirror-peak reranking and single-point voting | hilcf: failure frames average only 1.69–1.79 near candidates; even GT peak choice leaves 35/19 frames >30° | L3's premise (the correct peak exists) fails on some B-line frames; diagnose on a synthetic stress set first |
+| Local high-resolution refinement (small head) | v91_resid: B 55186 params, C 45848; no stable gain on synthetic or real | Local-window-only correction does not hold |
+| Backbone swap (DINOv3 ViT-B / ViT-S, ConvNeXt) | DINOv3 best 0.05902 is at best B-line level; low backbone LR collapses | Not a method-line direction; even less worth it under the ≤25M budget |
+| Frozen base + LoRA instead of full finetune | v9.1.1 0.18167, v9.1.2 0.23310 | Rejected outright: frozen base degrades badly cross-domain |
 
-## 仍然有用的资产
+## Still-useful assets
 
-- `zznet_keypoints_v*` 配置留在 `configs/archive/line_keypoints/`，可直接复现配方；分割辅助头与表面/部件标签的加载代码只在原 `keypoints/src`（`partseg.py`、`segmentation.py`、`mirror_pair.py`、`mirror_rank.py`、`surface_consistency.py`、`lora.py` 等），未并入本仓库，已随 worktree 于 2026-12-14 删除，重跑需按配置重写。
-- 8 个探针的判定口径（R@1/R@3、J6、F30、窗内像素、GT 选峰上界）写入 [IDEAS.md §2](../../IDEAS.md)，S 线诊断沿用。
-- `epoch_ladder.csv` 提供了「同配方不同 epoch 的真实域波动」样本，可用来估 seed/epoch 噪声下限。
+- `zznet_keypoints_v*` configs remain in `configs/archive/line_keypoints/` and reproduce the recipes; the seg-head and face/part label loading code lived only in the old `keypoints/src` (`partseg.py`, `segmentation.py`, `mirror_pair.py`, `mirror_rank.py`, `surface_consistency.py`, `lora.py`, etc.), was never merged here, and was deleted with the worktree on 2026-12-14. Rerun requires rewriting it from the configs.
+- The 8 probe definitions (R@1/R@3, J6, F30, in-window pixels, GT-peak upper bound) are defined in [diagnostics/README.md](../diagnostics/README.md) and reused by S-line diagnostics.
+- `epoch_ladder.csv` gives real-domain fluctuation for the same recipe across epochs; useful for estimating the seed/epoch noise floor.

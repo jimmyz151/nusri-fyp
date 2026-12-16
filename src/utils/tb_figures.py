@@ -42,7 +42,7 @@ _ERR_KNOTS = (4.0, 12.0)   # crop 像素
 # 白色描边文字：点在暗背景上也读得清（detectron2 / mmpose 同款做法）。
 _HALO = [patheffects.withStroke(linewidth=2.2, foreground='white')]
 
-# README / instruction.md 记录的冻结基线（三种子单模型均值）与第一阶段目标，
+# README / docs/knowledge/research-protocol.md 记录的冻结基线（三种子单模型均值）与第一阶段目标，
 # 只用来在曲线上画水平参考线；参考线不参与任何判定。
 BASELINE = {
     'lightbox': {'Eq': 3.088, 'Epose': 0.07147, 'fail30': 0.00964},
@@ -577,7 +577,8 @@ def metrics_guide_text() -> str:
         '**面板**　`Accuracy` 与 `Reliability` 用合成验证曲线；`probe/*` 只在开启 target-domain probe 时出现，'
         '是监控值，不是上报数字。上报数字来自三域全量测试（`results/tables/`）。',
         '',
-        '**图像**　`pipeline/stages` 把同一张验证样本按 原图→GT 裁剪→448 输入→11 张热图→峰值与 EPnP '
+        '**图像**　默认关闭（`TRAIN.TB_IMAGES False`），只保留标量曲线用于训练监督；需要时再显式打开。'
+        '打开后 `pipeline/stages` 把同一张验证样本按 原图→GT 裁剪→448 输入→11 张热图→峰值与 EPnP '
         '四级画在一起；`pipeline/inference` 拆到逐点：11 个热图切片、argmax/DARK 后/重投影三段误差、'
         '逐点误差条形图；`viz/augment_stages` 是同一张图的增强各阶段；`viz/val/sampleNN` 是固定验证样本'
         '随 epoch 的预测演变（拖动 step 查看）；`viz/final/sampleNN` 是上报权重补的最终帧。'

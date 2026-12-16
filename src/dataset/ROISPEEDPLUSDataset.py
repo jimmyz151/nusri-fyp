@@ -20,7 +20,7 @@ from __future__ import absolute_import
 from __future__ import division
 from __future__ import print_function
 
-from os.path import join
+from os.path import join, isabs
 import random
 
 import cv2
@@ -31,6 +31,9 @@ from utils.roi import (
     square_expand_box, shift_box, crop_resize,
     points_to_crop, bbox_to_crop,
     krn_resized_crop,
+)
+from utils.surface import (
+    load_surface_mask, warp_surface_mask, surface_tokens_from_warped,
 )
 from .SPEEDPLUSDataset import SPEEDPLUSDataset
 
@@ -53,6 +56,17 @@ class ROISPEEDPLUSDataset(SPEEDPLUSDataset):
                 "DATASET.ROI.BOX_SOURCE must be 'keypoints' (the official GT "
                 "bbox = 11-keypoint min/max); the mask / annotation-box RoI "
                 "has been removed")
+
+        # Legrand surface masks are read only on the synthetic training split
+        # and only when the training-only consistency loss is enabled.
+        self.surface_mask_dir = None
+        self.surface_purity = None
+        if self.is_train and cfg.CONSISTENCY.ENABLE:
+            mask_dir = str(cfg.DATASET.SURFACE_MASK_DIR)
+            if not isabs(mask_dir):
+                mask_dir = join(cfg.DATASET.ROOT, mask_dir)
+            self.surface_mask_dir = mask_dir
+            self.surface_purity = float(cfg.CONSISTENCY.PATCH_PURITY)
 
     # ------------------------------------------------------------------
     # Raw files
@@ -187,5 +201,16 @@ class ROISPEEDPLUSDataset(SPEEDPLUSDataset):
                     raise ValueError(
                         f'{h} needs a research data target adapter; this tree '
                         'only generates the heatmap target')
+
+            if self.surface_mask_dir is not None:
+                # Same RoI affine as RGB; nearest-neighbour to 448, then one
+                # value per 16x16 patch (28x28 tokens, 0 = invalid/background).
+                mask = load_surface_mask(
+                    self.surface_mask_dir, self.csv.iloc[index, 0])
+                warped = warp_surface_mask(
+                    mask, affine, self.input_size, self.image_size)
+                tokens = surface_tokens_from_warped(
+                    warped, self.surface_purity)
+                targets['surface'] = torch.from_numpy(tokens)
 
         return image_crop, targets

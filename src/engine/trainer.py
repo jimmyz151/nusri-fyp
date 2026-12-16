@@ -22,6 +22,62 @@ from nets.heads      import head_loss_tag
 
 logger = logging.getLogger("Training")
 
+
+def _consistency_grad_stats(model, eps=1e-6):
+    """Gradient norm ratio and cosine for the last shared backbone block.
+
+    Uses the two separate training terms recorded by the model forward.  A
+    failed/empty decomposition returns None and never stops training.
+    """
+    terms = getattr(model, 'last_terms', None)
+    if not terms:
+        return None
+    hm = terms.get('heatmap')
+    co = terms.get('consistency')
+    if not (isinstance(hm, torch.Tensor) and isinstance(co, torch.Tensor)):
+        return None
+    if not (hm.requires_grad and co.requires_grad):
+        return None
+    blocks = getattr(getattr(getattr(model, 'backbone', None), 'model', None),
+                     'blocks', None)
+    if not blocks:
+        return None
+    params = [p for p in blocks[-1].parameters() if p.requires_grad]
+    if not params:
+        return None
+    try:
+        g_hm = torch.autograd.grad(hm, params, retain_graph=True,
+                                   allow_unused=True)
+        g_co = torch.autograd.grad(co, params, retain_graph=True,
+                                   allow_unused=True)
+    except Exception as exc:  # noqa: BLE001 - monitoring only
+        logger.warning('Consistency gradient probe skipped: %s', exc)
+        return None
+    sq_hm = 0.0
+    sq_co = 0.0
+    dot = 0.0
+    for a, b in zip(g_hm, g_co):
+        if a is None and b is None:
+            continue
+        if a is None:
+            a = torch.zeros_like(b)
+        if b is None:
+            b = torch.zeros_like(a)
+        a = a.detach().float()
+        b = b.detach().float()
+        sq_hm = sq_hm + (a * a).sum()
+        sq_co = sq_co + (b * b).sum()
+        dot = dot + (a * b).sum()
+    norm_hm = torch.sqrt(sq_hm)
+    norm_co = torch.sqrt(sq_co)
+    if not (torch.isfinite(norm_hm) and torch.isfinite(norm_co)
+            and torch.isfinite(dot)):
+        return None
+    ratio = float(norm_co / (norm_hm + eps))
+    cosine = float(dot / (norm_hm * norm_co + eps))
+    return ratio, cosine
+
+
 def do_train(epoch, cfg, model, data_loader, optimizer, log_dir=None,
                 device=torch.device('cpu'), scaler=None, rank=0, style_augmentor=None):
 
@@ -57,6 +113,7 @@ def do_train(epoch, cfg, model, data_loader, optimizer, log_dir=None,
 
     limit = cfg.TRAIN.CLIP_GRAD_NORM
     grad_norms = []
+    consistency_grads = {}
     outside, seen = 0, 0
     # Loop through dataloader
     end = time.time()
@@ -96,6 +153,29 @@ def do_train(epoch, cfg, model, data_loader, optimizer, log_dir=None,
                                      gpu=device,
                                      **targets)
 
+        # Consistency gradient diagnostics: once early and once late, on the
+        # last shared backbone block, before the normal backward consumes the graph.
+        base_model = model.module if hasattr(model, 'module') else model
+        if cfg.CONSISTENCY.ENABLE and getattr(base_model, 'consistency', None) is not None:
+            probe_idx = min(4, max(0, len(data_loader) - 1))
+            is_early = (epoch == 0 and idx == probe_idx)
+            is_late = (epoch == cfg.TRAIN.END_EPOCH - 1 and idx == probe_idx)
+            if is_early or is_late:
+                values = _consistency_grad_stats(
+                    base_model, eps=float(cfg.CONSISTENCY.EPS))
+                if values is not None:
+                    ratio, cosine = values
+                    if is_early:
+                        consistency_grads['cons_grad_ratio_early'] = ratio
+                        consistency_grads['cons_grad_cos_early'] = cosine
+                    if is_late:
+                        consistency_grads['cons_grad_ratio_late'] = ratio
+                        consistency_grads['cons_grad_cos_late'] = cosine
+                    logger.info('Consistency gradient probe (%s, epoch %d, batch %d): '
+                                'norm_ratio %.4g, cosine %.4g',
+                                'early' if is_early else 'late', epoch + 1, idx + 1,
+                                ratio, cosine)
+
         # Compute & update gradient
         if scaler is not None:
             # Use mixed-precision
@@ -105,6 +185,8 @@ def do_train(epoch, cfg, model, data_loader, optimizer, log_dir=None,
             scaler.unscale_(optimizer)
         else:
             loss.backward()
+        if getattr(base_model, 'last_terms', None) is not None:
+            base_model.last_terms = None
 
         norm = clip_grad_norm_(model.parameters(), limit or float('inf'),
                                error_if_nonfinite=scaler is None)
@@ -144,6 +226,12 @@ def do_train(epoch, cfg, model, data_loader, optimizer, log_dir=None,
         stats['roi_outside'] = outside / seen
         logger.info('RoI outside before target encoding: %d/%d', outside, seen)
     stats['clip_fraction'] = float((norms > limit).float().mean()) if limit else 0.0
+    stats.update(consistency_grads)
     logger.info('Gradient norm mean %.4g, clip limit %g, clipped %.2f%%',
                 stats['grad_norm'], limit, 100 * stats['clip_fraction'])
+    cons_keys = [k for k in stats if k.startswith('cons')
+                 or k in ('loss_cons', 'consist_ratio')]
+    if cons_keys:
+        logger.info('Consistency summary: ' + ' | '.join(
+            f'{k} {stats[k]:.5g}' for k in sorted(cons_keys)))
     return stats, float(batch_time.avg)

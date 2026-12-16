@@ -1,6 +1,6 @@
 # 阶段 3 · 简单对照结项记录（2026-12-15）
 
-阶段 3 目标（[instruction.md](../../instruction.md) §7）：依次完成 B0–B3 简单对照，判断训练侧简单修正是否已解决剩余误差来源。所有结果均为单模型（seed 2025，方向筛选），未做多 seed 确认（留给方法锁定后的阶段 5）。记录以 `experiments/baseline_s/<EXP>/metrics.csv` 与 `results/tables/baseline_s/<EXP>/<domain>/mean_performance.txt` 为准；协议 A（GT RoI）+ 标准解算，权重固定第 30 轮 `model_final.pth.tar`。
+阶段 3 目标（[research-protocol.md](../../docs/knowledge/research-protocol.md) §7）：依次完成 B0–B3 简单对照，判断训练侧简单修正是否已解决剩余误差来源。所有结果均为单模型（seed 2025，方向筛选），未做多 seed 确认（留给方法锁定后的阶段 5）。记录以 `experiments/baseline_s/<EXP>/metrics.csv` 与 `results/tables/baseline_s/<EXP>/<domain>/mean_performance.txt` 为准；协议 A（GT RoI）+ 标准解算，权重固定第 30 轮 `model_final.pth.tar`。
 
 ## 1 · 对照结果（seed 2025）
 

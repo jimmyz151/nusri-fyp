@@ -114,7 +114,7 @@ TRAIN:
   AUGMENT_WORKERS: 8
   AUGMENT_PREFETCH: 2
   AMP_DTYPE: 'bf16'
-  TB_IMAGES: True        # pipeline 图、增强阶段、固定验证样本的预测演变（只影响监控）
+  TB_IMAGES: False        # pipeline 图、增强阶段、固定验证样本的预测演变（只影响监控）
   TB_IMAGE_SAMPLES: 4    # 图像面板用前 N 张验证样本；0 关闭
 
 TEST:

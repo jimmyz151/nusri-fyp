@@ -1,0 +1,186 @@
+AUGMENT:
+  ADJUST_BRIGHTNESS_CONTRAST: False
+  APPLY_BLUR: False
+  APPLY_NOISE: False
+  APPLY_RANDOM_CONV: True
+  APPLY_RANDOM_ERASE: False
+  APPLY_SOLAR_FLARE: False
+  APPLY_TEXTURE_RANDOMIZATION: False
+  DEEPAUGMENT:
+    ENABLE: True
+    INPUT_SIZE: 512
+    PROB: 0.5
+    RESAMPLE_PROB: 0.05
+    RESAMPLE_SCOPE: image
+    SHIFT_ONLY: False
+    SKIP_GLOBAL_FLIP: True
+    WEIGHTS: /opt/data/private/zznet/checkpoints/pretrained/deepaugment_cae.pth
+  DEFAULT_FLARE: True
+  FORCE_GRAYSCALE_INPUT: False
+  ONLINE_TEXTURE: True
+  ONLINE_TEXTURE_BEFORE_AUGMENT: True
+  P: 0.5
+  RANDAUGMENT: True
+  RANDAUGMENT_N: 5
+  RANDCONV_FIRST: True
+  RANDCONV_MIX: True
+  RANDOM_CONV_PROB: 0.5
+  RANDOM_TEXTURE:
+    ALPHA: 0.5
+    PROB: 0.5
+AUTO_RESUME: False
+CONSISTENCY:
+  ENABLE: True
+  EPS: 1e-06
+  FEATURE: backbone_final
+  GAIN_MAX: 1.4
+  GAIN_MIN: 0.7
+  GAMMA_MAX: 2.0
+  GAMMA_MIN: 0.5
+  NUM_POINTS: 64
+  PATCH_PURITY: 0.75
+  SAMPLE: surface
+  SURFACE_BALANCED: True
+  WEIGHT: 0.1
+CUDA: True
+CUDNN:
+  BENCHMARK: True
+  DETERMINISTIC: False
+  ENABLED: True
+DATASET:
+  CADMODEL: /opt/data/private/SPEED+/models/tango.ply
+  CAMERA: /opt/data/private/SPEED+/speedplusv2/camera.json
+  DATANAME: speedplusv2
+  IMAGE_SIZE: [1920, 1200]
+  INPUT_SIZE: [448, 448]
+  KEYPOINTS: /opt/data/private/zznet/src/utils/models/tangoPoints.mat
+  MAX_NUM_OBJECTS: 1
+  NUM_ANCHORS: 9
+  NUM_KEYPOINTS: 11
+  OUTPUT_SIZE: [4]
+  ROI:
+    BOX_SOURCE: keypoints
+    CENTER_JITTER: 0.1
+    CROP_BORDER: reflect101
+    CROP_MODE: warp
+    ENABLE: True
+    IMAGE_DIR: images
+    KEEP_KEYPOINTS: False
+    K_MAX: 1.5
+    K_MIN: 1.0
+    MASK_DIR: masks
+    MIN_SIDE: 1
+    REFLECT_KEYPOINTS: False
+    VAL_K: 1.2
+  ROOT: /opt/data/private/SPEED+
+  SIGMA: 2
+  SURFACE_MASK_DIR: mask_sets/legrand_surface_mask/synthetic/train/faces
+  UDP: True
+DIST:
+  BACKEND: nccl
+  MULTIPROCESSING_DISTRIBUTED: False
+  RANK: 0
+EXP_NAME: zznet-S_baseline_v1.3_c2_surface_261215_seed2025
+FP16: True
+LOG_DIR: logs
+MODE: research
+MODEL:
+  BACKBONE:
+    EXTRA:
+      
+    NAME: vitpose_vits16
+    POS_EMBED_ANTIALIAS: True
+    PRETRAINED: checkpoints/pretrained/deit3_small_patch16_224_in22k_ft_in1k.pth
+    USE_OUTPUT_LN: True
+    VIT_BACKEND: timm
+    VIT_MODEL_NAME: deit3_small_patch16_224
+  EFFICIENTDET_PHI: 0
+  FIND_UNUSED_PARAM: False
+  GROUPNORM_SIZE: 16
+  HEAD:
+    ANCHOR_RATIO: None
+    ANCHOR_SCALE: None
+    ATTACHMENT_LOSS_WEIGHT: 1.0
+    AUX_CHANNELS: 128
+    AUX_CLASSES: 1
+    EFFICIENTPOSE_LOSS_FACTOR: None
+    HEATMAP_ARCH: vitpose
+    HEATMAP_LOSS: mse
+    LOSS_FACTORS: [1.0]
+    LOSS_HEADS: ['heatmap']
+    LOSS_NUMS: [1]
+    NAMES: ['heatmap']
+    POSE_REGRESSION_LOSS: transformation
+    VITPOSE_ACT: gelu
+    VITPOSE_DECONV_BIAS: False
+    VITPOSE_DECONV_KERNEL: 4
+    VITPOSE_INIT: vitpose
+  NECK:
+    CHANNELS: 128
+    NAME: none
+  PRETRAIN_FILE: None
+  PRETRAIN_HEAD_NAMES: None
+  PRETRAIN_STRICT: True
+  USE_GROUPNORM_BACKBONE: False
+  USE_GROUPNORM_HEADS: False
+ODR:
+  IMAGES_PER_BATCH: 4
+  MIN_ENTROPY: False
+  NUM_TRAIN_SAMPLES: 1024
+OUTPUT_DIR: checkpoints
+PIN_MEMORY: True
+RESULT_DIR: results
+ROOT: /opt/data/private/zznet
+SEED: 2025
+TEST:
+  BBOX_THRESHOLD: 0.5
+  COST_ITERS: 500
+  COST_REPEATS: 3
+  COST_WARMUP: 20
+  ENSEMBLE_DIAGNOSTIC: False
+  ENSEMBLE_MODELS: []
+  HEAD: ['heatmap']
+  HEATMAP_THRESHOLD: 0.5
+  IMAGES_PER_GPU: 32
+  MODEL_FILE: 
+  PNP_RANSAC: False
+  POSE_PROTOCOL: spnv3
+  PROBE_CSV: sunlamp/labels/sunlamp_probe400.csv
+  PROBE_ENABLE: False
+  PROBE_FREQ: 4
+  PROBE_MIN_FREE_MB: 1024
+  REPORT_COST: False
+  SPEED_THRESHOLD_Q: 0.169
+  SPEED_THRESHOLD_T: 0.002173
+  TEST_CSV: lightbox/labels/lightbox.csv
+TRAIN:
+  ADAM_EPS: 0.0001
+  AMP_DTYPE: bf16
+  AUGMENT_PREFETCH: 2
+  AUGMENT_WORKERS: 8
+  BEGIN_EPOCH: 0
+  CLIP_GRAD_NORM: 1.0
+  END_EPOCH: 30
+  FREEZE_BACKBONE: False
+  GAMMA1: 0.9
+  GAMMA2: 0.999
+  IMAGES_PER_GPU: 32
+  LR: 0.001
+  LR_FACTOR: 0.1
+  LR_STEP: [90, 110]
+  OPTIMIZER: AdamW
+  SAVE_LAST_EPOCHS: 0
+  SCHEDULER: cosine
+  SHUFFLE: True
+  TB_IMAGES: True
+  TB_IMAGE_SAMPLES: 4
+  TENSORBOARD: True
+  TENSORBOARD_ALL: False
+  TRAIN_CSV: synthetic/labels/train.csv
+  VALID_FRACTION: 0.1
+  VALID_FREQ: 5
+  VAL_CSV: synthetic/labels/validation.csv
+  WARMUP_EPOCHS: 1
+  WD: 0.0001
+  WORKERS: 8
+VERBOSE: True
