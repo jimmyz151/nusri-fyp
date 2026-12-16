@@ -176,6 +176,67 @@ class Checks(unittest.TestCase):
             recipe('MODE', 'research', 'TRAIN.TRAIN_CSV',
                    'lightbox/labels/lightbox.csv')
 
+    def test_fuse_heads(self):
+        from nets.heads import ViTPoseMDFuseHead, ViTPoseMSFuseHead
+
+        def load(path):
+            c = cfg.clone()
+            update_config(c, SimpleNamespace(
+                cfg=path,
+                opts=['CUDA', 'False', 'PIN_MEMORY', 'False',
+                      'MODEL.BACKBONE.PRETRAINED', 'None']))
+            return c
+
+        for path, fuse, indices, n_params in (
+                ('configs/active/zznet-S-n2a-mdfuse.yaml', 'mdfuse', [3, 7], 22823309),
+                ('configs/active/zznet-S-n3a-msfuse.yaml', 'msfuse', [2, 5, 8, 11], 21899531)):
+            c = load(path)
+            self.assertEqual(str(c.MODEL.HEAD.HEATMAP_FUSE), fuse)
+            self.assertEqual(c.MODEL.BACKBONE.OUT_INDICES, indices)
+            model = build_spnv2(c)
+            self.assertEqual(sum(p.numel() for p in model.parameters()), n_params)
+            head, = model.heads
+            self.assertIsInstance(head, ViTPoseMDFuseHead if fuse == 'mdfuse'
+                                  else ViTPoseMSFuseHead)
+            model.eval()
+            with torch.no_grad():
+                out, = model(torch.rand(1, 3, 448, 448))
+            self.assertEqual(tuple(out.shape), (1, 11, 112, 112))
+            model.train()
+            loss, items = model(torch.rand(2, 3, 64, 64), is_train=True,
+                                heatmap=torch.rand(2, 11, 16, 16))
+            self.assertTrue(torch.isfinite(loss))
+            self.assertEqual(set(items), {'hmap'})
+            loss.backward()
+            self.assertGreater(head.head.weight.grad.abs().max().item(), 0.)
+
+        # N2-A starts bit-identical to the frozen head at alpha=0.
+        base_cfg = recipe()
+        base = build_spnv2(base_cfg)
+        n2 = build_spnv2(load('configs/active/zznet-S-n2a-mdfuse.yaml'))
+        missing = n2.load_state_dict(base.state_dict(), strict=False)
+        self.assertEqual(sorted(missing.missing_keys),
+                         ['heads.0.alpha_112', 'heads.0.alpha_56',
+                          'heads.0.proj_112.weight', 'heads.0.proj_56.weight'])
+        self.assertEqual(missing.unexpected_keys, [])
+        base.eval(); n2.eval()
+        x = torch.rand(1, 3, 64, 64)
+        with torch.no_grad():
+            self.assertTrue(torch.equal(base(x)[0], n2(x)[0]))
+
+        # Guidance keys reject mismatched indices and baseline-mode fusion.
+        with self.assertRaises(ValueError):
+            recipe('MODEL.HEAD.HEATMAP_FUSE', 'mdfuse')
+        with self.assertRaises(ValueError):
+            recipe('MODE', 'research', 'MODEL.HEAD.HEATMAP_FUSE', 'mdfuse',
+                   'MODEL.BACKBONE.OUT_INDICES', '[3, 8]')
+        with self.assertRaises(ValueError):
+            recipe('MODE', 'research', 'MODEL.HEAD.HEATMAP_FUSE', 'msfuse',
+                   'MODEL.BACKBONE.OUT_INDICES', '[2, 5, 8, 11]',
+                   'MODEL.NECK.NAME', 'conv')
+        with self.assertRaises(ValueError):
+            recipe('MODE', 'research', 'MODEL.BACKBONE.OUT_INDICES', '[3, 7]')
+
     def test_config_identity(self):
         self.assertEqual(zznet_s._config_fields('A: 1\nB:\n  C: 2\n'),
                          {'A': 'A: 1', 'B': 'B:', 'B.C': 'C: 2'})

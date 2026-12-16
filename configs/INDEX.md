@@ -15,6 +15,8 @@
 | `zznet-S-attw12.yaml` | 轻量附件重加权消融（`MODE research`，`ATTACHMENT_LOSS_WEIGHT 1.2`；其余同 baseline） |
 | `zznet-S-consist-uniform.yaml` | 阶段 4 C1 / v1.2 对照：训练期跨光照特征一致性，均匀采样（`SAMPLE uniform`，`SURFACE_BALANCED False`） |
 | `zznet-S-consist-surface.yaml` | 阶段 4 C2 / v1.3 主方法：同一一致性损失，按 Legrand 表面等权采样与聚合（`SAMPLE surface`，`SURFACE_BALANCED True`） |
+| `zznet-S-n2a-mdfuse.yaml` | 阶段 4 N2-A / v1.4：多深度特征融合残差（`HEATMAP_FUSE mdfuse`，Block 4/8→112/56，α 初值 0） |
+| `zznet-S-n3a-msfuse.yaml` | 阶段 4 N3-A / v1.5：多尺度自顶向下金字塔融合（`HEATMAP_FUSE msfuse`，Block 3/6/9/12，通道 64/96/128/128） |
 
 ## archive/
 

@@ -149,7 +149,7 @@ def _verify_small(model):
 
 
 class ViTPoseBackbone(nn.Module):
-    """ViT encoder returning a single 1/16 feature map."""
+    """ViT encoder returning a 1/16 feature map (plus optional block outputs)."""
 
     def __init__(self, cfg, scaled_parameters):
         super(ViTPoseBackbone, self).__init__()
@@ -235,6 +235,36 @@ class ViTPoseBackbone(nn.Module):
         self.out_channels = [self.embed_dim]
         self.out_strides = [16]
         self.head_in_channels = self.embed_dim
+        self._captured = {}
+        self._out_indices = [int(i) for i in cfg.MODEL.BACKBONE.OUT_INDICES]
+        if self._out_indices:
+            blocks = getattr(self.model, 'blocks', None)
+            if blocks is None or not hasattr(blocks, '__getitem__'):
+                raise ValueError(
+                    'MODEL.BACKBONE.OUT_INDICES requires a timm ViT with block outputs')
+            if any(i >= len(blocks) for i in self._out_indices):
+                raise ValueError(
+                    f'MODEL.BACKBONE.OUT_INDICES {self._out_indices} out of range for '
+                    f'{len(blocks)} blocks')
+            for index in self._out_indices:
+                blocks[index].register_forward_hook(self._capture_hook(index))
+
+    def _capture_hook(self, index):
+        def hook(module, inputs, output):
+            if isinstance(output, tuple):
+                output = output[0]
+            self._captured[index] = output
+        return hook
+
+    def _tokens_to_map(self, output, x):
+        if output.ndim == 4:
+            return output
+        h, w = x.shape[-2] // 16, x.shape[-1] // 16
+        output = output[:, self.model.num_prefix_tokens:]
+        b, n, c = output.shape
+        if n != h * w:
+            raise ValueError(f'Expected {h}x{w} patch tokens, got {n}')
+        return output.transpose(1, 2).reshape(b, c, h, w)
 
     def _forward_timm(self, x):
         feat = self.model.forward_features(x)
@@ -272,10 +302,20 @@ class ViTPoseBackbone(nn.Module):
         return tokens[:, 1:].transpose(1, 2).reshape(b, self.embed_dim, h, w)
 
     def forward(self, x):
+        if self._out_indices:
+            self._captured.clear()
         if hasattr(self.model, 'forward_features') and \
                 hasattr(self.model, 'patch_embed'):
             feat = self._forward_timm(x)
+            if self._out_indices:
+                extras = [self._tokens_to_map(self._captured[i], x)
+                          for i in self._out_indices]
+                self._captured.clear()
+                return [feat] + extras
         else:
+            if self._out_indices:
+                raise ValueError(
+                    'MODEL.BACKBONE.OUT_INDICES requires the timm ViT backend')
             feat = self._forward_torchvision(x)
 
         return [feat]

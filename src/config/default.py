@@ -299,6 +299,9 @@ _C.MODEL.BACKBONE.VIT_BACKEND = 'timm'                      # ViTPose: 'timm' or
 _C.MODEL.BACKBONE.VIT_MODEL_NAME = 'deit3_small_patch16_224' # timm architecture name
 _C.MODEL.BACKBONE.POS_EMBED_ANTIALIAS = True                # timm bicubic 14x14 -> 28x28 antialias.
                                                             # False is the DeiT resize without antialias.
+_C.MODEL.BACKBONE.OUT_INDICES = []                          # Research only: 0-based block indices whose
+                                                            # outputs follow the final feature map in the
+                                                            # backbone return list (strictly increasing).
 _C.MODEL.BACKBONE.EXTRA = CN(new_allowed=True)              # Legacy, unused after the cleanup
 
 # - Neck between backbone and heads (research only; baseline is 'none')
@@ -313,6 +316,9 @@ _C.MODEL.HEAD.LOSS_HEADS = ['heatmap']                      # Prediction heads t
 _C.MODEL.HEAD.LOSS_FACTORS = [1.0]                          # Scaling factors for losses from each prediction heads
 _C.MODEL.HEAD.LOSS_NUMS = [2]                               # Number of loss items per each prediction head
 _C.MODEL.HEAD.HEATMAP_ARCH = 'vitpose'                      # Only 'vitpose' after the 2026-12-13 cleanup
+_C.MODEL.HEAD.HEATMAP_FUSE = 'none'                         # Research heatmap-head variant: 'none' (frozen
+                                                            # ViTPose head), 'mdfuse' (N2 multi-depth residual)
+                                                            # or 'msfuse' (N3 multi-scale pyramid).
 _C.MODEL.HEAD.HEATMAP_LOSS = 'mse'                          # Heatmap loss registry name (research: any registered loss)
 _C.MODEL.HEAD.ATTACHMENT_LOSS_WEIGHT = 1.0                  # Research: relative MSE weight for attachment keypoints 8-10; mean-preserving, 1.0 = baseline
 _C.MODEL.HEAD.VITPOSE_ACT = 'gelu'                          # ViTPose head activation: 'relu' or 'gelu'
@@ -567,6 +573,37 @@ def update_config(cfg, args):
         if '_ensdiag' not in cfg.EXP_NAME:
             raise ValueError("ENSEMBLE_DIAGNOSTIC requires '_ensdiag' in EXP_NAME; "
                              'reported runs stay single-model')
+
+    fuse = str(cfg.MODEL.HEAD.HEATMAP_FUSE)
+    if fuse not in ('none', 'mdfuse', 'msfuse'):
+        raise ValueError("MODEL.HEAD.HEATMAP_FUSE must be 'none', 'mdfuse' or 'msfuse'")
+    raw_indices = cfg.MODEL.BACKBONE.OUT_INDICES
+    if not isinstance(raw_indices, (list, tuple)) or any(
+            isinstance(i, bool) or not isinstance(i, int) for i in raw_indices):
+        raise ValueError('MODEL.BACKBONE.OUT_INDICES must be a list of integer block indices')
+    out_indices = [int(i) for i in raw_indices]
+    if any(i < 0 for i in out_indices) or any(
+            a >= b for a, b in zip(out_indices, out_indices[1:])):
+        raise ValueError('MODEL.BACKBONE.OUT_INDICES must be nonnegative and strictly increasing')
+    cfg.MODEL.BACKBONE.OUT_INDICES = out_indices
+    if cfg.MODE == 'baseline':
+        if fuse != 'none' or out_indices:
+            raise ValueError("MODE=baseline has no feature fusion "
+                             "(HEATMAP_FUSE 'none', OUT_INDICES [])")
+    else:
+        if fuse == 'mdfuse':
+            if out_indices != [3, 7]:
+                raise ValueError('HEATMAP_FUSE mdfuse requires OUT_INDICES [3, 7] (Blocks 4 and 8)')
+            if cfg.MODEL.NECK.NAME not in ('none', 'identity'):
+                raise ValueError('HEATMAP_FUSE mdfuse requires the identity neck')
+        elif fuse == 'msfuse':
+            if out_indices != [2, 5, 8, 11]:
+                raise ValueError('HEATMAP_FUSE msfuse requires OUT_INDICES [2, 5, 8, 11] '
+                                 '(Blocks 3, 6, 9 and 12)')
+            if cfg.MODEL.NECK.NAME not in ('none', 'identity'):
+                raise ValueError('HEATMAP_FUSE msfuse requires the identity neck')
+        elif out_indices:
+            raise ValueError('MODEL.BACKBONE.OUT_INDICES requires HEATMAP_FUSE mdfuse or msfuse')
 
     if cfg.MODE == 'baseline' and cfg.MODEL.BACKBONE.NAME == 'vitpose_vits16':
         bb, head = cfg.MODEL.BACKBONE, cfg.MODEL.HEAD

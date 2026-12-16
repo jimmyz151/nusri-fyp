@@ -78,13 +78,16 @@ class ViTPoseHead(nn.Module):
 
         self.loss = build_loss(loss_name, **(loss_kwargs or {}))
 
-    def forward(self, features, context=None, **targets):
-        # features: [feature map at 1/16 resolution]
+    def decode(self, features):
+        # features: [feature map at 1/16 resolution, optional extra block maps]
         feature = features[0]
 
         feature = self.act1(self.norm1(self.deconv1(feature)))
         feature = self.act2(self.norm2(self.deconv2(feature)))
-        heatmap = self.head(feature)  # [B, K, H/4, W/4]
+        return self.head(feature)  # [B, K, H/4, W/4]
+
+    def forward(self, features, context=None, **targets):
+        heatmap = self.decode(features)
 
         if targets:
             if self.target_key not in targets:

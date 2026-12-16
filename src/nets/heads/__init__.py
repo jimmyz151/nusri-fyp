@@ -23,6 +23,7 @@ from __future__ import division
 from __future__ import print_function
 
 from .vitpose import ViTPoseHead
+from .vitpose_fuse import ViTPoseMDFuseHead, ViTPoseMSFuseHead
 
 # Log tag per head.  `heatmap` stays `hmap` so the frozen baseline scalars and
 # the TensorBoard key set do not move.
@@ -59,7 +60,15 @@ def _heatmap_loss_kwargs(cfg):
 
 
 def make_heatmap_head(in_channels, cfg, index=0):
-    return ViTPoseHead(
+    fuse = str(cfg.MODEL.HEAD.HEATMAP_FUSE)
+    head_cls = {
+        'none': ViTPoseHead,
+        'mdfuse': ViTPoseMDFuseHead,
+        'msfuse': ViTPoseMSFuseHead,
+    }.get(fuse)
+    if head_cls is None:
+        raise ValueError(f'Unsupported MODEL.HEAD.HEATMAP_FUSE: {fuse}')
+    return head_cls(
         in_channels, cfg.DATASET.NUM_KEYPOINTS,
         mid_channels=128,
         target_key='heatmap',
@@ -126,6 +135,8 @@ def build_head(name, in_channels, cfg, index=0):
 
 __all__ = [
     'ViTPoseHead',
+    'ViTPoseMDFuseHead',
+    'ViTPoseMSFuseHead',
     'HEADS',
     'LOSS_TAGS',
     'head_loss_tag',

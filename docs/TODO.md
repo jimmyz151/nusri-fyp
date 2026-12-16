@@ -9,16 +9,20 @@
 | 项目 | 状态 |
 | --- | --- |
 | 阶段 0–3 · 基线 / 协议 / 诊断 / 简单对照 | ✅ 已结项（[归档](history/INDEX.md)） |
-| 阶段 4 · 核心方法 | 🟡 表面一致性 C1/C2 已测，C2 否决关闭（[记录](history/TODO-zznet-S-stage4-consistency_261216.md)）；待选下一主假设 |
+| 阶段 4 · 核心方法 | 🟡 表面一致性 C1/C2 已测，C2 否决关闭（[记录](history/TODO-zznet-S-stage4-consistency_261216.md)）；N2-A / N3-A 已登记并完成静态检查（2026-12-16），待确认后并行训练 |
 | 阶段 5 · 确认性比较 | 🟡 `zznet_v1.1` 三 seed 测试已补齐：E_q* 2.9423° / 3.9679°（F30 0.816% / 1.230%），相对冻结基线 −4.7% / −2.3%；方法未锁定，正式确认待阶段 4 选定主假设 |
 | 阶段 6 · 泛化（协议 B、SHIRT、第二目标） | ⬜ |
 | 阶段 7 · 投稿 | ⬜ |
 
-## 1 · 当前任务：阶段 4 · 核心方法（待选下一主假设）
+## 1 · 当前任务：阶段 4 · N2-A / N3-A 并行方向筛选（2026-12-16 登记）
 
 当前方法线版本 `zznet_v1.1`；表面引导跨光照一致性已按预登记结项：**C1 / v1.2 `uniform` 2.8853 / 3.8497 / 0.5842，C2 / v1.3 `surface` 2.8993 / 3.9584 / 0.5845（F30 61/42/4）**，C2 相对 C1 两域 E_q* 均略高、F30 更差，否决关闭（[结项记录](history/TODO-zznet-S-stage4-consistency_261216.md)）。不补 C3，不推进多 seed；不追加 λ 扫描或阈值回改。诊断证据仍指向实际遮挡主导的尾部误差、附件局部地标、L3 多峰余量小。
 
-- [ ] 从 [IDEAS.md](IDEAS.md) 另选一个可证伪主假设（与诊断匹配），登记唯一主变量、预期副作用与否决条件；先最小对照再决定是否全量；单模型 seed 2025，协议 A + 标准解算，不读 HIL 选权/种子/阈值。
+**本轮基线**：`zznet_v1.1` seed 2025（lightbox 2.8151° / sunlamp 3.7980° / synthetic 0.5787°，F30 50/29/3）；协议 A（GT RoI）+ 标准解算，单模型 seed 2025，30 轮同配方（含 `noflip` + `shift`），不改 loss / 增强 / 学习率，不按 HIL 选权/种子/阈值。
+
+- [ ] **N2-A（GPU 0）**：配置 `configs/active/zznet-S-n2a-mdfuse.yaml`，`EXP_NAME zznet-S_baseline_v1.4_n2a_mdfuse_261216_seed2025`。唯一主变量：`MODE research` + `MODEL.HEAD.HEATMAP_FUSE mdfuse` + `MODEL.BACKBONE.OUT_INDICES [3, 7]`，保留 v1.1 两层反卷积主路径，Block 4/8 经 1×1 384→128、双线性上采样与零初始化标量残差 α=0 分别并入 112/56 两级。预期副作用：Params 22,725,003→22,823,309（+98,306）、FLOPs 48.070G→48.224G（+0.32%），以 `cost.json` 实测。否决：干净合成验证集与固定合成压力集 `E_q*`、`fail30` 均无改善；或收益被容量/归一化因素解释；不扫 α 或层号。
+- [ ] **N3-A（GPU 1）**：配置 `configs/active/zznet-S-n3a-msfuse.yaml`，`EXP_NAME zznet-S_baseline_v1.5_n3a_msfuse_261216_seed2025`。唯一主变量：`MODE research` + `MODEL.HEAD.HEATMAP_FUSE msfuse` + `MODEL.BACKBONE.OUT_INDICES [2, 5, 8, 11]`，替换热图头为 Block 3/6/9/12 的 DPT 式自顶向下融合；固定尺度/通道 112×64、56×96、28×128、14×128，融合隐藏宽度 64（1×1 降维 → 5×5 深度卷积 → LayerNorm2d+GELU → 1×1 升维 + 当前层投影残差），最终 1×1 64→11；四层取原始 block 输出（含 LayerScale、不过 final norm），新卷积 std=0.001、无 bias。预期副作用：Params 21,899,531（−825,472）、FLOPs 46.005G（−4.30%），以 `cost.json` 实测。否决：干净合成验证集与固定合成压力集 `E_q*`、`fail30` 均无改善；或收益不能归因于多深度/多尺度（本轮无 N2-B/N3-B 等容量对照，若为正须下一轮补对照，不直接宣称机制）。
+- [ ] 两臂静态检查已过（`check_spnv3.py` 16 项，含新增 `test_fuse_heads`；N2-A α=0 与 v1.1 逐位一致）；不跑 pilot，直接并行 30 轮，完成后三域测试并刷新 `notes.md`、`metrics.csv`、`review.md`。
 - [ ] 重开表面一致性方向需新可证伪假设（例如不同监督对象或强度），不能沿用本轮 λ=0.1 / purity 0.75 直接调参重试。
 
 **种子策略**　方法筛选阶段每个 arm 先做单模型（seed 2025）验证，按单模型结果判断方向，不提前补第二/第三个种子；方法锁定后再统一安排多 seed 确认（正式比较用相同 3 个种子，核心结论预先安排 5 个），届时补跑缺失种子，不覆盖已有单模型记录。
