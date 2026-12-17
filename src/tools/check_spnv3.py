@@ -312,6 +312,150 @@ class Checks(unittest.TestCase):
                 zznet_s._training_config(str(c)),
                 zznet_s._training_config(zznet_s._DEFAULT_CONFIG_TEXT)), [])
 
+    def test_k1_distillation(self):
+        from utils.distill import preserve_rng_state, TeacherEnsemble
+        from nets.loss import LossHeatmapMSE, LossHeatmapMSEKD
+
+        # K1 config is research-only and fixed to ordinary MSE distillation.
+        k1 = recipe('MODE', 'research', 'MODEL.HEAD.HEATMAP_LOSS', 'mse_kd',
+                    'DISTILL.ENABLE', 'True', 'DISTILL.LAMBDA', '0.1',
+                    'DISTILL.TEACHER_MODELS', "['dummy_teacher.pth']")
+        self.assertEqual(float(k1.DISTILL.LAMBDA), 0.1)
+        self.assertEqual(k1.MODEL.HEAD.HEATMAP_LOSS, 'mse_kd')
+        for opts in (
+            ('DISTILL.ENABLE', 'True', 'DISTILL.TEACHER_MODELS', '[]'),
+            ('DISTILL.ENABLE', 'True', 'DISTILL.LAMBDA', '2.0'),
+            ('DISTILL.ENABLE', 'True', 'MODEL.HEAD.HEATMAP_LOSS', 'mse'),
+            ('DISTILL.ENABLE', 'True', 'AUGMENT.DEEPAUGMENT.ENABLE', 'False'),
+            ('MODE', 'baseline', 'MODEL.HEAD.HEATMAP_LOSS', 'mse_kd',
+             'DISTILL.LAMBDA', '0.1'),
+        ):
+            with self.assertRaises(ValueError):
+                recipe('MODE', 'research', 'MODEL.HEAD.HEATMAP_LOSS', 'mse_kd',
+                       'DISTILL.ENABLE', 'True',
+                       'DISTILL.TEACHER_MODELS', "['dummy_teacher.pth']", *opts)
+
+        # Loss: teacher is stop-gradient, lambda=0 is bit-identical to MSE.
+        x = torch.randn(2, 11, 8, 8, requires_grad=True)
+        y = torch.rand(2, 11, 8, 8)
+        teacher = torch.rand(2, 11, 8, 8, requires_grad=True)
+        kd_loss = LossHeatmapMSEKD(lambda_kd=0.1)
+        total = kd_loss(x, y, teacher)
+        gt_loss = LossHeatmapMSE()(x, y)
+        kd_plain = LossHeatmapMSE()(x, teacher)
+        torch.testing.assert_close(total, (gt_loss + 0.1 * kd_plain) / 1.1)
+        total.backward()
+        self.assertIsNone(teacher.grad)
+        self.assertIsNotNone(x.grad)
+        x0 = torch.randn(2, 11, 8, 8, requires_grad=True)
+        x1 = x0.detach().clone().requires_grad_()
+        l0 = LossHeatmapMSEKD(lambda_kd=0.0)(
+            x0, y, torch.randn(2, 11, 8, 8, requires_grad=True))
+        l1 = LossHeatmapMSE()(x1, y)
+        self.assertTrue(torch.equal(l0, l1))
+        l0.backward(); l1.backward()
+        self.assertTrue(torch.equal(x0.grad, x1.grad))
+
+        # Model path: lambda=0 matches pure MSE loss/gradient; lambda>0 merges
+        # the detached teacher branch and keeps the student state dict clean.
+        c_kd = recipe('MODE', 'research', 'MODEL.HEAD.HEATMAP_LOSS', 'mse_kd',
+                      'DISTILL.ENABLE', 'True', 'DISTILL.LAMBDA', '0.1',
+                      'DISTILL.TEACHER_MODELS', "['dummy_teacher.pth']")
+        c_mse = recipe('MODE', 'research')
+        c_l0 = recipe('MODE', 'research', 'MODEL.HEAD.HEATMAP_LOSS', 'mse_kd',
+                      'DISTILL.ENABLE', 'True', 'DISTILL.LAMBDA', '0.0',
+                      'DISTILL.TEACHER_MODELS', "['dummy_teacher.pth']")
+        m_kd = build_spnv2(c_kd)
+        m_mse = build_spnv2(c_mse)
+        m_mse.load_state_dict(m_kd.state_dict(), strict=True)
+        m_l0 = build_spnv2(c_l0)
+        m_l0.load_state_dict(m_kd.state_dict(), strict=True)
+        self.assertFalse(any('teacher' in key for key in m_kd.state_dict()))
+        img = torch.rand(2, 3, 64, 64)
+        gt_hm = torch.rand(2, 11, 16, 16)
+        teacher_hm = torch.rand(2, 11, 16, 16)
+        loss_kd, items_kd = m_kd(img, is_train=True, heatmap=gt_hm,
+                                 teacher_heatmap=teacher_hm)
+        self.assertEqual(set(items_kd), {'hmap', 'hmap_gt', 'hmap_kd'})
+        loss_mse, items_mse = m_mse(img, is_train=True, heatmap=gt_hm)
+        loss_l0, items_l0 = m_l0(img, is_train=True, heatmap=gt_hm)
+        self.assertEqual(set(items_mse), {'hmap'})
+        self.assertEqual(set(items_l0), {'hmap'})
+        self.assertTrue(torch.equal(loss_l0, loss_mse))
+        loss_l0.backward(); loss_mse.backward()
+        for (name, p0), (_, p1) in zip(m_l0.named_parameters(),
+                                       m_mse.named_parameters()):
+            if p0.grad is None:
+                self.assertIsNone(p1.grad, name)
+            else:
+                self.assertTrue(torch.equal(p0.grad, p1.grad), name)
+        loss_kd.backward()
+        self.assertGreater(m_kd.heads[0].head.weight.grad.abs().max().item(), 0.)
+
+        # Teacher ensemble: frozen, eval, same input to all members, mean
+        # output; separate module tree so student state dict stays clean.
+        with tempfile.TemporaryDirectory() as tmp:
+            teacher_file = Path(tmp) / 'teacher.pth.tar'
+            torch.save(m_kd.state_dict(), teacher_file)
+            teachers = TeacherEnsemble(c_kd, [str(teacher_file)], device='cpu')
+            self.assertEqual(teachers.num_teachers, 1)
+            self.assertTrue(all(not t.training for t in teachers.teachers))
+            self.assertTrue(all(not p.requires_grad for t in teachers.teachers
+                                for p in t.parameters()))
+            raw = torch.randint(256, (2, 3, 64, 64), dtype=torch.uint8)
+            with torch.no_grad():
+                mean_hm = teachers(raw, device='cpu')
+                members, mean_again = teachers.forward_with_members(
+                    raw, device='cpu')
+                normalized = teachers.normalize_uint8(
+                    raw, torch.device('cpu'), teachers.norm_mean,
+                    teachers.norm_std)
+                expected = m_kd.eval()(normalized, is_train=False,
+                                       gpu=torch.device('cpu'))[0]
+            self.assertTrue(torch.allclose(mean_hm, mean_again))
+            self.assertTrue(torch.allclose(mean_hm, expected))
+            self.assertEqual(len(members), 1)
+
+        # RNG preservation around teacher construction/loading.
+        random.seed(7); np.random.seed(7); torch.manual_seed(7)
+        before = (random.getstate(), np.random.get_state()[1].copy(),
+                  torch.get_rng_state().clone())
+        with preserve_rng_state():
+            random.random(); np.random.rand(); torch.rand(4)
+        self.assertEqual(random.getstate(), before[0])
+        np.testing.assert_array_equal(np.random.get_state()[1], before[1])
+        self.assertTrue(torch.equal(torch.get_rng_state(), before[2]))
+
+        # Teacher view is the exact clean dataset crop and is not polluted by
+        # student RC_mix/DeepAugment/style/pixel augmentation.
+        with tempfile.TemporaryDirectory() as tmp:
+            file = Path(tmp) / 'cae.pt'
+            torch.save(CAE().state_dict(), file)
+            da = OnlineDeepAugmentor(file, 1., 'cpu', 64,
+                                     resample_scope='batch',
+                                     skip_global_flip=True, shift_only=False)
+            sa = OnlineStyleAugmentor(device='cpu')
+            c_cap = recipe(
+                'MODE', 'research', 'MODEL.HEAD.HEATMAP_LOSS', 'mse_kd',
+                'DISTILL.ENABLE', 'True', 'DISTILL.LAMBDA', '0.1',
+                'DISTILL.TEACHER_MODELS', "['dummy_teacher.pth']",
+                'AUGMENT.RANDOM_TEXTURE.PROB', '1.0',
+                'AUGMENT.DEEPAUGMENT.PROB', '1.0')
+            pipeline = StyleBeforeAugment(c_cap, sa, da, workers=1,
+                                          device='cpu', seed=10)
+            try:
+                batch = torch.randint(256, (2, 3, 64, 64), dtype=torch.uint8)
+                original = batch.clone()
+                boxes = torch.tensor([[4., 8., 50., 49.]]).repeat(2, 1)
+                out, targets = next(iter(pipeline.wrap(
+                    [(batch, {'boundingbox': boxes})])))
+                self.assertIn('teacher_image', targets)
+                self.assertEqual(targets['teacher_image'].dtype, torch.uint8)
+                self.assertTrue(torch.equal(targets['teacher_image'], original))
+                self.assertEqual(out.dtype, torch.float32)
+            finally:
+                pipeline.close()
+
     def test_mechanism_metrics(self):
         from utils.eval_metrics import mechanism_metrics, mechanism_lines
         peak = np.array([[0.] * 11, [5, 5, 5, 5, 5, 5, 15, 15, 15, 15, 15]])
@@ -453,6 +597,44 @@ class Checks(unittest.TestCase):
                 torch.testing.assert_close(targets['boundingbox'], boxes)
             finally:
                 pipeline.close()
+
+    def test_viz_state_isolation(self):
+        from utils import tb_figures
+        with tempfile.TemporaryDirectory() as tmp:
+            file = Path(tmp) / 'cae.pt'
+            torch.save(CAE().state_dict(), file)
+            c = recipe('AUGMENT.DEFAULT_FLARE', 'True',
+                       'AUGMENT.RANDOM_TEXTURE.PROB', '1.0',
+                       'AUGMENT.DEEPAUGMENT.PROB', '1.0',
+                       'AUGMENT.DEEPAUGMENT.INPUT_SIZE', '64',
+                       'AUGMENT.DEEPAUGMENT.RESAMPLE_SCOPE', 'image',
+                       'AUGMENT.DEEPAUGMENT.RESAMPLE_PROB', '1.0')
+            da = OnlineDeepAugmentor(file, 1., 'cpu', 64, resample_prob=1.0,
+                                     resample_scope='image',
+                                     skip_global_flip=True)
+            sa = OnlineStyleAugmentor(device='cpu')
+            da.latent_counts[:] = np.arange(9)
+            da._redraw()
+            prev_perturbed = da._perturbed
+            clean = torch.randn(3, 64, 64)
+
+            random.seed(7)
+            np.random.seed(7)
+            torch.manual_seed(7)
+            py_state = random.getstate()
+            np_state = np.random.get_state()
+            torch_state = torch.get_rng_state().clone()
+            stages = tb_figures.augment_stage_images(
+                c, clean, style_aug=sa, deepaug=da, device='cpu')
+            self.assertEqual(stages[0][0], 'clean crop')
+            self.assertEqual(random.getstate(), py_state)
+            after = np.random.get_state()
+            self.assertEqual(after[0], np_state[0])
+            np.testing.assert_array_equal(after[1], np_state[1])
+            self.assertEqual(tuple(after[2:]), tuple(np_state[2:]))
+            self.assertTrue(torch.equal(torch.get_rng_state(), torch_state))
+            self.assertIs(da._perturbed, prev_perturbed)
+            np.testing.assert_array_equal(da.latent_counts, np.arange(9))
 
     def test_pose_breakdown(self):
         r = np.array([151., 21., 30., 31.])

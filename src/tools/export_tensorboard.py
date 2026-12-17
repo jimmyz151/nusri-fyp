@@ -30,6 +30,8 @@ NUM = r'[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?'
 # 旧日志只解析得出其中一部分 tag；集合多出的条目只是放行，不会凭空生成数据。
 KEY_TAGS = {
     'train/hmap',
+    'train/hmap_gt',
+    'train/hmap_kd',
     'val/final_pose',
     'val/heat_eR',
     'val/heat_eT',

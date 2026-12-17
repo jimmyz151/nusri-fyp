@@ -48,15 +48,19 @@ def _head_kwargs(cfg):
 
 def _heatmap_loss_kwargs(cfg):
     # 附件点重加权只作用于热图 MSE；其余点权重为 1，整体尺度保持不变。
+    kwargs = {}
     weight = float(cfg.MODEL.HEAD.ATTACHMENT_LOSS_WEIGHT)
-    if cfg.MODE != 'research' or weight == 1.0:
-        return None
-    num = int(cfg.DATASET.NUM_KEYPOINTS)
-    if num != 11:
-        raise ValueError('ATTACHMENT_LOSS_WEIGHT expects the 11-keypoint set')
-    weights = [1.0] * num
-    weights[8:11] = [weight] * 3
-    return {'point_weights': weights}
+    if cfg.MODE == 'research' and weight != 1.0:
+        num = int(cfg.DATASET.NUM_KEYPOINTS)
+        if num != 11:
+            raise ValueError('ATTACHMENT_LOSS_WEIGHT expects the 11-keypoint set')
+        weights = [1.0] * num
+        weights[8:11] = [weight] * 3
+        kwargs['point_weights'] = weights
+    if (cfg.MODE == 'research'
+            and str(cfg.MODEL.HEAD.HEATMAP_LOSS) == 'mse_kd'):
+        kwargs['lambda_kd'] = float(cfg.DISTILL.LAMBDA)
+    return kwargs or None
 
 
 def make_heatmap_head(in_channels, cfg, index=0):

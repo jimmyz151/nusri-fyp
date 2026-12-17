@@ -228,6 +228,15 @@ _C.CONSISTENCY.GAIN_MAX = 1.4
 _C.CONSISTENCY.EPS = 1e-6                                   # Cosine-normalization epsilon
 
 # ------------------------------------------------------------------------------ #
+# K1 weak-teacher / strong-student heatmap distillation (research only, off by default)
+# ------------------------------------------------------------------------------ #
+_C.DISTILL = CN()
+_C.DISTILL.ENABLE = False                                   # True: frozen teacher ensemble on clean crop -> student augmented view
+_C.DISTILL.LAMBDA = 0.1                                     # L_total = (L_gt + LAMBDA * L_kd) / (1 + LAMBDA)
+_C.DISTILL.TEACHER_MODELS = []                              # Frozen teacher state dicts (relative to ROOT or absolute)
+                                                            # K1 uses the three zznet_v1.1 seed model_final.pth.tar
+
+# ------------------------------------------------------------------------------ #
 # Testing-related parameters
 # ------------------------------------------------------------------------------ #
 _C.TEST = CN()
@@ -463,6 +472,33 @@ def update_config(cfg, args):
         raise ValueError('CONSISTENCY.ENABLE requires MODE research')
     if cons.ENABLE and not str(cfg.DATASET.SURFACE_MASK_DIR):
         raise ValueError('CONSISTENCY.ENABLE requires DATASET.SURFACE_MASK_DIR')
+
+    dist = cfg.DISTILL
+    if not isinstance(dist.ENABLE, bool):
+        raise ValueError('DISTILL.ENABLE must be boolean')
+    if not isinstance(dist.LAMBDA, (int, float)) or isinstance(dist.LAMBDA, bool):
+        raise ValueError('DISTILL.LAMBDA must be a number')
+    if not 0.0 <= float(dist.LAMBDA) <= 1.0:
+        raise ValueError('DISTILL.LAMBDA must be in [0, 1]')
+    models = dist.TEACHER_MODELS
+    if not isinstance(models, (list, tuple)) or any(
+            not isinstance(item, str) or not item.strip() for item in models):
+        raise ValueError('DISTILL.TEACHER_MODELS must be a list of non-empty paths')
+    if dist.ENABLE:
+        if cfg.MODE != 'research':
+            raise ValueError('DISTILL.ENABLE requires MODE research')
+        if not models:
+            raise ValueError('DISTILL.ENABLE requires DISTILL.TEACHER_MODELS')
+        if cfg.MODEL.HEAD.HEATMAP_LOSS != 'mse_kd':
+            raise ValueError("DISTILL.ENABLE requires MODEL.HEAD.HEATMAP_LOSS 'mse_kd'")
+        if cfg.MODEL.HEAD.HEATMAP_FUSE != 'none':
+            raise ValueError('K1 DISTILL.ENABLE supports HEATMAP_FUSE none only')
+        if not (cfg.AUGMENT.DEEPAUGMENT.ENABLE
+                and cfg.AUGMENT.ONLINE_TEXTURE
+                and cfg.AUGMENT.ONLINE_TEXTURE_BEFORE_AUGMENT):
+            raise ValueError('DISTILL.ENABLE requires the style-first v1.1 pipeline '
+                             '(DEEPAUGMENT + ONLINE_TEXTURE + ONLINE_TEXTURE_BEFORE_AUGMENT) '
+                             'so the teacher view shares the student crop')
     if cfg.MODEL.HEAD.HEATMAP_ARCH != 'vitpose':
         raise ValueError("MODEL.HEAD.HEATMAP_ARCH must be 'vitpose'")
     if cfg.MODEL.HEAD.VITPOSE_ACT not in ['relu', 'gelu']:

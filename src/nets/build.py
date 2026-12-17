@@ -25,7 +25,7 @@ logger = logging.getLogger(__name__)
 # Training targets a head may consume.  The frozen baseline forwards exactly
 # `heatmap`; research heads may add their own auxiliary targets.
 _BASELINE_TARGETS = ('heatmap',)
-_RESEARCH_TARGETS = ('heatmap', 'segmentation', 'geometry')
+_RESEARCH_TARGETS = ('heatmap', 'segmentation', 'geometry', 'teacher_heatmap')
 
 
 def _build_backbone(cfg):

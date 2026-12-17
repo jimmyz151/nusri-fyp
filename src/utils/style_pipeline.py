@@ -85,6 +85,11 @@ class StyleBeforeAugment:
             if style_augmentor is not None else 0.0
         self.deepaug_prob = cfg.AUGMENT.DEEPAUGMENT.PROB \
             if deepaugment is not None else 0.0
+        # K1: keep a clone of the raw crop (only geometry, before any student
+        # augmentation) so the frozen teacher sees the clean teacher view.
+        self.capture_teacher = bool(
+            getattr(cfg, 'DISTILL', None) is not None
+            and cfg.DISTILL.ENABLE and float(cfg.DISTILL.LAMBDA) > 0.0)
 
         if device is None:
             device = style_augmentor.device if style_augmentor is not None \
@@ -179,6 +184,10 @@ class StyleBeforeAugment:
 
         batch_idx = self._batch_idx
         self._batch_idx += 1
+        # Clone before any in-place/GPU augmentation.  The teacher view is the
+        # exact dataset crop (same affine/keypoints/heatmap) with no pixel ops;
+        # the student view below is built from a separate stream/tensor.
+        teacher_image = images.clone().contiguous() if self.capture_teacher else None
         if self.randconv_first:
             images = self._apply_randconv(images, batch_idx)
 
@@ -204,7 +213,7 @@ class StyleBeforeAugment:
                              (base_seed + batch_idx * 4096 + i) % (2 ** 31))
             for i, (image, box) in enumerate(zip(array, boxes))
         ]
-        return futures, targets
+        return futures, targets, teacher_image
 
     def _submit(self, images, targets):
         # 逐样本抽概率：同一 batch 内每张图独立决定是否做 DeepAugment / 风格化
@@ -223,10 +232,12 @@ class StyleBeforeAugment:
             self._prepare, images, targets, style_mask, deepaug_mask)
 
     @staticmethod
-    def _collect(futures, targets):
+    def _collect(futures, targets, teacher_image=None):
         results = [future.result() for future in futures]
         targets = dict(targets)
         targets['boundingbox'] = torch.from_numpy(np.stack([box for _, box in results]))
+        if teacher_image is not None:
+            targets['teacher_image'] = teacher_image
 
         # 汇总到 pinned 输出，供模型 forward 中现有的 non_blocking H2D 真正异步。
         images = torch.empty((len(results),) + results[0][0].shape,
@@ -254,14 +265,14 @@ class StyleBeforeAugment:
             pending.append(self._submit(images, targets))
 
         while pending:
-            futures, job_targets = pending.popleft().result()
+            futures, job_targets, teacher_image = pending.popleft().result()
             try:
                 images, targets = next(iterator)
             except StopIteration:
                 pass
             else:
                 pending.append(self._submit(images, targets))
-            yield self._collect(futures, job_targets)
+            yield self._collect(futures, job_targets, teacher_image)
 
     def close(self):
         self.prepare_pool.shutdown(wait=False)

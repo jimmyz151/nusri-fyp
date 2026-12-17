@@ -79,7 +79,8 @@ def _consistency_grad_stats(model, eps=1e-6):
 
 
 def do_train(epoch, cfg, model, data_loader, optimizer, log_dir=None,
-                device=torch.device('cpu'), scaler=None, rank=0, style_augmentor=None):
+                device=torch.device('cpu'), scaler=None, rank=0,
+                style_augmentor=None, teacher=None):
 
     batch_time = AverageMeter('', 'ms', ':6.1f')
     data_time  = AverageMeter('', 'ms', ':6.1f')
@@ -146,8 +147,22 @@ def do_train(epoch, cfg, model, data_loader, optimizer, log_dir=None,
         if style_augmentor is not None and random.random() < cfg.AUGMENT.RANDOM_TEXTURE.PROB:
             images = style_augmentor(images)
 
+        # K1: frozen teacher ensemble on the clean teacher view.  Run before
+        # the student autocast block (FP32 eval, no_grad) and pass only the
+        # detached mean heatmap into the student loss.
+        kd_target = None
+        if teacher is not None:
+            teacher_image = targets.pop('teacher_image', None)
+            if teacher_image is None:
+                raise RuntimeError(
+                    'DISTILL.ENABLE needs targets["teacher_image"] from the '
+                    'style-first pipeline')
+            kd_target = teacher(teacher_image, device=device)
+
         # Enable mixed-precision learning is scaler is provided
         with autocast('cuda', enabled=amp_enabled, dtype=amp_dtype):
+            if kd_target is not None:
+                targets = dict(targets, teacher_heatmap=kd_target)
             loss, loss_items = model(images,
                                      is_train=True,
                                      gpu=device,

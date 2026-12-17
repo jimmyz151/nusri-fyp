@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import os
 import random
+from contextlib import contextmanager
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
 import numpy as np
@@ -85,6 +86,36 @@ def _seed_all(seed: int) -> None:
     seed = int(seed) % (2 ** 31)
     random.seed(seed)
     np.random.seed(seed)
+
+
+@contextmanager
+def preserve_rng(device=None, seed: Optional[int] = None):
+    """在退出时恢复 Python/NumPy/Torch/CUDA 的 RNG 状态。
+
+    出图不能推进训练随机流，否则打开图像面板就会改变 epoch 的 shuffle
+    顺序、增强抽样或模型随机性。``seed`` 只作用于区间内部。
+    """
+    dev = torch.device(device) if device is not None else None
+    py_state = random.getstate()
+    np_state = np.random.get_state()
+    torch_state = torch.get_rng_state()
+    cuda_states = []
+    if torch.cuda.is_available() and torch.cuda.is_initialized():
+        if dev is not None and dev.type == 'cuda':
+            cuda_states = [(dev, torch.cuda.get_rng_state(dev))]
+        else:
+            cuda_states = [(torch.device('cuda', i), s)
+                           for i, s in enumerate(torch.cuda.get_rng_state_all())]
+    if seed is not None:
+        _seed_all(seed)
+    try:
+        yield
+    finally:
+        random.setstate(py_state)
+        np.random.set_state(np_state)
+        torch.set_rng_state(torch_state)
+        for cdev, state in cuda_states:
+            torch.cuda.set_rng_state(state, cdev)
 
 
 def short_name(imgpath: str) -> str:
@@ -846,22 +877,39 @@ def augment_stage_images(cfg, clean, style_aug=None, deepaug=None,
     ``clean`` 是验证集 loader 输出的已归一化 CHW 张量（验证不做任何增强）。
     顺序与 train.py 打印的 augmentation order 一致：
     RC_mix -> DeepAugment(CAE) -> online style -> Table1 像素增强 -> ImageNet 归一化。
-    仅用于出图，不写回任何训练统计（CAE 计数会原样恢复）。
+    仅用于出图，不写回任何训练统计（CAE 计数、扰动权重缓存与全局 RNG 状态
+    都会原样恢复）。
     """
-    from dataset.transforms import build_transforms
-    from dataset.transforms.randconv import apply_rc_mix_batch
-
-    _seed_all(getattr(cfg, 'SEED', 0))
-
-    base = denormalize(clean)
-    stages: List[Tuple[str, np.ndarray]] = [('clean crop', base)]
-
-    cur = torch.from_numpy(np.ascontiguousarray(base.transpose(2, 0, 1)))[None].float()
     if deepaug is not None:
         device = device if device is not None else getattr(deepaug, 'device', None)
     elif style_aug is not None:
         device = device if device is not None else getattr(style_aug, 'device', None)
     device = device or torch.device('cpu')
+
+    prev_perturbed = None
+    prev_counts = None
+    if deepaug is not None:
+        prev_perturbed = getattr(deepaug, '_perturbed', None)
+        prev_counts = deepaug.latent_counts.copy()
+    try:
+        with preserve_rng(device=device, seed=getattr(cfg, 'SEED', 0)):
+            return _augment_stage_images(cfg, clean, style_aug=style_aug,
+                                         deepaug=deepaug, device=device)
+    finally:
+        if deepaug is not None:
+            deepaug._perturbed = prev_perturbed
+            deepaug.latent_counts[...] = prev_counts
+
+
+def _augment_stage_images(cfg, clean, style_aug=None, deepaug=None,
+                          device=None) -> List[Tuple[str, np.ndarray]]:
+    from dataset.transforms import build_transforms
+    from dataset.transforms.randconv import apply_rc_mix_batch
+
+    base = denormalize(clean)
+    stages: List[Tuple[str, np.ndarray]] = [('clean crop', base)]
+
+    cur = torch.from_numpy(np.ascontiguousarray(base.transpose(2, 0, 1)))[None].float()
 
     if bool(getattr(cfg.AUGMENT, 'APPLY_RANDOM_CONV', False)):
         cur = apply_rc_mix_batch(cur, [int(getattr(cfg, 'SEED', 0)) % (2 ** 31)],
@@ -869,11 +917,7 @@ def augment_stage_images(cfg, clean, style_aug=None, deepaug=None,
         stages.append(('RC_mix', hwc01(cur[0])))
 
     if deepaug is not None:
-        before = deepaug.latent_counts.copy()
-        try:
-            cur = deepaug(cur.to(device), normalized=False).float().cpu()
-        finally:
-            deepaug.latent_counts[...] = before
+        cur = deepaug(cur.to(device), normalized=False).float().cpu()
         stages.append(('DeepAugment (CAE)', hwc01(cur[0])))
 
     if style_aug is not None:
@@ -952,7 +996,7 @@ def predict_batch(model, images, cfg, device=None, camera=None, xyz=None,
     was_training = model.training
     model.eval()
     try:
-        with torch.no_grad():
+        with preserve_rng(device=device), torch.no_grad():
             outputs = model(images.to(device), is_train=False, gpu=device)
             hms = outputs[0].detach().float().cpu()
     finally:

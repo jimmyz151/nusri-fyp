@@ -16,6 +16,7 @@ from __future__ import absolute_import
 from __future__ import division
 from __future__ import print_function
 
+import torch
 import torch.nn as nn
 
 from ..layers import LayerNorm2d
@@ -94,8 +95,19 @@ class ViTPoseHead(nn.Module):
                 raise KeyError(
                     f'{self.target_key!r} target is missing; a research head '
                     'needs a training target from the configured data adapter')
-            loss = self.loss(heatmap, targets[self.target_key])
+            if getattr(self.loss, 'uses_teacher', False):
+                teacher = targets.get('teacher_heatmap')
+                if (teacher is None
+                        and getattr(self.loss, 'lambda_kd', None) not in (None, 0.0)):
+                    raise KeyError(
+                        'teacher_heatmap target is missing; K1 distillation '
+                        'requires the frozen teacher heatmap')
+                loss = self.loss(heatmap, targets[self.target_key], teacher)
+            else:
+                loss = self.loss(heatmap, targets[self.target_key])
             loss_item = {self.loss_tag: loss.detach()}
+            for key, value in getattr(self.loss, 'last_components', {}).items():
+                loss_item[key] = value.detach() if torch.is_tensor(value) else value
             return loss, loss_item
         else:
             return heatmap

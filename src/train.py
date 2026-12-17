@@ -57,6 +57,8 @@ PROBE_FIELDS = [
 TB_KEY_TAGS = frozenset({
     # 精度
     'train/hmap',
+    'train/hmap_gt',
+    'train/hmap_kd',
     'val/final_pose',
     'val/heat_eR',
     'val/heat_eT',
@@ -145,7 +147,9 @@ def _tb_viz_batch(loader, cfg, logger):
     if not cfg.TRAIN.TB_IMAGES or int(cfg.TRAIN.TB_IMAGE_SAMPLES) <= 0:
         return None
     try:
-        images, targets = next(iter(loader))
+        # 构造 DataLoader 迭代器也会消费全局 torch RNG；出图不能改变训练随机流。
+        with tb_figures.preserve_rng():
+            images, targets = next(iter(loader))
     except Exception as exc:
         logger.warning(f'TensorBoard images disabled: {exc}')
         return None
@@ -522,6 +526,25 @@ def main_worker(gpu, ngpus_per_node, args, output_dir, log_dir):
     elif style_augmentor is not None:
         logger.info('   - Augmentation order: pixel augmentations -> online style (exp4)')
 
+    # K1 distillation: frozen teacher ensemble is a separate object.  Building
+    # it preserves the global RNG state, so student init / DataLoader shuffle /
+    # augmentation streams stay identical to the pure-supervision run.
+    distill_teacher = None
+    if cfg.DISTILL.ENABLE and float(cfg.DISTILL.LAMBDA) > 0.0:
+        from utils.distill import build_teacher_ensemble
+        distill_teacher = build_teacher_ensemble(cfg, device=device)
+        teacher_bytes = sum(p.numel() * p.element_size()
+                            for t in distill_teacher.teachers
+                            for p in t.parameters())
+        logger.info('   - Distillation teacher ensemble: %d frozen models, '
+                    '%s params total, %.1f MB weights, lambda=%.3g',
+                    distill_teacher.num_teachers,
+                    format(distill_teacher.teacher_params, ',d'),
+                    teacher_bytes / (1024.0 ** 2), float(cfg.DISTILL.LAMBDA))
+    elif cfg.DISTILL.ENABLE:
+        logger.info('   - Distillation enabled with lambda=0: teacher forward '
+                    'skipped, loss equals pure GT supervision')
+
     # TensorBoard 图像面板：固定一组验证样本，启动时写增强阶段图，
     # 首个验证轮写 pipeline 四级图，之后每轮写同一批样本的预测。
     # 只影响监控，不参与选权。
@@ -581,7 +604,8 @@ def main_worker(gpu, ngpus_per_node, args, output_dir, log_dir):
                  device=device,
                  scaler=scaler,
                  rank=args.rank,
-                 style_augmentor=style_augmentor)
+                 style_augmentor=style_augmentor,
+                 teacher=distill_teacher)
         _tb_add(tb_writer, 'perf/epoch_seconds', time.time() - t_epoch, epoch+1)
         _tb_add(tb_writer, 'perf/ms_per_batch', ms_per_batch, epoch+1)
         if deepaugment is not None:

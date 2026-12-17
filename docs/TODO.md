@@ -9,19 +9,18 @@
 | 项目 | 状态 |
 | --- | --- |
 | 阶段 0–3 · 基线 / 协议 / 诊断 / 简单对照 | ✅ 已结项（[归档](history/INDEX.md)） |
-| 阶段 4 · 核心方法 | 🟡 表面一致性 C1/C2 已测，C2 否决关闭（[记录](history/TODO-zznet-S-stage4-consistency_261216.md)）；N2-A（v1.4）否决关闭（[记录](history/TODO-zznet-S-stage4-structure_261216.md)）；N3-A（v1.5）已测完并否决关闭（[记录](history/TODO-zznet-S-stage4-n3a_261217.md)）；结构融合 N2/N3 方向全部测负，下一主假设待选 |
+| 阶段 4 · 核心方法 | 🟡 C1/C2、N2-A（v1.4）、N3-A（v1.5）已否决关闭；K1（L4 弱增强集成教师普通热图蒸馏）已代码登记，待前置诊断/训练确认 |
 | 阶段 5 · 确认性比较 | 🟡 `zznet_v1.1` 三 seed 测试已补齐：E_q* 2.9423° / 3.9679°（F30 0.816% / 1.230%），相对冻结基线 −4.7% / −2.3%；方法未锁定，正式确认待阶段 4 选定主假设 |
 | 阶段 6 · 泛化（协议 B、SHIRT、第二目标） | ⬜ |
 | 阶段 7 · 投稿 | ⬜ |
 
-## 1 · 当前任务：阶段 4 · 下一主假设待选定（2026-12-17 登记）
+## 1 · 当前任务：阶段 4 · K1 弱增强集成教师普通热图蒸馏（2026-12-17 登记）
 
-当前方法线版本 `zznet_v1.1`；表面引导跨光照一致性已否决关闭（C1 / v1.2 2.8853 / 3.8497 / 0.5842，C2 / v1.3 2.8993 / 3.9584 / 0.5845，F30 61/42/4，[记录](history/TODO-zznet-S-stage4-consistency_261216.md)）；N2-A（v1.4）否决关闭（2.9608° / 3.9978° / 0.5940°，F30 56/36/4，[记录](history/TODO-zznet-S-stage4-structure_261216.md)）；N3-A（v1.5，`msfuse2` 修订版）已测完并否决关闭（lightbox 3.1212° / sunlamp 3.7296° / synthetic 0.6047°，F30 68/31/3；两域方向不一致且干净合成退化，[记录](history/TODO-zznet-S-stage4-n3a_261217.md)）。不补 C3 / N2-C / N2-D / N3-B–E，不推进多 seed，不追加扫描。结构融合方向（N2/N3）至此全部测负。
+当前方法线版本 `zznet_v1.1`；上一轮已关闭方向：C1/C2 表面一致性、N2-A `mdfuse`、N3-A `msfuse2`（记录见 [history/](history/INDEX.md)）。本轮从 P2（三 seed 集成在 clean、固定压力集、2048 过曝+阴影集上均降低平均误差，2048 压力集 F30 25–27→19）和 P4（集成教师在 clean/train_aug/overexpose_shadow 下平均角误差均优于单 seed 均值，但完整训练增强降低教师可靠性）出发，按 **L4** 做 K1：冻结 v1.1 seed 2025/2026/2027 教师，干净训练裁剪视图上的三热图算术均值监督完整 v1.1 增强视图的学生；`L_total = (L_gt + 0.1 L_kd)/1.1`，学生从官方 DeiT III-S/16 预训练初始化，架构/轮数/batch/优化器/学习率/增强不变，单模型 seed 2025 方向筛选；不引入自适应权重、门控、温度、特征蒸馏、EMA 或新结构，不改推理协议。假设、K0–K5 预留与否决条件见 [IDEAS.md](IDEAS.md#l4)。
 
-**本轮基线**：`zznet_v1.1` seed 2025（lightbox 2.8151° / sunlamp 3.7980° / synthetic 0.5787°，F30 50/29/3）；协议 A（GT RoI）+ 标准解算，单模型 seed 2025，30 轮同配方（含 `noflip` + `shift`），不改 loss / 增强 / 学习率，不按 HIL 选权/种子/阈值。
-
-- [ ] 从 `IDEAS.md` 另选一个可证伪主假设（当前 N1/N4 为条件候选；L1 须先完成前置离线诊断；D1 需新可证伪形式），登记后先做最小对照再决定是否全量训练。
-- [ ] 重开表面一致性方向需新可证伪假设（例如不同监督对象或强度），不能沿用本轮 λ=0.1 / purity 0.75 直接调参重试。
+- [ ] 先按用户确认运行 K1 前置诊断 `src/tools/diag_k1_precheck.py`（合成训练 512 帧固定抽样：随机训练 RoI 下教师/集成关键点误差与热图 MSE、裁剪比例/偏移分层、框外点监督、可见/遮挡/附件点误差、峰值/宽度分布、GT/KD 梯度范数/余弦/加权贡献、教师开销），不启动任何训练或 HIL 评测。
+- [ ] 前置诊断通过后再按用户确认启动 K1 训练（`configs/active/zznet-S-k1-kd.yaml`，seed 2025，30 轮，单卡，`model_final`）；K0 对照为现有 `zznet-S_baseline_v1_noflip_shift_261213_seed2025` 同配方纯 GT；若 K1 正向，再补登记等训练成本纯 GT 对照与 K5 单教师对照后再归因，不通过 HIL 调参。
+- [ ] 未确认前不启动训练、数据诊断或评测；不覆盖任何已有实验；不改 `README.md`。
 
 **种子策略**　方法筛选阶段每个 arm 先做单模型（seed 2025）验证，按单模型结果判断方向，不提前补第二/第三个种子；方法锁定后再统一安排多 seed 确认（正式比较用相同 3 个种子，核心结论预先安排 5 个），届时补跑缺失种子，不覆盖已有单模型记录。
 
@@ -34,15 +33,17 @@ export PYTHONPATH="$PWD/src:$PWD/src/style-augmentation-master/style-augmentatio
 unset LD_LIBRARY_PATH
 run_s() { "$PY" src/tools/zznet_s.py "$@"; }
 
-# 阶段 4 已测臂复现（表面一致性 C1/C2，单模型 seed 2025；已结项，仅作命令参考）
-$PY src/train.py --cfg configs/active/zznet-S-consist-uniform.yaml \
-  EXP_NAME zznet-S_baseline_v1.2_c1_uniform_261215_seed2025 AUTO_RESUME False VERBOSE True
-$PY src/train.py --cfg configs/active/zznet-S-consist-surface.yaml \
-  EXP_NAME zznet-S_baseline_v1.3_c2_surface_261215_seed2025 AUTO_RESUME False VERBOSE True
-$PY src/tools/test.py --cfg configs/active/zznet-S-consist-uniform.yaml \
-  EXP_NAME zznet-S_baseline_v1.2_c1_uniform_261215_seed2025 VERBOSE True
-$PY src/tools/test.py --cfg configs/active/zznet-S-consist-surface.yaml \
-  EXP_NAME zznet-S_baseline_v1.3_c2_surface_261215_seed2025 VERBOSE True
+# K1 前置诊断（未启动；等待用户确认）
+$PY src/tools/diag_k1_precheck.py --cfg configs/active/zznet-S-k1-kd.yaml \
+  --frames 512 --grad-frames 32 --out results/diagnostics/k1_precheck
+
+# K1 训练（未启动；等待用户确认；EXP_NAME 已在 config 中）
+CUDA_VISIBLE_DEVICES=0 $PY src/train.py --cfg configs/active/zznet-S-k1-kd.yaml \
+  AUTO_RESUME False VERBOSE True
+
+# K1 测试（训练结束后另行确认；协议 A + 标准解算不变）
+$PY src/tools/test.py --cfg configs/active/zznet-S-k1-kd.yaml \
+  EXP_NAME zznet-S_baseline_v1.6_k1kd_261217_seed2025 VERBOSE True
 ```
 
 ## 2 · 后续阶段

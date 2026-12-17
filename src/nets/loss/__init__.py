@@ -4,7 +4,7 @@ Licensed under MIT License (see LICENSE.md)
 Author: Tae Ha Park (tpark94@stanford.edu)
 '''
 
-from .heatmap_loss import LossHeatmapMSE
+from .heatmap_loss import LossHeatmapMSE, LossHeatmapMSEKD
 from .segmentation_loss import LossSegmentationCE
 
 # Loss registry.  `MODE=baseline` only ever asks for 'mse'; research heads may
@@ -12,6 +12,7 @@ from .segmentation_loss import LossSegmentationCE
 # touching the model factory.
 LOSSES = {
     'mse': LossHeatmapMSE,
+    'mse_kd': LossHeatmapMSEKD,
     'ce': LossSegmentationCE,
 }
 
@@ -32,6 +33,7 @@ def build_loss(name, **kwargs):
 
 __all__ = [
     'LossHeatmapMSE',
+    'LossHeatmapMSEKD',
     'LossSegmentationCE',
     'LOSSES',
     'register_loss',
