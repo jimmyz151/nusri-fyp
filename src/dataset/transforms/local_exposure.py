@@ -1,0 +1,580 @@
+"""D2 geometry-aware local exposure augmentation (training only).
+
+The transform works on the 448x448 RoI crop and the Legrand surface mask
+warped with the same affine as RGB.  Surface id 0 is background, 1..6 are the
+visible physical surfaces.
+
+Two paired arms share the same independent RNG substreams:
+  * region  : gate, light direction, region count, selected surfaces/roles
+  * exposure: shadow/highlight gain, bias, gamma and boundary sigma
+  * shape   : D2-A low-frequency random field only (does not affect exposure)
+
+D2-B ('surface') applies the exposure on selected physical surface masks.
+D2-A ('random') keeps the selected surfaces' areas, roles and exposure
+parameters, but creates area-matched random regions inside the visible body
+(``surface_map > 0``) by thresholding a low-frequency random field.  It never
+uses the old rotate/shift/wrap control.  The two arms therefore differ only in
+the region geometry.
+
+Shadow/highlight roles follow one sampled 2D light direction: when two regions
+are selected, the shadow and highlight are ordered along that direction; the
+soft mask also has a small directional ramp inside its finite support.
+"""
+
+from __future__ import absolute_import
+from __future__ import division
+from __future__ import print_function
+
+import math
+
+import cv2
+import numpy as np
+from albumentations.core.transforms_interface import ImageOnlyTransform
+
+# Independent RNG substream identifiers (stable across processes/platforms).
+_STREAM_REGION = 1
+_STREAM_EXPOSURE = 2
+_STREAM_SHAPE = 3
+
+_UNTRIGGERED_KEYS = (
+    'region_count', 'eligible_faces', 'region_area_px', 'region_area_frac',
+    'foreground_area_px', 'region_share_foreground', 'support_area_px',
+    'support_area_frac', 'weighted_area_px', 'area_shortfall_px',
+    'saturation_rate', 'underexposure_rate', 'saturation_rate_support',
+    'underexposure_rate_support', 'gradient_energy_retention',
+    'keypoint_evaluated', 'keypoint_touched_count', 'keypoint_damage_count',
+    'keypoint_sat_damage_count', 'keypoint_under_damage_count',
+    'keypoint_gradient_damage_count', 'region_perimeter_mean',
+    'region_compactness_mean', 'region_solidity_mean',
+    'region_components_mean', 'region_fill_ratio_mean',
+    'region_bbox_area_mean', 'field_sigma_mean',
+    'outside_support_changed_px', 'direction_highlight_proj',
+    'direction_shadow_proj',
+)
+
+
+def _stream_rng(seed, stream):
+    """Independent numpy Generator for one per-image substream."""
+    seed = int(seed) & 0xFFFFFFFF
+    return np.random.default_rng(np.random.SeedSequence([seed, int(stream)]))
+
+
+def _untriggered_stats(cfg, reason='probability'):
+    stats = {
+        'triggered': False,
+        'region_kind': str(cfg.REGION),
+        'trigger_reason': str(reason),
+        'direction_constraint_ok': True,
+        'faces': [],
+        'roles': [],
+        'params': [],
+    }
+    for key in _UNTRIGGERED_KEYS:
+        stats[key] = 0.0 if key.endswith('_mean') or key.endswith('_rate') else 0
+    return stats
+
+
+def _soft_mask(binary, sigma):
+    """Gaussian-smoothed surface weight with a strict finite support (3 sigma)."""
+    binary_f = binary.astype(np.float32)
+    blurred = cv2.GaussianBlur(binary_f, (0, 0), float(sigma),
+                               borderType=cv2.BORDER_CONSTANT)
+    radius = max(1, int(math.ceil(3.0 * float(sigma))))
+    kernel = cv2.getStructuringElement(
+        cv2.MORPH_ELLIPSE, (2 * radius + 1, 2 * radius + 1))
+    support = cv2.dilate(binary.astype(np.uint8), kernel) > 0
+    weight = blurred * support.astype(np.float32)
+    return np.clip(weight, 0.0, 1.0)
+
+
+def _directional_weight(weight, role, light_dir, ramp):
+    """Tilt the soft mask slightly toward the role's illumination side."""
+    ramp = float(ramp)
+    if ramp <= 0.0:
+        return weight
+    support = weight > 1e-6
+    if not support.any():
+        return weight
+    ys, xs = np.nonzero(support)
+    cols = (xs * weight[ys, xs]).sum()
+    rows = (ys * weight[ys, xs]).sum()
+    total = weight[ys, xs].sum()
+    if total <= 1e-9:
+        return weight
+    cx, cy = cols / total, rows / total
+    dx, dy = float(light_dir[0]), float(light_dir[1])
+    projection = (xs - cx) * dx + (ys - cy) * dy
+    if str(role) == 'shadow':
+        projection = -projection
+    half_span = max(1.0, float(np.abs(projection).max()))
+    ramp_map = np.ones_like(weight, dtype=np.float32)
+    ramp_map[ys, xs] = np.clip(1.0 + ramp * (projection / half_span), 0.05, None)
+    return weight * ramp_map
+
+
+def _region_morphology(binary):
+    area = int(binary.sum())
+    if area <= 0:
+        return {
+            'area': 0, 'perimeter': 0.0, 'compactness': 0.0,
+            'solidity': 0.0, 'components': 0, 'bbox_area': 0,
+            'fill_ratio': 0.0,
+        }
+    mask = binary.astype(np.uint8)
+    contours, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL,
+                                   cv2.CHAIN_APPROX_SIMPLE)
+    perimeter = float(sum(cv2.arcLength(c, True) for c in contours))
+    compactness = (float(4.0 * math.pi * area / (perimeter * perimeter))
+                   if perimeter > 0 else 0.0)
+    points = np.concatenate(contours, axis=0) if contours else np.zeros((0, 1, 2))
+    hull_area = float(cv2.contourArea(cv2.convexHull(points))) if len(points) else 0.0
+    solidity = float(min(1.0, area / hull_area)) if hull_area > 0 else 0.0
+    n_components, _ = cv2.connectedComponents(mask, connectivity=8)
+    ys, xs = np.nonzero(binary)
+    bbox_area = int((ys.max() - ys.min() + 1) * (xs.max() - xs.min() + 1))
+    return {
+        'area': area,
+        'perimeter': perimeter,
+        'compactness': float(np.clip(compactness, 0.0, 1.0)),
+        'solidity': solidity,
+        'components': int(max(0, n_components - 1)),
+        'bbox_area': bbox_area,
+        'fill_ratio': float(area / max(1, bbox_area)),
+    }
+
+
+def _gradient_energy(values):
+    values = np.asarray(values, dtype=np.float32)
+    if values.shape[0] < 2 or values.shape[1] < 2:
+        return 0.0
+    dx = np.diff(values, axis=1)
+    dy = np.diff(values, axis=0)
+    return float(np.mean(dx * dx) + np.mean(dy * dy))
+
+
+def _gradient_retention(before, after):
+    denom = _gradient_energy(before)
+    if denom <= 1e-12:
+        return 1.0
+    return float(_gradient_energy(after) / denom)
+
+
+def _keypoint_stats(out_f, img_f, support, keypoints_px, cfg):
+    """Per-keypoint touched/damaged flags within a crop-pixel disk."""
+    empty = {
+        'evaluated': 0, 'touched': 0, 'damaged': 0,
+        'sat_damaged': 0, 'under_damaged': 0, 'grad_damaged': 0,
+        'touched_mask': np.zeros(0, dtype=bool),
+        'damaged_mask': np.zeros(0, dtype=bool),
+    }
+    if keypoints_px is None:
+        return empty
+    kp = np.asarray(keypoints_px, dtype=np.float64).reshape(-1, 2)
+    n = len(kp)
+    if n == 0:
+        return empty
+    height, width = support.shape[:2]
+    radius = max(1, int(round(float(cfg.KEYPOINT_RADIUS))))
+    yy, xx = np.mgrid[-radius:radius + 1, -radius:radius + 1]
+    disk = (xx * xx + yy * yy) <= radius * radius
+    share_threshold = float(cfg.KEYPOINT_DAMAGE_SHARE)
+    grad_ratio = float(cfg.GRADIENT_DAMAGE_RATIO)
+    sat_threshold = float(cfg.SATURATION_THRESHOLD)
+    under_threshold = float(cfg.UNDEREXPOSURE_THRESHOLD)
+
+    touched = np.zeros(n, dtype=bool)
+    damaged = np.zeros(n, dtype=bool)
+    sat_damaged = np.zeros(n, dtype=bool)
+    under_damaged = np.zeros(n, dtype=bool)
+    grad_damaged = np.zeros(n, dtype=bool)
+    evaluated = 0
+    for index, (x, y) in enumerate(kp):
+        xi, yi = int(round(float(x))), int(round(float(y)))
+        if not (0 <= xi < width and 0 <= yi < height):
+            continue
+        evaluated += 1
+        x0, x1 = max(0, xi - radius), min(width, xi + radius + 1)
+        y0, y1 = max(0, yi - radius), min(height, yi + radius + 1)
+        sub_disk = disk[(y0 - yi + radius):(y1 - yi + radius),
+                        (x0 - xi + radius):(x1 - xi + radius)]
+        if not sub_disk.any():
+            continue
+        patch_out = out_f[y0:y1, x0:x1]
+        patch_in = img_f[y0:y1, x0:x1]
+        values_out = patch_out[sub_disk]
+        values_in = patch_in[sub_disk]
+        sat_share = float(np.mean(values_out >= sat_threshold))
+        under_share = float(np.mean(values_out <= under_threshold))
+        retention = _gradient_retention(values_in, values_out)
+        touched[index] = bool(support[y0:y1, x0:x1][sub_disk].any())
+        sat_damaged[index] = sat_share >= share_threshold
+        under_damaged[index] = under_share >= share_threshold
+        grad_damaged[index] = retention < grad_ratio
+        damaged[index] = bool(sat_damaged[index] or under_damaged[index]
+                              or grad_damaged[index])
+    return {
+        'evaluated': int(evaluated),
+        'touched': int(touched.sum()),
+        'damaged': int(damaged.sum()),
+        'sat_damaged': int(sat_damaged.sum()),
+        'under_damaged': int(under_damaged.sum()),
+        'grad_damaged': int(grad_damaged.sum()),
+        'touched_mask': touched,
+        'damaged_mask': damaged,
+    }
+
+
+def _random_region_masks(foreground, target_areas, roles, light_dir, shape_rng,
+                         cfg, height, width):
+    """Area-matched low-frequency random regions inside the visible body.
+
+    Each region is the top-k field pixels inside the foreground.  The pool is
+    restricted to the light-facing half-plane for highlights and the opposite
+    half-plane for shadows when enough pixels exist, then the direction ramp
+    is applied later on the soft mask.  There is no rotate/shift/wrap.
+    """
+    yy, xx = np.mgrid[0:height, 0:width].astype(np.float32)
+    cx, cy = 0.5 * width, 0.5 * height
+    scale = max(1.0, 0.5 * float(min(height, width)))
+    projection = ((xx - cx) * float(light_dir[0])
+                  + (yy - cy) * float(light_dir[1])) / scale
+    used = np.zeros((height, width), dtype=bool)
+    masks = []
+    field_sigmas = []
+    for target_area, role in zip(target_areas, roles):
+        target_area = int(target_area)
+        avail = foreground & ~used
+        if target_area <= 0 or not avail.any():
+            masks.append(np.zeros((height, width), dtype=bool))
+            field_sigmas.append(0.0)
+            continue
+        if str(role) == 'highlight':
+            side = projection >= 0.0
+            direction_sign = 1.0
+        else:
+            side = projection <= 0.0
+            direction_sign = -1.0
+        pool = avail & side
+        if int(pool.sum()) < target_area:
+            pool = avail
+        count = min(target_area, int(pool.sum()))
+        if count <= 0:
+            masks.append(np.zeros((height, width), dtype=bool))
+            field_sigmas.append(0.0)
+            continue
+        sigma = float(shape_rng.uniform(float(cfg.FIELD_SIGMA_MIN),
+                                        float(cfg.FIELD_SIGMA_MAX)))
+        noise = shape_rng.standard_normal((height, width)).astype(np.float32)
+        field = cv2.GaussianBlur(noise, (0, 0), sigma,
+                                 borderType=cv2.BORDER_CONSTANT)
+        pool_idx = np.flatnonzero(pool)
+        values = field.reshape(-1)[pool_idx]
+        values = (values - float(values.mean())) / (float(values.std()) + 1e-6)
+        # Directional low-frequency prior keeps the paired A/B role side.
+        values = values + 0.75 * direction_sign * projection.reshape(-1)[pool_idx]
+        if count < len(values):
+            selected = pool_idx[np.argpartition(values, -count)[-count:]]
+        else:
+            selected = pool_idx
+        mask = np.zeros(height * width, dtype=bool)
+        mask[selected] = True
+        mask = mask.reshape(height, width)
+        masks.append(mask)
+        used |= mask
+        field_sigmas.append(sigma)
+    return masks, field_sigmas
+
+
+def apply_local_exposure_once(image, surface_map, keypoints_px, cfg,
+                              sample_seed, force_trigger=None,
+                              force_single_role=None, return_details=False):
+    """Apply D2 once to one HWC uint8 crop; returns (uint8 image, stats, details)."""
+    if image.ndim != 3 or image.shape[2] != 3:
+        raise ValueError('D2 expects HWC uint8 RGB/BGR crop')
+    height, width = image.shape[:2]
+    if surface_map is None:
+        raise ValueError('D2 requires a warped surface mask')
+    surface = np.asarray(surface_map)
+    if surface.shape[:2] != (height, width):
+        raise ValueError('D2 surface mask must match the crop size')
+    if surface.ndim == 3:
+        surface = surface[..., 0]
+    surface = surface.astype(np.int32, copy=False)
+
+    seed = int(sample_seed)
+    region_rng = _stream_rng(seed, _STREAM_REGION)
+    exposure_rng = _stream_rng(seed, _STREAM_EXPOSURE)
+    shape_rng = _stream_rng(seed, _STREAM_SHAPE)
+
+    gate_draw = float(region_rng.random())
+    triggered = (bool(force_trigger) if force_trigger is not None
+                 else gate_draw < float(cfg.PROB))
+    if not triggered:
+        stats = _untriggered_stats(cfg, 'probability')
+        details = None
+        if return_details:
+            details = {
+                'support': np.zeros((height, width), dtype=bool),
+                'weights': np.zeros((height, width), dtype=np.float32),
+                'region_masks': [], 'keypoint_touched': np.zeros(0, dtype=bool),
+                'keypoint_damaged': np.zeros(0, dtype=bool),
+                'faces': [], 'roles': [], 'params': [], 'field_sigma': [],
+                'target_areas': [], 'actual_areas': [],
+            }
+        return np.ascontiguousarray(image.copy()), stats, details
+
+    min_area_px = float(cfg.MIN_AREA) * float(height * width)
+    foreground = surface > 0
+    eligible = []
+    for face in range(1, 7):
+        face_mask = surface == face
+        if int(face_mask.sum()) >= min_area_px:
+            eligible.append(face)
+    if not eligible:
+        stats = _untriggered_stats(cfg, 'no_eligible_surface')
+        stats['eligible_faces'] = 0
+        stats['foreground_area_px'] = int(foreground.sum())
+        details = None
+        if return_details:
+            details = {
+                'support': np.zeros((height, width), dtype=bool),
+                'weights': np.zeros((height, width), dtype=np.float32),
+                'region_masks': [], 'keypoint_touched': np.zeros(0, dtype=bool),
+                'keypoint_damaged': np.zeros(0, dtype=bool),
+                'faces': [], 'roles': [], 'params': [], 'field_sigma': [],
+                'target_areas': [], 'actual_areas': [],
+            }
+        return np.ascontiguousarray(image.copy()), stats, details
+
+    theta = float(region_rng.uniform(0.0, 2.0 * math.pi))
+    light_dir = (math.cos(theta), math.sin(theta))
+    min_regions = int(cfg.MIN_REGIONS)
+    max_regions = min(int(cfg.MAX_REGIONS), len(eligible))
+    min_regions = min(min_regions, max_regions)
+    if force_single_role in ('highlight', 'shadow'):
+        region_count = 1
+    else:
+        region_count = int(region_rng.integers(min_regions, max_regions + 1))
+    chosen = region_rng.choice(np.asarray(eligible, dtype=np.int64),
+                               size=region_count, replace=False)
+    chosen = [int(v) for v in chosen]
+    target_areas = [int((surface == face).sum()) for face in chosen]
+
+    if force_single_role in ('highlight', 'shadow'):
+        roles = [str(force_single_role)]
+    elif region_count == 2:
+        centroids = []
+        for face in chosen:
+            ys, xs = np.nonzero(surface == face)
+            centroids.append((float(xs.mean()), float(ys.mean())))
+        projections = [c[0] * light_dir[0] + c[1] * light_dir[1]
+                       for c in centroids]
+        if projections[0] >= projections[1]:
+            roles = ['highlight', 'shadow']
+        else:
+            roles = ['shadow', 'highlight']
+    else:
+        roles = ['highlight' if region_rng.random() < 0.5 else 'shadow']
+
+    params = []
+    for role in roles:
+        gamma = float(exposure_rng.uniform(float(cfg.GAMMA_MIN),
+                                           float(cfg.GAMMA_MAX)))
+        if role == 'highlight':
+            gain = float(exposure_rng.uniform(float(cfg.HIGHLIGHT_GAIN_MIN),
+                                              float(cfg.HIGHLIGHT_GAIN_MAX)))
+            bias = float(exposure_rng.uniform(float(cfg.HIGHLIGHT_BIAS_MIN),
+                                              float(cfg.HIGHLIGHT_BIAS_MAX)))
+        else:
+            gain = float(exposure_rng.uniform(float(cfg.SHADOW_GAIN_MIN),
+                                              float(cfg.SHADOW_GAIN_MAX)))
+            bias = 0.0
+        sigma = float(exposure_rng.uniform(float(cfg.SIGMA_MIN),
+                                           float(cfg.SIGMA_MAX)))
+        params.append({
+            'role': str(role), 'gain': gain, 'bias': bias,
+            'gamma': gamma, 'sigma': sigma,
+        })
+
+    field_sigmas = []
+    if str(cfg.REGION) == 'surface':
+        binaries = [(surface == face) for face in chosen]
+    elif str(cfg.REGION) == 'random':
+        binaries, field_sigmas = _random_region_masks(
+            foreground, target_areas, roles, light_dir, shape_rng,
+            cfg, height, width)
+    else:
+        raise ValueError("LOCAL_EXPOSURE.REGION must be 'surface' or 'random'")
+    actual_areas = [int(b.sum()) for b in binaries]
+    target_total = int(sum(target_areas))
+    actual_total = int(sum(actual_areas))
+    shortfall = int(max(0, target_total - actual_total))
+
+    soft_masks = []
+    for binary, role, param in zip(binaries, roles, params):
+        weight = _soft_mask(binary, param['sigma'])
+        weight = _directional_weight(weight, role, light_dir,
+                                     float(cfg.DIRECTION_RAMP))
+        soft_masks.append(weight)
+    weights_sum = np.zeros((height, width), dtype=np.float32)
+    for weight in soft_masks:
+        weights_sum += weight
+    max_weight = float(weights_sum.max()) if weights_sum.size else 0.0
+    if max_weight > 1.0:
+        scale = 1.0 / max_weight
+        weights_sum *= scale
+        soft_masks = [w * scale for w in soft_masks]
+
+    img_f = image.astype(np.float32) / 255.0
+    out_f = img_f.copy()
+    for weight, param in zip(soft_masks, params):
+        transformed = np.clip(
+            param['gain'] * np.power(np.maximum(img_f, 0.0), param['gamma'])
+            + param['bias'], 0.0, 1.0)
+        out_f = out_f + weight[..., None] * (transformed - img_f)
+    out_f = np.clip(out_f, 0.0, 1.0)
+    out_u8 = np.clip(np.round(out_f * 255.0), 0.0, 255.0).astype(np.uint8)
+
+    support = weights_sum > 1e-6
+    sat_threshold = float(cfg.SATURATION_THRESHOLD)
+    under_threshold = float(cfg.UNDEREXPOSURE_THRESHOLD)
+    changed = np.any(out_u8 != image, axis=2)
+    outside_changed = int(np.sum(changed & ~support))
+    kp = _keypoint_stats(out_f, img_f, support, keypoints_px, cfg)
+
+    morph = [_region_morphology(b) for b in binaries]
+    mean_of = lambda key: (float(np.mean([m[key] for m in morph]))
+                           if morph else 0.0)
+    components_mean = mean_of('components')
+    compactness_mean = mean_of('compactness')
+    solidity_mean = mean_of('solidity')
+    fill_ratio_mean = mean_of('fill_ratio')
+    bbox_area_mean = mean_of('bbox_area')
+    perimeter_mean = mean_of('perimeter')
+
+    highlight_centroid = None
+    shadow_centroid = None
+    for binary, role in zip(binaries, roles):
+        if not binary.any():
+            continue
+        ys, xs = np.nonzero(binary)
+        centroid = (float(xs.mean()), float(ys.mean()))
+        if role == 'highlight':
+            highlight_centroid = centroid
+        else:
+            shadow_centroid = centroid
+    if highlight_centroid is not None and shadow_centroid is not None:
+        highlight_proj = (highlight_centroid[0] * light_dir[0]
+                          + highlight_centroid[1] * light_dir[1])
+        shadow_proj = (shadow_centroid[0] * light_dir[0]
+                       + shadow_centroid[1] * light_dir[1])
+        direction_ok = bool(highlight_proj > shadow_proj)
+    else:
+        highlight_proj = (0.0 if highlight_centroid is None else
+                          highlight_centroid[0] * light_dir[0]
+                          + highlight_centroid[1] * light_dir[1])
+        shadow_proj = (0.0 if shadow_centroid is None else
+                       shadow_centroid[0] * light_dir[0]
+                       + shadow_centroid[1] * light_dir[1])
+        direction_ok = True
+
+    stats = {
+        'triggered': True,
+        'region_kind': str(cfg.REGION),
+        'trigger_reason': 'forced' if force_trigger else 'probability',
+        'region_count': int(region_count),
+        'eligible_faces': int(len(eligible)),
+        'faces': chosen,
+        'roles': list(roles),
+        'params': params,
+        'region_area_px': int(actual_total),
+        'region_area_frac': float(actual_total / float(height * width)),
+        'foreground_area_px': int(foreground.sum()),
+        'region_share_foreground': float(
+            actual_total / max(1, int(foreground.sum()))),
+        'support_area_px': int(support.sum()),
+        'support_area_frac': float(support.mean()),
+        'weighted_area_px': float(weights_sum.sum()),
+        'area_shortfall_px': int(shortfall),
+        'saturation_rate': float(np.mean(out_f >= sat_threshold)),
+        'underexposure_rate': float(np.mean(out_f <= under_threshold)),
+        'saturation_rate_support': (
+            float(np.mean(out_f[support] >= sat_threshold))
+            if support.any() else 0.0),
+        'underexposure_rate_support': (
+            float(np.mean(out_f[support] <= under_threshold))
+            if support.any() else 0.0),
+        'gradient_energy_retention': _gradient_retention(img_f, out_f),
+        'keypoint_evaluated': kp['evaluated'],
+        'keypoint_touched_count': kp['touched'],
+        'keypoint_damage_count': kp['damaged'],
+        'keypoint_sat_damage_count': kp['sat_damaged'],
+        'keypoint_under_damage_count': kp['under_damaged'],
+        'keypoint_gradient_damage_count': kp['grad_damaged'],
+        'region_perimeter_mean': float(perimeter_mean),
+        'region_compactness_mean': float(compactness_mean),
+        'region_solidity_mean': float(solidity_mean),
+        'region_components_mean': float(components_mean),
+        'region_fill_ratio_mean': float(fill_ratio_mean),
+        'region_bbox_area_mean': float(bbox_area_mean),
+        'field_sigma_mean': float(np.mean(field_sigmas)) if field_sigmas else 0.0,
+        'outside_support_changed_px': int(outside_changed),
+        'direction_constraint_ok': bool(direction_ok),
+        'direction_highlight_proj': float(highlight_proj),
+        'direction_shadow_proj': float(shadow_proj),
+    }
+
+    details = None
+    if return_details:
+        details = {
+            'support': support,
+            'weights': weights_sum.astype(np.float32),
+            'region_masks': binaries,
+            'soft_masks': soft_masks,
+            'keypoint_touched': kp['touched_mask'],
+            'keypoint_damaged': kp['damaged_mask'],
+            'faces': chosen, 'roles': list(roles), 'params': params,
+            'field_sigma': field_sigmas,
+            'target_areas': target_areas, 'actual_areas': actual_areas,
+            'light_dir': light_dir,
+            'support_mask': support,
+        }
+    return out_u8, stats, details
+
+
+class LocalExposure(ImageOnlyTransform):
+    """Albumentations wrapper for D2; consumes warped mask and crop keypoints."""
+
+    def __init__(self, cfg, always_apply=False, p=1.0):
+        super(LocalExposure, self).__init__(always_apply=always_apply, p=p)
+        self.cfg = cfg
+        self.last_stats = None
+        self.last_details = None
+
+    @property
+    def targets_as_params(self):
+        return ['image', 'surface_map', 'keypoints_px', 'sample_seed']
+
+    def get_params_dependent_on_targets(self, params):
+        # D2 manages its own trigger probability through independent RNG
+        # substreams, so this Albumentations wrapper always applies when present.
+        return {
+            'surface_map': params.get('surface_map'),
+            'keypoints_px': params.get('keypoints_px'),
+            'sample_seed': params.get('sample_seed'),
+        }
+
+    def apply(self, img, **params):
+        surface_map = params.get('surface_map')
+        keypoints_px = params.get('keypoints_px')
+        sample_seed = params.get('sample_seed')
+        if sample_seed is None:
+            sample_seed = int(np.random.randint(0, 2 ** 31 - 1))
+        out, stats, details = apply_local_exposure_once(
+            img, surface_map, keypoints_px, self.cfg, sample_seed)
+        self.last_stats = stats
+        self.last_details = details
+        return out
+
+    def get_transform_init_args_names(self):
+        return ()

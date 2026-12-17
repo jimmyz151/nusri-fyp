@@ -485,12 +485,18 @@ _DIAG_ARMS = {
              'zznet-S_baseline_v1.6_k1kd_261217_seed{seed}'),
     'k1kd03': ('configs/active/zznet-S-k1-kd03.yaml',
                'zznet-S_baseline_v1.7_k1kd03_261217_seed{seed}'),
+    'd2a': ('configs/active/zznet-S-d2a-random-exposure.yaml',
+            'zznet-S_baseline_v1.8_d2a_261217_seed{seed}'),
+    'd2b': ('configs/active/zznet-S-d2b-surface-exposure.yaml',
+            'zznet-S_baseline_v1.9_d2b_261217_seed{seed}'),
 }
 _DIAG_ARM_ALIASES = {
     'n2a': 'n2a_mdfuse',
     'n3a': 'n3a_msfuse',
     'k1': 'k1kd',
     'k1b': 'k1kd03',
+    'd2-random': 'd2a',
+    'd2-surface': 'd2b',
 }
 
 

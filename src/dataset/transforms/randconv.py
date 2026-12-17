@@ -43,6 +43,15 @@ class RandomConv(ImageOnlyTransform):
         return ('k_choices', 'alpha_range')
 
 
+def rc_mix_active(seeds, prob=0.5):
+    """Per-image RC_mix activation flags, matching ``apply_rc_mix_batch``."""
+    flags = []
+    for seed in seeds:
+        rng = np.random.RandomState(int(seed) % (2 ** 31))
+        flags.append(bool(float(rng.rand()) < float(prob)))
+    return flags
+
+
 def apply_rc_mix_batch(images, seeds, prob=0.5, k_choices=(1, 3, 5, 7)):
     """Xu RC_mix on an NCHW float tensor. No whitening and no bias.
 

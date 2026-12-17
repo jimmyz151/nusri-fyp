@@ -186,6 +186,10 @@ def do_train(epoch, cfg, model, data_loader, optimizer, log_dir=None,
     for idx, (images, targets) in enumerate(data_loader):
         start = time.time()
         data_time.update((start - end)*1000)
+        if 'surface_map' in targets:
+            # Training-only mask target; never part of the model forward.
+            targets = dict(targets)
+            targets.pop('surface_map', None)
         if cfg.DATASET.ROI.ENABLE and 'keypoints' in targets:
             xy = targets['keypoints']
             outside += int(((xy < -1e-6) | (xy > 1 + 1e-6)).flatten(1).any(1).sum())

@@ -28,3 +28,5 @@ Against B-line default lightbox E_pose 0.06139, this is 0.65279, about 10× wors
 - Lesson worth keeping: real-domain performance correlates weakly with synthetic validation. Any augmentation change must first confirm its mechanism on the fixed synthetic stress set, then report HIL once; never select augmentation by synthetic validation.
 
 ## Related
+
+- D2 local exposure (2026-12-17, active stage-4 hypothesis) is distinct from FG_LOCK: it keeps all background/global augmentations and only adds pair-wise local exposure on selected physical surfaces (D2-B) or area-matched random regions inside the visible body (D2-A). See `docs/IDEAS.md` D2 and `docs/TODO.md` §1; its pre-training diagnostics are `src/tools/audit_d2.py`, `diag_p5_illumination.py`, `diag_d2_stress.py`.

@@ -17,8 +17,10 @@
 | `zznet-S-consist-surface.yaml` | 阶段 4 C2 / v1.3 主方法：同一一致性损失，按 Legrand 表面等权采样与聚合（`SAMPLE surface`，`SURFACE_BALANCED True`） |
 | `zznet-S-n2a-mdfuse.yaml` | 阶段 4 N2-A / v1.4：多深度特征融合残差（`HEATMAP_FUSE mdfuse`，Block 4/8→112/56，α 初值 0） |
 | `zznet-S-n3a-msfuse.yaml` | 阶段 4 N3-A / v1.5（2026-12-16 实现审查后修订）：深层残差主路径 + 浅层局部修正，28/56/112 三级，浅层独立 LayerNorm，Block 12 预训练 final norm，PixelShuffle 可学习上采样（`HEATMAP_FUSE msfuse2`，Block 3/6/9 + final Block 12） |
-| `zznet-S-k1-kd.yaml` | 阶段 4 L4 / v1.6 K1：弱增强三教师集成普通热图蒸馏（`MODE research`，`DISTILL.ENABLE True`，`LAMBDA 0.1`，三份 v1.1 seed 教师；推理协议不变） |
-| `zznet-S-k1-kd03.yaml` | 阶段 4 L4 / v1.7 K1-B 主实验：同 K1-A，仅 `LAMBDA 0.3` 与实验标识不同（K1-A 为 λ=0.1 强度对照） |
+| `zznet-S-k1-kd.yaml` | 阶段 4 L4 / v1.6 K1：弱增强三教师集成普通热图蒸馏（`MODE research`，`DISTILL.ENABLE True`，`LAMBDA 0.1`，三份 v1.1 seed 教师；推理协议不变；已暂停） |
+| `zznet-S-k1-kd03.yaml` | 阶段 4 L4 / v1.7 K1-B 主实验：同 K1-A，仅 `LAMBDA 0.3` 与实验标识不同（K1-A 为 λ=0.1 强度对照；已暂停） |
+| `zznet-S-d2a-random-exposure.yaml` | 阶段 4 D2-A / v1.8：`zznet_v1.1` + 训练期 `LOCAL_EXPOSURE`，`REGION random`（可见机身内低频随机场、面积/强度/区域数与 D2-B 配对；`MODE baseline`，推理不变） |
+| `zznet-S-d2b-surface-exposure.yaml` | 阶段 4 D2-B / v1.9 主实验：同 D2-A，仅 `REGION surface`（对齐 Legrand 物理表面掩码）与实验标识不同 |
 
 ## archive/
 

@@ -607,6 +607,191 @@ class Checks(unittest.TestCase):
             finally:
                 pipeline.close()
 
+    def test_local_exposure(self):
+        from dataset.transforms.local_exposure import apply_local_exposure_once
+        from dataset.transforms.build import build_transforms
+        from utils.deepaugment import CAE, OnlineDeepAugmentor
+        from utils.style_augment import OnlineStyleAugmentor
+        from utils.style_pipeline import StyleBeforeAugment
+
+        def load(path, *opts):
+            c = cfg.clone()
+            update_config(c, SimpleNamespace(
+                cfg=path, opts=['CUDA', 'False', 'PIN_MEMORY', 'False', *opts]))
+            return c
+
+        cfg_a = load('configs/active/zznet-S-d2a-random-exposure.yaml')
+        cfg_b = load('configs/active/zznet-S-d2b-surface-exposure.yaml')
+        self.assertTrue(cfg_a.LOCAL_EXPOSURE.ENABLE)
+        self.assertTrue(cfg_b.LOCAL_EXPOSURE.ENABLE)
+        self.assertEqual(cfg_a.LOCAL_EXPOSURE.REGION, 'random')
+        self.assertEqual(cfg_b.LOCAL_EXPOSURE.REGION, 'surface')
+        self.assertFalse(recipe().LOCAL_EXPOSURE.ENABLE)
+        for key, value in (
+                ('LOCAL_EXPOSURE.REGION', 'bad'),
+                ('LOCAL_EXPOSURE.PROB', '1.5'),
+                ('LOCAL_EXPOSURE.MIN_REGIONS', '0'),
+                ('LOCAL_EXPOSURE.MAX_REGIONS', '3'),
+                ('LOCAL_EXPOSURE.MIN_AREA', '0'),
+                ('LOCAL_EXPOSURE.SHADOW_GAIN_MIN', '0.8'),
+                ('LOCAL_EXPOSURE.SHADOW_GAIN_MAX', '1.2'),
+                ('LOCAL_EXPOSURE.HIGHLIGHT_GAIN_MIN', '0.9'),
+                ('LOCAL_EXPOSURE.HIGHLIGHT_BIAS_MAX', '1.2'),
+                ('LOCAL_EXPOSURE.GAMMA_MIN', '1.3'),
+                ('LOCAL_EXPOSURE.DIRECTION_RAMP', '1.0'),
+                ('LOCAL_EXPOSURE.KEYPOINT_RADIUS', '0'),
+                ('LOCAL_EXPOSURE.GRADIENT_DAMAGE_RATIO', '0'),
+                ('DATASET.SURFACE_MASK_DIR', '')):
+            with self.assertRaises(ValueError):
+                recipe('LOCAL_EXPOSURE.ENABLE', 'True', key, value)
+        with self.assertRaises(ValueError):
+            load('configs/active/zznet-S-d2b-surface-exposure.yaml',
+                 'LOCAL_EXPOSURE.UNDEREXPOSURE_THRESHOLD', '0.99',
+                 'LOCAL_EXPOSURE.SATURATION_THRESHOLD', '0.98')
+
+        disabled = load('configs/active/zznet-S-d2b-surface-exposure.yaml',
+                        'LOCAL_EXPOSURE.ENABLE', 'False')
+        self.assertIsNone(getattr(build_transforms(disabled, is_train=True,
+                                                   defer_online=False),
+                                  '_local_exposure_transform', None))
+        enabled = build_transforms(cfg_b, is_train=True, defer_online=False)
+        self.assertIsNotNone(getattr(enabled, '_local_exposure_transform', None))
+
+        rng = np.random.default_rng(123)
+        image = rng.integers(0, 256, (448, 448, 3), dtype=np.uint8)
+        surface = np.zeros((448, 448), dtype=np.uint8)
+        surface[60:210, 50:200] = 1
+        surface[210:390, 250:400] = 2
+        surface[70:160, 230:330] = 3
+        keypoints = np.array([[100, 90], [320, 300], [280, 120],
+                              [30, 430], [420, 20]], dtype=np.float32)
+        seed = 9917
+        out_a, stats_a, details_a = apply_local_exposure_once(
+            image, surface, keypoints, cfg_a.LOCAL_EXPOSURE, seed,
+            force_trigger=True, return_details=True)
+        out_b, stats_b, details_b = apply_local_exposure_once(
+            image, surface, keypoints, cfg_b.LOCAL_EXPOSURE, seed,
+            force_trigger=True, return_details=True)
+        self.assertTrue(stats_a['triggered'] and stats_b['triggered'])
+        self.assertEqual(stats_a['region_count'], stats_b['region_count'])
+        self.assertEqual(stats_a['faces'], stats_b['faces'])
+        self.assertEqual(stats_a['roles'], stats_b['roles'])
+        self.assertEqual(stats_a['params'], stats_b['params'])
+        self.assertEqual(stats_a['region_area_px'], stats_b['region_area_px'])
+        expected_area = int(sum((surface == f).sum() for f in stats_b['faces']))
+        self.assertEqual(stats_a['region_area_px'], expected_area)
+        self.assertEqual(stats_a['area_shortfall_px'], 0)
+        self.assertEqual(stats_b['area_shortfall_px'], 0)
+        self.assertEqual(stats_a['outside_support_changed_px'], 0)
+        self.assertEqual(stats_b['outside_support_changed_px'], 0)
+        self.assertTrue(stats_a['direction_constraint_ok'])
+        self.assertTrue(stats_b['direction_constraint_ok'])
+        for key in ('saturation_rate', 'underexposure_rate',
+                    'gradient_energy_retention', 'keypoint_damage_count',
+                    'keypoint_touched_count', 'region_compactness_mean',
+                    'region_components_mean'):
+            self.assertIn(key, stats_a)
+            self.assertIn(key, stats_b)
+        union_a = np.logical_or.reduce(details_a['region_masks'])
+        union_b = np.logical_or.reduce(details_b['region_masks'])
+        self.assertFalse(np.logical_and(union_a, ~(surface > 0)).any())
+        self.assertFalse(np.logical_and(union_b, ~(surface > 0)).any())
+        self.assertEqual(union_b.tobytes(), np.logical_or.reduce(
+            [surface == f for f in stats_b['faces']]).tobytes())
+        self.assertFalse(np.array_equal(out_a, out_b))
+
+        out_a2, stats_a2, _ = apply_local_exposure_once(
+            image, surface, keypoints, cfg_a.LOCAL_EXPOSURE, seed,
+            force_trigger=True)
+        out_b2, stats_b2, _ = apply_local_exposure_once(
+            image, surface, keypoints, cfg_b.LOCAL_EXPOSURE, seed,
+            force_trigger=True)
+        self.assertEqual(out_a.tobytes(), out_a2.tobytes())
+        self.assertEqual(out_b.tobytes(), out_b2.tobytes())
+        self.assertEqual(stats_a['params'], stats_a2['params'])
+        self.assertEqual(stats_b['params'], stats_b2['params'])
+
+        # Forced role and zero-probability path.
+        out_h, stats_h, _ = apply_local_exposure_once(
+            image, surface, keypoints, cfg_b.LOCAL_EXPOSURE, seed,
+            force_trigger=True, force_single_role='highlight')
+        self.assertEqual(stats_h['roles'], ['highlight'])
+        self.assertEqual(stats_h['region_count'], 1)
+        c0 = cfg_b.clone()
+        c0.defrost(); c0.LOCAL_EXPOSURE.PROB = 0.0; c0.freeze()
+        out0, stats0, _ = apply_local_exposure_once(
+            image, surface, keypoints, c0.LOCAL_EXPOSURE, seed)
+        self.assertFalse(stats0['triggered'])
+        self.assertEqual(out0.tobytes(), image.tobytes())
+
+        # Dataset path isolation: train reads masks when D2 is on; val never.
+        from dataset.ROISPEEDPLUSDataset import ROISPEEDPLUSDataset
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp) / 'speedplusv2' / 'synthetic' / 'labels'
+            base.mkdir(parents=True)
+            row = ['dummy.jpg'] + ['0'] * 45
+            line = ','.join(row) + '\n'
+            (base / 'train.csv').write_text(line, encoding='utf-8')
+            (base / 'validation.csv').write_text(line, encoding='utf-8')
+            c = cfg_b.clone()
+            c.defrost()
+            c.DATASET.ROOT = tmp
+            c.TEST.TEST_CSV = 'synthetic/labels/validation.csv'
+            c.freeze()
+            train_set = ROISPEEDPLUSDataset(c, split='train')
+            val_set = ROISPEEDPLUSDataset(c, split='val')
+            test_set = ROISPEEDPLUSDataset(c, split='test')
+            self.assertTrue(train_set.local_exposure)
+            self.assertIsNotNone(train_set.surface_mask_dir)
+            self.assertFalse(val_set.local_exposure)
+            self.assertIsNone(val_set.surface_mask_dir)
+            self.assertFalse(test_set.local_exposure)
+            self.assertIsNone(test_set.surface_mask_dir)
+
+        # Worker pipeline passes the mask, strips it before the model, and logs stats.
+        with tempfile.TemporaryDirectory() as tmp:
+            file = Path(tmp) / 'cae.pt'
+            torch.save(CAE().state_dict(), file)
+            c = load(
+                'configs/active/zznet-S-d2b-surface-exposure.yaml',
+                'AUGMENT.DEEPAUGMENT.WEIGHTS', str(file),
+                'AUGMENT.DEEPAUGMENT.INPUT_SIZE', '64',
+                'AUGMENT.DEEPAUGMENT.RESAMPLE_SCOPE', 'batch',
+                'AUGMENT.DEEPAUGMENT.RESAMPLE_PROB', '1.0',
+                'AUGMENT.RANDOM_TEXTURE.PROB', '0.0',
+                'AUGMENT.DEEPAUGMENT.PROB', '0.0')
+            da = OnlineDeepAugmentor(
+                str(file), 0.0, 'cpu', 64, resample_scope='batch',
+                skip_global_flip=True, shift_only=False)
+            sa = OnlineStyleAugmentor(device='cpu')
+            pipeline = StyleBeforeAugment(c, sa, da, workers=1,
+                                          device='cpu', seed=10)
+            try:
+                batch = torch.randint(256, (2, 3, 64, 64), dtype=torch.uint8)
+                boxes = torch.tensor([[4., 8., 50., 49.]]).repeat(2, 1)
+                surfaces = torch.zeros((2, 64, 64), dtype=torch.uint8)
+                surfaces[:, 8:30, 8:30] = 1
+                surfaces[:, 32:58, 32:58] = 2
+                keypoints = torch.tensor(
+                    [[[0.4, 0.4], [0.7, 0.7], [0.2, 0.2], [0.5, 0.5],
+                      [0.3, 0.3], [0.6, 0.6], [0.45, 0.55], [0.55, 0.45],
+                      [0.35, 0.65], [0.65, 0.35], [0.5, 0.1]]],
+                    dtype=torch.float32).repeat(2, 1, 1)
+                out, targets = next(iter(pipeline.wrap([
+                    (batch, {'boundingbox': boxes,
+                             'surface_map': surfaces,
+                             'keypoints': keypoints})])))
+                self.assertEqual(out.dtype, torch.float32)
+                self.assertTrue(torch.isfinite(out).all())
+                self.assertNotIn('surface_map', targets)
+                stats = pipeline.stats_since_reset()
+                self.assertEqual(stats['images'], 2)
+                self.assertIn(stats['triggered'], (0, 1, 2))
+                self.assertIn('stack_any_rate', stats)
+                self.assertIn('saturation_rate', stats)
+            finally:
+                pipeline.close()
+
     def test_viz_state_isolation(self):
         from utils import tb_figures
         with tempfile.TemporaryDirectory() as tmp:

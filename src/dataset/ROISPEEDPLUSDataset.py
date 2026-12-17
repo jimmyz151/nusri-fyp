@@ -57,11 +57,17 @@ class ROISPEEDPLUSDataset(SPEEDPLUSDataset):
                 "bbox = 11-keypoint min/max); the mask / annotation-box RoI "
                 "has been removed")
 
-        # Legrand surface masks are read only on the synthetic training split
-        # and only when the training-only consistency loss is enabled.
+        # Legrand surface masks are read only on the synthetic training split,
+        # and only when a training-side mask consumer (consistency loss or D2
+        # local exposure) is enabled.  Validation and test never load masks.
+        self.local_exposure = bool(
+            self.is_train
+            and getattr(cfg, 'LOCAL_EXPOSURE', None) is not None
+            and cfg.LOCAL_EXPOSURE.ENABLE)
+        self.consistency_enabled = bool(self.is_train and cfg.CONSISTENCY.ENABLE)
         self.surface_mask_dir = None
         self.surface_purity = None
-        if self.is_train and cfg.CONSISTENCY.ENABLE:
+        if self.consistency_enabled or self.local_exposure:
             mask_dir = str(cfg.DATASET.SURFACE_MASK_DIR)
             if not isabs(mask_dir):
                 mask_dir = join(cfg.DATASET.ROOT, mask_dir)
@@ -158,12 +164,32 @@ class ROISPEEDPLUSDataset(SPEEDPLUSDataset):
             bbox_to_crop(bbox_px, affine, self.input_size),
             0.0, 1.0).astype(np.float32)
 
+        warped_surface = None
+        if self.surface_mask_dir is not None:
+            # Same RoI affine as RGB; nearest-neighbour to the 448 crop.
+            mask = load_surface_mask(
+                self.surface_mask_dir, self.csv.iloc[index, 0])
+            warped_surface = warp_surface_mask(
+                mask, affine, self.input_size, self.image_size)
+
         if self.transforms is not None:
-            transformed = self.transforms(
+            transform_kwargs = dict(
                 image=image_crop,
                 bboxes=[anno['boundingbox']],
                 class_labels=['tango'],
             )
+            d2_transform = getattr(
+                self.transforms, '_local_exposure_transform', None)
+            keypoints_crop_px = (
+                anno['keypoints'] * np.asarray(self.input_size, dtype=np.float32)
+            ).astype(np.float32)
+            if self.local_exposure and d2_transform is not None:
+                # Non-deferred path: D2 runs inside this Compose call.
+                transform_kwargs['surface_map'] = warped_surface
+                transform_kwargs['keypoints_px'] = keypoints_crop_px
+                transform_kwargs['sample_seed'] = int(
+                    np.random.randint(0, 2 ** 31 - 1))
+            transformed = self.transforms(**transform_kwargs)
             image_crop = transformed['image']
             # The bbox is only used to restrict the style/flare center; it is
             # not a loss target. Albumentations may drop it when the ROI
@@ -203,14 +229,13 @@ class ROISPEEDPLUSDataset(SPEEDPLUSDataset):
                         'only generates the heatmap target')
 
             if self.surface_mask_dir is not None:
-                # Same RoI affine as RGB; nearest-neighbour to 448, then one
-                # value per 16x16 patch (28x28 tokens, 0 = invalid/background).
-                mask = load_surface_mask(
-                    self.surface_mask_dir, self.csv.iloc[index, 0])
-                warped = warp_surface_mask(
-                    mask, affine, self.input_size, self.image_size)
-                tokens = surface_tokens_from_warped(
-                    warped, self.surface_purity)
-                targets['surface'] = torch.from_numpy(tokens)
+                if self.consistency_enabled:
+                    # One value per 16x16 patch (28x28 tokens, 0 = invalid).
+                    tokens = surface_tokens_from_warped(
+                        warped_surface, self.surface_purity)
+                    targets['surface'] = torch.from_numpy(tokens)
+                if self.local_exposure:
+                    targets['surface_map'] = torch.from_numpy(
+                        np.ascontiguousarray(warped_surface, dtype=np.uint8))
 
         return image_crop, targets

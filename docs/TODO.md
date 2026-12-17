@@ -1,82 +1,74 @@
 # zznet-S 现行任务单
 
-2026-12-15 · 只保留当前任务，完成即清出并归档到 [history/](history/)。研究协议见 [research-protocol.md](knowledge/research-protocol.md)，假设池见 [IDEAS.md](IDEAS.md)，实现审查与证据边界见 [review.md](review.md)。主配置 [../configs/active/zznet-S-baseline.yaml](../configs/active/zznet-S-baseline.yaml)，编排脚本 [../src/tools/zznet_s.py](../src/tools/zznet_s.py)。
+2026-12-17 · 只保留当前任务，完成即清出并归档到 [history/](history/)。研究协议见 [research-protocol.md](knowledge/research-protocol.md)，假设池见 [IDEAS.md](IDEAS.md)，实现审查与证据边界见 [review.md](review.md)。主配置 [../configs/active/zznet-S-baseline.yaml](../configs/active/zznet-S-baseline.yaml)，编排脚本 [../src/tools/zznet_s.py](../src/tools/zznet_s.py)。
 
-> **当前版本 `zznet_v1.1`**：冻结基线 `v1`（`zznet-S_baseline_v1_261213` 三 seed）＋ `noflip`（`AUGMENT.DEEPAUGMENT.SKIP_GLOBAL_FLIP=True`）＋ `shift`（`AUGMENT.DEEPAUGMENT.SHIFT_ONLY=False`），由单模型 `noflip_shift`（seed 2025）方向结果确定。阶段 0–3 已结项，记录见 [history/](history/)（[阶段 3 结项](history/TODO-zznet-S-stage3_261215.md)）。
+> **当前版本 `zznet_v1.1`**：冻结基线 `v1`（`zznet-S_baseline_v1_261213` 三 seed）＋ `noflip`（`AUGMENT.DEEPAUGMENT.SKIP_GLOBAL_FLIP=True`）＋ `shift`（`AUGMENT.DEEPAUGMENT.SHIFT_ONLY=False`），由单模型 `noflip_shift`（seed 2025）方向结果确定。阶段 0–3 已结项，记录见 [history/](history/)。K1 两臂（v1.6 / v1.7）已测，按 2026-12-17 决定暂停，不推进蒸馏变体，保留既有记录与权重；下一轮只做 **D2-A / D2-B**。
 
 ## 0 · 状态
 
 | 项目 | 状态 |
 | --- | --- |
 | 阶段 0–3 · 基线 / 协议 / 诊断 / 简单对照 | ✅ 已结项（[归档](history/INDEX.md)） |
-| 阶段 4 · 核心方法 | 🟡 C1/C2、N2-A（v1.4）、N3-A（v1.5）已否决关闭；K1-A（λ=0.1，v1.6）与 K1-B（λ=0.3，v1.7）训练及三域测试已完成：两臂 HIL 两域较 K0 退化，合成 `E_q*` 仅微幅改善、F30 持平，固定压力集 `missing`，暂记待判定 |
-| 阶段 5 · 确认性比较 | 🟡 `zznet_v1.1` 三 seed 测试已补齐：E_q* 2.9423° / 3.9679°（F30 0.816% / 1.230%），相对冻结基线 −4.7% / −2.3%；方法未锁定，正式确认待阶段 4 选定主假设 |
+| 阶段 4 · 核心方法 | 🟡 C1/C2、N2-A（v1.4）、N3-A（v1.5）已否决关闭；K1-A（v1.6）/ K1-B（v1.7）已测但暂停；当前主假设 **D2 几何感知局部曝光增强** 已实现代码、两份配置与离线诊断/P5/独立压力集工具，待执行诊断和确认训练 |
+| 阶段 5 · 确认性比较 | 🟡 `zznet_v1.1` 三 seed 测试已补齐：E_q* 2.9423° / 3.9679°（F30 0.816% / 1.230%），相对冻结基线 −4.7% / −2.3%；方法未锁定，正式确认待 D2 筛选后选定主假设 |
 | 阶段 6 · 泛化（协议 B、SHIRT、第二目标） | ⬜ |
 | 阶段 7 · 投稿 | ⬜ |
 
-## 1 · 当前任务：阶段 4 · L4 K1 弱增强集成教师普通热图蒸馏（两臂已测，待判定）
+## 1 · 当前任务：阶段 4 · D2 几何感知局部曝光增强（D2-A / D2-B）
 
-当前方法线版本 `zznet_v1.1`；上一轮已关闭方向：C1/C2 表面一致性、N2-A `mdfuse`、N3-A `msfuse2`（记录见 [history/](history/INDEX.md)）。K1 前置诊断与 λ 敏感性诊断已完成（结果见 `results/diagnostics/k1_precheck/`、`results/diagnostics/k1_lambda_sensitivity/`）；K1-A / K1-B 两臂已训练并完成三域全量测试（2026-12-17，结果见 [review.md](review.md) §阶段 4 L4 与各实验 `notes.md`）。
+基线固定为 `zznet_v1.1`（v1 + `noflip` + `shift`），保留 `ViT-S/16`、ViTPose 热图头、MSE、AdamW、30 轮 / batch 32、协议 A + 标准解算；**不改模型、损失、推理输入、11 点解码或 EPnP**。唯一主变量是训练期 D2 局部曝光增强，D2-A 与 D2-B 只差区域几何来源，不把 HIL 用于选择权重、种子或阈值，不覆盖已有实验。
 
-- 结果摘要（单模型 seed 2025，协议 A + 标准解算，`model_final`）：K1-A（v1.6）lightbox 3.0904° / sunlamp 4.2196° / synthetic 0.5667°，F30 68/44/3；K1-B（v1.7）3.0093° / 3.8824° / 0.5685°，F30 61/39/3；K0（v1.1 seed 2025）2.8151° / 3.7980° / 0.5787°，F30 50/29/3。
-- 两臂 HIL 两域较 K0 均退化（`E_pose*`/`E_t*`/`F30` 同步变差），干净合成 `E_q*` 仅微幅改善（−0.012° / −0.010°）、`fail30` 持平；相对 v1.1 三 seed 均值 K1-B lightbox +0.067°、sunlamp −0.086°，方向不一致。两臂推理成本与 v1.1 相同（22,725,003 / 48.070G，时延 `missing`）。
-- 固定压力集（`diag_s1.py` / `diag_nearside.py`）未跑：`missing`。按预登记否决条件“合成验证集或固定合成压力集的 `E_q*`/`fail30` 无改善或劣于 K0”与“只改善干净合成而未改善固定压力集”，当前证据不支持推进 K1；待用户确认关闭 K1，或补跑固定压力集后再判定，不调 λ 重试、不推进多 seed。
+| 臂 | 配置 | EXP_NAME（待确认训练） | REGION | GPU | 角色 |
+| --- | --- | --- | --- | ---: | --- |
+| D2-A | `configs/active/zznet-S-d2a-random-exposure.yaml` | `zznet-S_baseline_v1.8_d2a_261217_seed2025` | `random`：可见机身内低频随机场，面积/角色/曝光参数与 D2-B 配对 | 0 | 随机区域对照 |
+| D2-B | `configs/active/zznet-S-d2b-surface-exposure.yaml` | `zznet-S_baseline_v1.9_d2b_261217_seed2025` | `surface`：对齐 Legrand 物理表面掩码 | 1 | **主实验** |
 
-本轮按已确认设置两组**同时训练**（单卡独立进程，DDP 关闭，seed 2025，30 epochs，batch 32，`model_final`，协议 A + 标准解算不变）：
+共同设置：首轮 `PROB 0.3`、每次 1–2 个区域、最小有效面积 2% RoI、阴影增益 0.25–0.65、高光增益 1.4–2.5、高光偏置 0.05–0.20、Gamma 0.8–1.2、边界平滑 σ=3–6 px；另加方向约束 `DIRECTION_RAMP 0.25`（统一光照方向下高光偏向受光侧、阴影偏向背光侧）。区域采样与曝光参数使用独立 RNG 子流，D2-A/B 共用同一逐图种子，区域数、角色、曝光参数和面积严格配对；D2-A 不沿用旧的整图旋转/平移/回卷控制。记录饱和率、欠曝率、梯度能量保留率、关键点邻域受损/覆盖计数、区域形态（紧致度/连通域/边界）与增强叠加统计。
 
-| 臂 | 配置 | EXP_NAME | λ | GPU | 角色 |
-| --- | --- | --- | ---: | ---: | --- |
-| K1-A | `configs/active/zznet-S-k1-kd.yaml` | `zznet-S_baseline_v1.6_k1kd_261217_seed2025` | 0.1 | 0 | 蒸馏强度对照 |
-| K1-B | `configs/active/zznet-S-k1-kd03.yaml` | `zznet-S_baseline_v1.7_k1kd03_261217_seed2025` | 0.3 | 1 | **主实验** |
-
-两臂除 `λ`、EXP_NAME 与各自配置/输出路径外完全相同：同学生初始化（官方 DeiT III-S/16，seed 2025）、三教师 v1.1 seed 2025/2026/2027、完整 v1.1 增强、优化器/学习率/轮数/batch 一致；不增加动态 λ、warmup 蒸馏、门控或其他变量；不追加其他 λ 扫描。训练记录 GT/KD loss、有效梯度变化（epoch 1/2/30 固定 batch）、梯度裁剪比例、峰值显存、时延与增强计数。固定合成压力集入口已登记：`src/tools/diag_lib.py --arm k1kd`（K1-A）与 `--arm k1kd03`（K1-B，别名 `k1b`）。
-
-- [x] K1-A / K1-B 训练完成并保留 `model_final.pth.tar`；三域全量测试已完成（2026-12-17，按用户要求两臂并行跑完三域，HIL 两域属开发域、不作为调参依据）。
-- [ ] 固定压力集未跑（`missing`）：待用户确认是补跑 `diag_s1.py` / `diag_nearside.py` 后再判定，还是直接关闭 K1。
-- [ ] 若判定 K1 正向，再补登记并执行等训练成本纯 GT 对照与 K5 单教师对照后再归因，不通过 HIL 调参；当前不推进多 seed、不调 λ。
-- [ ] 不覆盖任何已有实验；不改 `README.md`。
-
-**种子策略**　方法筛选阶段每个 arm 先做单模型（seed 2025）验证，按单模型结果判断方向，不提前补第二/第三个种子；方法锁定后再统一安排多 seed 确认（正式比较用相同 3 个种子，核心结论预先安排 5 个），届时补跑缺失种子，不覆盖已有单模型记录。
+- [x] 代码与配置：`LOCAL_EXPOSURE` 默认关闭、校验、对齐掩码读取、`src/dataset/transforms/local_exposure.py`、worker/训练统计日志（TensorBoard 与 epoch 日志），旧 v1.1 路径保持不变。
+- [x] 诊断工具：`src/tools/audit_d2.py`（回归/掩码/配对公平性/形态/机制/开销）、`src/tools/diag_p5_illumination.py`（冻结 v1.1 模型上真实表面曝光与随机区域曝光对**未扰动关键点**的影响）、`src/tools/diag_d2_stress.py`（独立 2048 帧压力集 manifest 与两套压力集方向一致性评估）。
+- [ ] 离线审计、P5 与独立压力集 manifest 尚未实际运行（本轮只写代码，不启动训练/评测）。运行顺序：
 
 ```bash
 set -euo pipefail
 cd /opt/data/private/zznet
 export PY=/opt/data/private/venvs/zz_fyp/bin/python
-export CUDA_VISIBLE_DEVICES=0 PYTHONUNBUFFERED=1 MPLCONFIGDIR=/tmp/mpl
-export PYTHONPATH="$PWD/src:$PWD/src/style-augmentation-master/style-augmentation-master"
+export PYTHONPATH="$PWD/src:$PWD/src/tools:$PWD/src/style-augmentation-master/style-augmentation-master"
+export MPLCONFIGDIR=/tmp/mpl
 unset LD_LIBRARY_PATH
-run_s() { "$PY" src/tools/zznet_s.py "$@"; }
 
-# K1 前置诊断与 λ 敏感性诊断（已完成，仅作命令参考）
-$PY src/tools/diag_k1_precheck.py --cfg configs/active/zznet-S-k1-kd.yaml \
-  --frames 512 --grad-frames 32 --out results/diagnostics/k1_precheck
-$PY src/tools/diag_k1_lambda.py --cfg configs/active/zznet-S-k1-kd.yaml \
-  --precheck-dir results/diagnostics/k1_precheck \
-  --out results/diagnostics/k1_lambda_sensitivity
+# 1) 训练前 D2 审计（只读合成训练集聚合 JSON，不训练）
+$PY src/tools/audit_d2.py --frames 512 --seed 20261217 \
+  --out results/diagnostics/d2_audit/audit.json
 
-# K1-A（GPU 0，λ=0.1，强度对照；已启动）
-CUDA_VISIBLE_DEVICES=0 $PY src/train.py --cfg configs/active/zznet-S-k1-kd.yaml \
-  AUTO_RESUME False VERBOSE True
+# 2) P5 冻结 v1.1 光照敏感性诊断（只读合成数据，不训练）
+CUDA_VISIBLE_DEVICES=0 $PY src/tools/diag_p5_illumination.py \
+  --arm noflip_shift --seed 2025 --frames 512 --device cuda:0 \
+  --out results/diagnostics/p5_illumination
 
-# K1-B（GPU 1，λ=0.3，主实验；已启动）
-CUDA_VISIBLE_DEVICES=1 $PY src/train.py --cfg configs/active/zznet-S-k1-kd03.yaml \
-  AUTO_RESUME False VERBOSE True
-
-# 三域测试（已完成：v1.6 / v1.7 × lightbox / sunlamp / synthetic 全量，单卡独立进程并行）
-# 命令形式：$PY src/tools/test.py --cfg <cfg> EXP_NAME <EXP> VERBOSE True TEST.TEST_CSV <domain csv>
-
-# 固定压力集（未跑；待确认后执行，cuda:0 / cuda:1 并行）
-$PY src/tools/diag_s1.py --seed 2025 --arm k1kd --out results/diagnostics/s1_k1a
-$PY src/tools/diag_s1.py --seed 2025 --arm k1kd03 --out results/diagnostics/s1_k1b
-$PY src/tools/diag_nearside.py stress --seeds 2025 --arm k1kd \
-  --manifest results/diagnostics/nearside_stress/manifest.json \
-  --condition overexpose_shadow --frames 2048 --device cuda:0 \
-  --out results/diagnostics/nearside_stress_k1a
-$PY src/tools/diag_nearside.py stress --seeds 2025 --arm k1kd03 \
-  --manifest results/diagnostics/nearside_stress/manifest.json \
-  --condition overexpose_shadow --frames 2048 --device cuda:1 \
-  --out results/diagnostics/nearside_stress_k1b
+# 3) 构建独立压力集（排除已有 512 帧与 2048 帧 manifest；不覆盖旧文件）
+$PY src/tools/diag_d2_stress.py build \
+  --out results/diagnostics/d2_independent_stress
 ```
+
+- [ ] 审计门槛：回归路径不变；软掩码支撑外像素改动为 0；同 seed 逐位可复现；A/B 触发、区域数、角色、曝光参数一致；扰动面积与所选物理表面面积相等，D2-A 仅落在可见机身前景内；val/test 不读取掩码。全部通过后再决定是否启动训练；否则只修实现，不带诊断问题进入训练。
+- [ ] P5 判读：主看未扰动关键点的 `DARK` 误差变化（逐帧配对 bootstrap）与完整帧 `E_q*`/`fail30`，并比较 `surface` 与 `random` 在相同面积、强度、区域数下的差异；P5 仅诊断，不据 HIL 调参。
+- [ ] 经用户确认后按单模型 seed 2025、30 轮、batch 32、`model_final.pth.tar` 并行训练两臂（单卡独立进程，DDP 关闭）：
+
+```bash
+CUDA_VISIBLE_DEVICES=0 $PY src/train.py --cfg configs/active/zznet-S-d2a-random-exposure.yaml \
+  AUTO_RESUME False VERBOSE True
+CUDA_VISIBLE_DEVICES=1 $PY src/train.py --cfg configs/active/zznet-S-d2b-surface-exposure.yaml \
+  AUTO_RESUME False VERBOSE True
+```
+
+**预登记筛选口径**
+
+- **主要判据（两套压力集方向一致性）**：在既有 2048 帧 `overexpose_shadow` 集与新建独立 2048 帧多边形高光 + 旋转椭圆阴影集上，D2 相对 `zznet_v1.1`（同 seed 2025）逐帧配对 bootstrap `E_q*` 差值均为负、`fail30` 计数均不增加；D2-B 相对 D2-A 同样检查两套压力集方向一致性，用于判断“真实表面几何”是否提供额外价值。只在一套压力集改善或方向相反，不推进主方法；两臂相近时只能主张局部曝光增强本身有效。
+- **期望目标（保留但非主门槛）**：既有 2048 压力集 `fail30 ≤20`（v1.1 为 27）、近侧视 `fail30 ≤6`（v1.1 为 9）；synthetic 全量 `E_q* ≤0.59°`（v1.1 0.5787°）。若方向一致性通过但未达期望目标，如实记录差距，不据 HIL 倒推。
+- **主表报告**：锁定后固定权重一次性报告 lightbox / sunlamp / synthetic 全量与 `E_q*`、`E_t*`、`E_pose*`、`fail30`、`Params/FLOPs/时延`；方法锁定前不查看 HIL，不按 HIL 选权重、种子、epoch 或阈值。推理成本与 v1.1 相同（22,725,003 参数 / 48,070,150,144 FLOPs，时延 `missing`）。
+- **否决条件**：离线审计或路径隔离失败；两套压力集方向不一致；只改善干净合成而未改善压力集；D2-B 与 D2-A 无差异且仅由普通曝光/颜色增强解释；推理协议或成本发生未申报变化。任一成立即记录负结果并关闭 D2，不追加参数扫描。
+- **种子策略**：方法筛选只用单模型（seed 2025）判方向；锁定后再统一做多 seed 确认（正式比较同 3 seed，核心结论预排 5），不覆盖单模型记录。
 
 ## 2 · 后续阶段
 
@@ -84,7 +76,7 @@ $PY src/tools/diag_nearside.py stress --seeds 2025 --arm k1kd03 \
 
 | 阶段 | 工作 |
 | --- | --- |
-| 4 · 核心方法 | 从 IDEAS 选一个可证伪主假设，先做最小对照再决定是否全量 |
+| 4 · 核心方法 | 完成 D2 离线诊断与两臂筛选，据方向一致性决定是否锁定 |
 | 5 · 确认性比较 | 方法锁定并冻结版本后统一做多 seed 确认，再跑主表、消融、效率、修复与新增失败、困难案例与负结果 |
 | 6 · 泛化 | 先协议 B 与 SHIRT，再按论文主张选择协议 C 与第二目标 |
 | 7 · 投稿 | 航天应用方向补检测、轨迹与工程约束；视觉方向补跨目标、机制与同预算强对照 |
@@ -95,6 +87,9 @@ $PY src/tools/diag_nearside.py stress --seeds 2025 --arm k1kd03 \
 
 | 组 | 改动 | 需要排除的解释 |
 | --- | --- | --- |
+| D2-A | 可见机身内低频随机场区域，面积/强度/区域数配对 | 普通局部曝光/颜色增强的收益 |
+| D2-B | 对齐物理表面掩码的区域曝光 | 真实几何相对随机区域的额外价值 |
+| P5 | 冻结 v1.1 模型光照敏感性诊断 | 判断表面/随机曝光对未扰动关键点的影响机制 |
 | C1 / C2 | 简单强对照、单项核心方法 | 额外参数、增加训练视图、普通难例加权是否足够 |
 | C3 | 核心方法去除关键结构或置乱语义 | 几何先验是否真的参与改进 |
 | C4 | 仅组合单独有效且作用互补的两项 | 2×2 交互，单独报告训练开销 |
@@ -107,7 +102,7 @@ set -euo pipefail
 cd /opt/data/private/zznet
 export PY=/opt/data/private/venvs/zz_fyp/bin/python
 export CUDA_VISIBLE_DEVICES=0 PYTHONUNBUFFERED=1 MPLCONFIGDIR=/tmp/mpl
-export PYTHONPATH="$PWD/src:$PWD/src/style-augmentation-master/style-augmentation-master"
+export PYTHONPATH="$PWD/src:$PWD/src/tools:$PWD/src/style-augmentation-master/style-augmentation-master"
 unset LD_LIBRARY_PATH
 run_s() { "$PY" src/tools/zznet_s.py "$@"; }
 ```

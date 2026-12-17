@@ -229,6 +229,39 @@ _C.CONSISTENCY.GAIN_MAX = 1.4
 _C.CONSISTENCY.EPS = 1e-6                                   # Cosine-normalization epsilon
 
 # ------------------------------------------------------------------------------ #
+# D2 local exposure augmentation (training only, off by default)
+# ------------------------------------------------------------------------------ #
+# Simulates extreme illumination differences between visible physical surfaces
+# (D2-B, Legrand mask aligned to the RoI crop) or area-matched random regions
+# inside the visible body (D2-A, low-frequency random field).  The two arms
+# share independent region/exposure RNG substreams for paired fairness.
+_C.LOCAL_EXPOSURE = CN()
+_C.LOCAL_EXPOSURE.ENABLE = False                            # False keeps the v1.1 path bit-identical
+_C.LOCAL_EXPOSURE.REGION = 'surface'                        # 'surface' = D2-B; 'random' = D2-A
+_C.LOCAL_EXPOSURE.PROB = 0.3                                # Per-image trigger probability
+_C.LOCAL_EXPOSURE.MIN_REGIONS = 1                           # Minimum perturbed regions per triggered image
+_C.LOCAL_EXPOSURE.MAX_REGIONS = 2                           # Maximum perturbed regions per triggered image
+_C.LOCAL_EXPOSURE.MIN_AREA = 0.02                           # Minimum valid surface area / RoI area
+_C.LOCAL_EXPOSURE.SHADOW_GAIN_MIN = 0.25                    # Shadow gain g: I' = clip(g I^gamma + b, 0, 1)
+_C.LOCAL_EXPOSURE.SHADOW_GAIN_MAX = 0.65
+_C.LOCAL_EXPOSURE.HIGHLIGHT_GAIN_MIN = 1.4                   # Highlight gain range
+_C.LOCAL_EXPOSURE.HIGHLIGHT_GAIN_MAX = 2.5
+_C.LOCAL_EXPOSURE.HIGHLIGHT_BIAS_MIN = 0.05                 # Highlight bias range
+_C.LOCAL_EXPOSURE.HIGHLIGHT_BIAS_MAX = 0.20
+_C.LOCAL_EXPOSURE.GAMMA_MIN = 0.8                           # Exposure gamma range
+_C.LOCAL_EXPOSURE.GAMMA_MAX = 1.2
+_C.LOCAL_EXPOSURE.SIGMA_MIN = 3.0                           # Soft mask boundary Gaussian sigma [px]
+_C.LOCAL_EXPOSURE.SIGMA_MAX = 6.0
+_C.LOCAL_EXPOSURE.DIRECTION_RAMP = 0.25                     # Directional weighting inside each soft mask [0, 1)
+_C.LOCAL_EXPOSURE.FIELD_SIGMA_MIN = 24.0                    # D2-A low-frequency random field sigma [px]
+_C.LOCAL_EXPOSURE.FIELD_SIGMA_MAX = 64.0
+_C.LOCAL_EXPOSURE.SATURATION_THRESHOLD = 0.98               # Pixel value >= threshold counts as saturated
+_C.LOCAL_EXPOSURE.UNDEREXPOSURE_THRESHOLD = 0.02            # Pixel value <= threshold counts as under-exposed
+_C.LOCAL_EXPOSURE.KEYPOINT_RADIUS = 8.0                     # Keypoint neighbourhood radius [crop px]
+_C.LOCAL_EXPOSURE.KEYPOINT_DAMAGE_SHARE = 0.5               # Saturated/under-exposed share that marks a damaged neighbourhood
+_C.LOCAL_EXPOSURE.GRADIENT_DAMAGE_RATIO = 0.5               # Gradient energy retention below this marks a damaged neighbourhood
+
+# ------------------------------------------------------------------------------ #
 # K1 weak-teacher / strong-student heatmap distillation (research only, off by default)
 # ------------------------------------------------------------------------------ #
 _C.DISTILL = CN()
@@ -473,6 +506,47 @@ def update_config(cfg, args):
         raise ValueError('CONSISTENCY.ENABLE requires MODE research')
     if cons.ENABLE and not str(cfg.DATASET.SURFACE_MASK_DIR):
         raise ValueError('CONSISTENCY.ENABLE requires DATASET.SURFACE_MASK_DIR')
+
+    le = cfg.LOCAL_EXPOSURE
+    if not isinstance(le.ENABLE, bool):
+        raise ValueError('LOCAL_EXPOSURE.ENABLE must be boolean')
+    if str(le.REGION) not in ('surface', 'random'):
+        raise ValueError("LOCAL_EXPOSURE.REGION must be 'surface' or 'random'")
+    if not 0.0 <= float(le.PROB) <= 1.0:
+        raise ValueError('LOCAL_EXPOSURE.PROB must be in [0, 1]')
+    min_regions, max_regions = int(le.MIN_REGIONS), int(le.MAX_REGIONS)
+    if not 1 <= min_regions <= max_regions <= 2:
+        raise ValueError('LOCAL_EXPOSURE requires 1 <= MIN_REGIONS <= MAX_REGIONS <= 2')
+    if not 0.0 < float(le.MIN_AREA) < 1.0:
+        raise ValueError('LOCAL_EXPOSURE.MIN_AREA must be in (0, 1)')
+    if not 0.0 < float(le.SHADOW_GAIN_MIN) <= float(le.SHADOW_GAIN_MAX) <= 1.0:
+        raise ValueError('LOCAL_EXPOSURE shadow gain must satisfy 0 < MIN <= MAX <= 1')
+    if not 1.0 <= float(le.HIGHLIGHT_GAIN_MIN) <= float(le.HIGHLIGHT_GAIN_MAX):
+        raise ValueError('LOCAL_EXPOSURE highlight gain must satisfy 1 <= MIN <= MAX')
+    if not 0.0 <= float(le.HIGHLIGHT_BIAS_MIN) <= float(le.HIGHLIGHT_BIAS_MAX) <= 1.0:
+        raise ValueError('LOCAL_EXPOSURE highlight bias must satisfy 0 <= MIN <= MAX <= 1')
+    if not 0.0 < float(le.GAMMA_MIN) <= float(le.GAMMA_MAX):
+        raise ValueError('LOCAL_EXPOSURE gamma must satisfy 0 < MIN <= MAX')
+    if not 0.0 < float(le.SIGMA_MIN) <= float(le.SIGMA_MAX):
+        raise ValueError('LOCAL_EXPOSURE sigma must satisfy 0 < MIN <= MAX')
+    if not 0.0 <= float(le.DIRECTION_RAMP) < 1.0:
+        raise ValueError('LOCAL_EXPOSURE.DIRECTION_RAMP must be in [0, 1)')
+    if not 0.0 < float(le.FIELD_SIGMA_MIN) <= float(le.FIELD_SIGMA_MAX):
+        raise ValueError('LOCAL_EXPOSURE field sigma must satisfy 0 < MIN <= MAX')
+    if not 0.0 < float(le.SATURATION_THRESHOLD) <= 1.0:
+        raise ValueError('LOCAL_EXPOSURE.SATURATION_THRESHOLD must be in (0, 1]')
+    if not 0.0 <= float(le.UNDEREXPOSURE_THRESHOLD) < 1.0:
+        raise ValueError('LOCAL_EXPOSURE.UNDEREXPOSURE_THRESHOLD must be in [0, 1)')
+    if float(le.UNDEREXPOSURE_THRESHOLD) >= float(le.SATURATION_THRESHOLD):
+        raise ValueError('LOCAL_EXPOSURE thresholds must satisfy UNDEREXPOSURE < SATURATION')
+    if not 0.0 < float(le.KEYPOINT_RADIUS) <= 64.0:
+        raise ValueError('LOCAL_EXPOSURE.KEYPOINT_RADIUS must be in (0, 64]')
+    if not 0.0 < float(le.KEYPOINT_DAMAGE_SHARE) <= 1.0:
+        raise ValueError('LOCAL_EXPOSURE.KEYPOINT_DAMAGE_SHARE must be in (0, 1]')
+    if not 0.0 < float(le.GRADIENT_DAMAGE_RATIO) <= 1.0:
+        raise ValueError('LOCAL_EXPOSURE.GRADIENT_DAMAGE_RATIO must be in (0, 1]')
+    if le.ENABLE and not str(cfg.DATASET.SURFACE_MASK_DIR):
+        raise ValueError('LOCAL_EXPOSURE.ENABLE requires DATASET.SURFACE_MASK_DIR')
 
     dist = cfg.DISTILL
     if not isinstance(dist.ENABLE, bool):

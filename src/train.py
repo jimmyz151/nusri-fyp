@@ -82,6 +82,21 @@ TB_KEY_TAGS = frozenset({
     'train/roi_outside',
     'augment/cae_images',
     'augment/cae_option5',
+    'augment/d2_trigger_rate',
+    'augment/d2_saturation_rate',
+    'augment/d2_underexposure_rate',
+    'augment/d2_gradient_retention',
+    'augment/d2_keypoint_damage',
+    'augment/d2_keypoint_touched',
+    'augment/d2_region_area_frac',
+    'augment/d2_region_compactness',
+    'augment/d2_region_components',
+    'augment/d2_stack_style_rate',
+    'augment/d2_stack_deepaug_rate',
+    'augment/d2_stack_rcmix_rate',
+    'augment/d2_stack_any_rate',
+    'augment/d2_direction_violation_rate',
+    'augment/d2_outside_support_changed_px',
     # 训练内 target-domain probe（只在开启时出现，属监控值）
     'probe/final_pose',
     'probe/heat_eR',
@@ -524,6 +539,8 @@ def main_worker(gpu, ngpus_per_node, args, output_dir, log_dir):
         if cfg.AUGMENT.APPLY_RANDOM_CONV and not cfg.AUGMENT.RANDCONV_FIRST:
             order.append('RC_mix' if cfg.AUGMENT.RANDCONV_MIX else 'RandConv')
         order.append('pixel augmentations')
+        if getattr(getattr(cfg, 'LOCAL_EXPOSURE', None), 'ENABLE', False):
+            order.append('local exposure ({})'.format(cfg.LOCAL_EXPOSURE.REGION))
         order.append('normalization')
         if style_augmentor is not None:
             order.append('online style')
@@ -623,6 +640,38 @@ def main_worker(gpu, ngpus_per_node, args, output_dir, log_dir):
             _tb_add(tb_writer, 'augment/cae_images', counts.sum(), epoch+1)
             _tb_add(tb_writer, 'augment/cae_option5', counts[5], epoch+1)
             counts.fill(0)
+        if style_pipeline is not None and hasattr(style_pipeline, 'stats_since_reset'):
+            d2_stats = style_pipeline.stats_since_reset()
+            if d2_stats:
+                logger.info(
+                    'D2 local exposure: triggered %d/%d (%.3f), sat %.4f, '
+                    'under %.4f, grad_ret %.4f, kp_damaged %.3f, stack(any) %.3f',
+                    d2_stats['triggered'], d2_stats['images'],
+                    d2_stats['trigger_rate'], d2_stats['saturation_rate'],
+                    d2_stats['underexposure_rate'],
+                    d2_stats['gradient_energy_retention'],
+                    d2_stats['keypoint_damage_count'],
+                    d2_stats['stack_any_rate'])
+                for tag, key in (
+                    ('augment/d2_trigger_rate', 'trigger_rate'),
+                    ('augment/d2_saturation_rate', 'saturation_rate'),
+                    ('augment/d2_underexposure_rate', 'underexposure_rate'),
+                    ('augment/d2_gradient_retention', 'gradient_energy_retention'),
+                    ('augment/d2_keypoint_damage', 'keypoint_damage_count'),
+                    ('augment/d2_keypoint_touched', 'keypoint_touched_count'),
+                    ('augment/d2_region_area_frac', 'region_area_frac'),
+                    ('augment/d2_region_compactness', 'region_compactness'),
+                    ('augment/d2_region_components', 'region_components'),
+                    ('augment/d2_stack_style_rate', 'stack_style_rate'),
+                    ('augment/d2_stack_deepaug_rate', 'stack_deepaug_rate'),
+                    ('augment/d2_stack_rcmix_rate', 'stack_rcmix_rate'),
+                    ('augment/d2_stack_any_rate', 'stack_any_rate'),
+                    ('augment/d2_direction_violation_rate',
+                     'direction_violation_rate'),
+                    ('augment/d2_outside_support_changed_px',
+                     'outside_support_changed_px'),
+                ):
+                    _tb_add(tb_writer, tag, d2_stats.get(key, 0.0), epoch+1)
         for name, value in train_losses.items():
             _tb_add(tb_writer, f'train/{name}', value, epoch+1)
 

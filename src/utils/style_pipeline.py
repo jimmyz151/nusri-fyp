@@ -24,18 +24,21 @@ import torch
 from dataset.transforms import build_transforms
 
 _WORKER_TRANSFORMS = None
+_WORKER_D2 = None
 
 
 def _init_worker(cfg):
-    global _WORKER_TRANSFORMS
+    global _WORKER_TRANSFORMS, _WORKER_D2
     # 每个增强子进程只用一个线程：否则 OpenCV/torch 会在每个进程内开满线程，
     # 与 DataLoader worker、其他 rank 严重超订，反而拖慢整体吞吐。
     cv2.setNumThreads(1)
     torch.set_num_threads(1)
     _WORKER_TRANSFORMS = build_transforms(cfg, is_train=True, defer_online=False)
+    _WORKER_D2 = getattr(_WORKER_TRANSFORMS, '_local_exposure_transform', None)
 
 
-def _augment_one(image, box, scale, seed):
+def _augment_one(image, box, scale, seed, surface_map=None, keypoints_px=None,
+                 stack_context=None):
     # 逐图设种：像素增强流只由 (cfg.SEED, batch, 图内序号) 决定，与进程池
     # 的调度顺序无关；同一 seed 可复现，不同 seed 的增强流相互独立。
     random.seed(seed)
@@ -43,12 +46,25 @@ def _augment_one(image, box, scale, seed):
     cv2.setRNGSeed(seed)
     # image 为 CHW uint8；转置放在 worker 内，避免主线程为整批再拷一份 HWC。
     image = np.ascontiguousarray(image.transpose(1, 2, 0))
-    transformed = _WORKER_TRANSFORMS(
+    kwargs = dict(
         image=image,
         bboxes=[box / scale],
         class_labels=['tango'],
     )
-    return transformed['image'], np.asarray(transformed['bboxes'][0], dtype=np.float32) * scale
+    if _WORKER_D2 is not None:
+        kwargs.update(
+            surface_map=surface_map,
+            keypoints_px=keypoints_px,
+            sample_seed=int(seed),
+        )
+    transformed = _WORKER_TRANSFORMS(**kwargs)
+    stats = None
+    if _WORKER_D2 is not None and _WORKER_D2.last_stats is not None:
+        stats = dict(_WORKER_D2.last_stats)
+    payload = {'d2': stats, 'stack': stack_context}
+    return (transformed['image'],
+            np.asarray(transformed['bboxes'][0], dtype=np.float32) * scale,
+            payload)
 
 
 def _noop(_token):
@@ -76,6 +92,10 @@ class StyleBeforeAugment:
         self.randconv_first = bool(cfg.AUGMENT.RANDCONV_FIRST)
         self.randconv_mix = bool(cfg.AUGMENT.RANDCONV_MIX)
         self.randconv_prob = float(cfg.AUGMENT.RANDOM_CONV_PROB)
+        self.d2_enabled = bool(
+            getattr(cfg, 'LOCAL_EXPOSURE', None) is not None
+            and cfg.LOCAL_EXPOSURE.ENABLE)
+        self._reset_d2_stats()
         self.randconv = None
         # 旧核仍走 albumentations。RC_mix 在本流水线里做，不进像素 worker。
         if self.randconv_first and not self.randconv_mix:
@@ -115,6 +135,91 @@ class StyleBeforeAugment:
 
     def _image_seed(self, batch_idx, index):
         return (self.seed * 1000003 + batch_idx * 4096 + index) % (2 ** 31)
+
+    def _reset_d2_stats(self):
+        self._d2_stats = {
+            'images': 0, 'triggered': 0, 'sums': {},
+            'stack': {'style': 0, 'deepaug': 0, 'rcmix': 0, 'any': 0,
+                      'hist': [0, 0, 0, 0]},
+        }
+
+    def _accumulate_stats(self, results):
+        d2_stats = self._d2_stats if hasattr(self, '_d2_stats') else None
+        if d2_stats is None:
+            return
+        numeric_keys = (
+            'region_count', 'region_area_frac', 'support_area_frac',
+            'saturation_rate', 'underexposure_rate',
+            'saturation_rate_support', 'underexposure_rate_support',
+            'gradient_energy_retention', 'keypoint_damaged_count',
+            'keypoint_touched_count', 'keypoint_damage_count',
+            'region_compactness_mean', 'region_components_mean',
+            'outside_support_changed_px', 'area_shortfall_px',
+            'direction_violation',
+        )
+        for _, _, payload in results:
+            d2_stats['images'] += 1
+            payload = payload or {}
+            stats = payload.get('d2')
+            if not stats or not stats.get('triggered'):
+                continue
+            d2_stats['triggered'] += 1
+            sums = d2_stats['sums']
+            for key in numeric_keys:
+                value = stats.get(key, 0.0)
+                if key == 'direction_violation':
+                    value = 0.0 if stats.get('direction_constraint_ok', True) else 1.0
+                sums[key] = float(sums.get(key, 0.0)) + float(value)
+            stack = payload.get('stack') or {}
+            style = bool(stack.get('style', False))
+            deepaug = bool(stack.get('deepaug', False))
+            rcmix = bool(stack.get('rcmix', False))
+            d2_stats['stack']['style'] += int(style)
+            d2_stats['stack']['deepaug'] += int(deepaug)
+            d2_stats['stack']['rcmix'] += int(rcmix)
+            active = int(style) + int(deepaug) + int(rcmix)
+            d2_stats['stack']['any'] += int(active > 0)
+            d2_stats['stack']['hist'][min(3, active)] += 1
+
+    def stats_since_reset(self):
+        """Return aggregated D2 statistics for the finished epoch."""
+        if not self.d2_enabled or not hasattr(self, '_d2_stats'):
+            return {}
+        d2_stats = self._d2_stats
+        images = int(d2_stats['images'])
+        triggered = int(d2_stats['triggered'])
+        sums = d2_stats['sums']
+        mean = lambda key: (sums.get(key, 0.0) / triggered
+                            if triggered else 0.0)
+        stack = d2_stats['stack']
+        out = {
+            'images': images,
+            'triggered': triggered,
+            'trigger_rate': float(triggered / images) if images else 0.0,
+            'saturation_rate': mean('saturation_rate'),
+            'underexposure_rate': mean('underexposure_rate'),
+            'gradient_energy_retention': mean('gradient_energy_retention'),
+            'keypoint_damage_count': mean('keypoint_damage_count'),
+            'keypoint_touched_count': mean('keypoint_touched_count'),
+            'region_compactness': mean('region_compactness_mean'),
+            'region_components': mean('region_components_mean'),
+            'region_area_frac': mean('region_area_frac'),
+            'support_area_frac': mean('support_area_frac'),
+            'outside_support_changed_px': mean('outside_support_changed_px'),
+            'direction_violation_rate': mean('direction_violation'),
+            'area_shortfall_px': mean('area_shortfall_px'),
+            'stack_style_rate': (float(stack['style'] / triggered)
+                                 if triggered else 0.0),
+            'stack_deepaug_rate': (float(stack['deepaug'] / triggered)
+                                   if triggered else 0.0),
+            'stack_rcmix_rate': (float(stack['rcmix'] / triggered)
+                                 if triggered else 0.0),
+            'stack_any_rate': (float(stack['any'] / triggered)
+                               if triggered else 0.0),
+            'stack_hist': list(stack['hist']),
+        }
+        self._reset_d2_stats()
+        return out
 
     def _rc_mix(self, images, batch_idx):
         from dataset.transforms.randconv import apply_rc_mix_batch
@@ -204,13 +309,46 @@ class StyleBeforeAugment:
         scale = np.array([width, height, width, height], dtype=np.float32)
         boxes = targets['boundingbox'].detach().cpu().numpy()
 
+        surface_batch = targets.get('surface_map')
+        if surface_batch is not None:
+            surfaces = surface_batch.detach().cpu().numpy()
+        else:
+            surfaces = [None] * len(array)
+        keypoint_batch = targets.get('keypoints')
+        if keypoint_batch is not None:
+            kp_array = keypoint_batch.detach().cpu().numpy()
+            kp_array = kp_array * np.array([width, height],
+                                           dtype=np.float32)[None, None, :]
+            keypoints = [kp_array[i] for i in range(len(array))]
+        else:
+            keypoints = [None] * len(array)
+
+        style_flags = ([bool(v) for v in style_mask.tolist()]
+                       if style_mask is not None else [False] * len(array))
+        deepaug_flags = ([bool(v) for v in deepaug_mask.tolist()]
+                         if deepaug_mask is not None else [False] * len(array))
+        if self.randconv_mix:
+            from dataset.transforms.randconv import rc_mix_active
+            rc_seeds = [self._image_seed(batch_idx, i)
+                        for i in range(len(array))]
+            rc_flags = rc_mix_active(rc_seeds, prob=self.randconv_prob)
+        else:
+            rc_flags = [False] * len(array)
+        stack_contexts = [
+            {'style': style_flags[i], 'deepaug': deepaug_flags[i],
+             'rcmix': bool(rc_flags[i])}
+            for i in range(len(array))
+        ]
+
         # _prepare 只由单个预取线程按 batch 顺序调用，计数器天然无竞争。
         # batch_idx 在函数开头已经取走，这里不再递增。
         base_seed = self.seed * 1000003
 
         futures = [
-            self.pool.submit(_augment_one, image, box, scale,
-                             (base_seed + batch_idx * 4096 + i) % (2 ** 31))
+            self.pool.submit(
+                _augment_one, image, box, scale,
+                (base_seed + batch_idx * 4096 + i) % (2 ** 31),
+                surfaces[i], keypoints[i], stack_contexts[i])
             for i, (image, box) in enumerate(zip(array, boxes))
         ]
         return futures, targets, teacher_image
@@ -231,11 +369,13 @@ class StyleBeforeAugment:
         return self.prepare_pool.submit(
             self._prepare, images, targets, style_mask, deepaug_mask)
 
-    @staticmethod
-    def _collect(futures, targets, teacher_image=None):
+    def _collect(self, futures, targets, teacher_image=None):
         results = [future.result() for future in futures]
+        self._accumulate_stats(results)
         targets = dict(targets)
-        targets['boundingbox'] = torch.from_numpy(np.stack([box for _, box in results]))
+        targets.pop('surface_map', None)
+        targets['boundingbox'] = torch.from_numpy(
+            np.stack([box for _, box, _ in results]))
         if teacher_image is not None:
             targets['teacher_image'] = teacher_image
 
@@ -243,7 +383,7 @@ class StyleBeforeAugment:
         images = torch.empty((len(results),) + results[0][0].shape,
                              dtype=results[0][0].dtype,
                              pin_memory=torch.cuda.is_available())
-        for i, (image, _) in enumerate(results):
+        for i, (image, _, _) in enumerate(results):
             images[i].copy_(image)
         return images, targets
 

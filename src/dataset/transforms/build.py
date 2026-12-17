@@ -14,6 +14,7 @@ from albumentations.pytorch.transforms import ToTensorV2
 from .randomsunflare import RandomSunFlare
 from .coarsedropout  import CoarseDropout
 from .randconv      import RandomConv
+from .local_exposure import LocalExposure
 
 
 class BoxSunFlare(A.RandomSunFlare):
@@ -53,15 +54,22 @@ def build_transforms(cfg, is_train=True, load_labels=True, defer_online=True):
          cfg.AUGMENT.ONLINE_TEXTURE_BEFORE_AUGMENT) or
         cfg.AUGMENT.DEEPAUGMENT.ENABLE
     )
+    local_exposure = bool(
+        is_train and getattr(cfg, 'LOCAL_EXPOSURE', None) is not None
+        and cfg.LOCAL_EXPOSURE.ENABLE)
     if defer_pixel:
         # Workers only load uint8 images; CUDA style/DeepAugment and pixel
         # transforms run in the training process, before the final ImageNet
-        # normalization.
-        return A.Compose([ToTensorV2()], bbox_params=A.BboxParams(
+        # normalization.  D2 is inserted in the worker build
+        # (defer_online=False), after the Table 1 pixel ops.
+        compose = A.Compose([ToTensorV2()], bbox_params=A.BboxParams(
             format='albumentations', label_fields=['class_labels']
         )) if load_labels else A.Compose([ToTensorV2()])
+        compose._local_exposure_transform = None
+        return compose
 
     transforms = []
+    d2_transform = None
 
     # Resize the image
     # transforms = [A.Resize(cfg.DATASET.INPUT_SIZE[1],
@@ -116,6 +124,12 @@ def build_transforms(cfg, is_train=True, load_labels=True, defer_online=True):
                     ], p=cfg.AUGMENT.P
                 )]
 
+    # D2 local exposure sits after the existing pixel augmentations and before
+    # normalization; it only runs on the synthetic training split.
+    if local_exposure:
+        d2_transform = LocalExposure(cfg.LOCAL_EXPOSURE)
+        transforms += [d2_transform]
+
     # Convert after pixel augmentations so color noise cannot reach the network.
     if cfg.AUGMENT.FORCE_GRAYSCALE_INPUT:
         transforms += [A.ToGray(p=1.0)]
@@ -135,5 +149,6 @@ def build_transforms(cfg, is_train=True, load_labels=True, defer_online=True):
         transforms = A.Compose(
             transforms
         )
+    transforms._local_exposure_transform = d2_transform
 
     return transforms
