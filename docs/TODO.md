@@ -9,20 +9,18 @@
 | 项目 | 状态 |
 | --- | --- |
 | 阶段 0–3 · 基线 / 协议 / 诊断 / 简单对照 | ✅ 已结项（[归档](history/INDEX.md)） |
-| 阶段 4 · 核心方法 | 🟡 表面一致性 C1/C2 已测，C2 否决关闭（[记录](history/TODO-zznet-S-stage4-consistency_261216.md)）；N2-A（v1.4）训练中；N3-A（v1.5）实现审查后已按修订版（`msfuse2`）重新启动训练（2026-12-16），静态检查通过 |
+| 阶段 4 · 核心方法 | 🟡 表面一致性 C1/C2 已测，C2 否决关闭（[记录](history/TODO-zznet-S-stage4-consistency_261216.md)）；N2-A（v1.4）否决关闭（[记录](history/TODO-zznet-S-stage4-structure_261216.md)）；N3-A（v1.5）已测完并否决关闭（[记录](history/TODO-zznet-S-stage4-n3a_261217.md)）；结构融合 N2/N3 方向全部测负，下一主假设待选 |
 | 阶段 5 · 确认性比较 | 🟡 `zznet_v1.1` 三 seed 测试已补齐：E_q* 2.9423° / 3.9679°（F30 0.816% / 1.230%），相对冻结基线 −4.7% / −2.3%；方法未锁定，正式确认待阶段 4 选定主假设 |
 | 阶段 6 · 泛化（协议 B、SHIRT、第二目标） | ⬜ |
 | 阶段 7 · 投稿 | ⬜ |
 
-## 1 · 当前任务：阶段 4 · N2-A / N3-A 并行方向筛选（2026-12-16 登记）
+## 1 · 当前任务：阶段 4 · 下一主假设待选定（2026-12-17 登记）
 
-当前方法线版本 `zznet_v1.1`；表面引导跨光照一致性已按预登记结项：**C1 / v1.2 `uniform` 2.8853 / 3.8497 / 0.5842，C2 / v1.3 `surface` 2.8993 / 3.9584 / 0.5845（F30 61/42/4）**，C2 相对 C1 两域 E_q* 均略高、F30 更差，否决关闭（[结项记录](history/TODO-zznet-S-stage4-consistency_261216.md)）。不补 C3，不推进多 seed；不追加 λ 扫描或阈值回改。诊断证据仍指向实际遮挡主导的尾部误差、附件局部地标、L3 多峰余量小。
+当前方法线版本 `zznet_v1.1`；表面引导跨光照一致性已否决关闭（C1 / v1.2 2.8853 / 3.8497 / 0.5842，C2 / v1.3 2.8993 / 3.9584 / 0.5845，F30 61/42/4，[记录](history/TODO-zznet-S-stage4-consistency_261216.md)）；N2-A（v1.4）否决关闭（2.9608° / 3.9978° / 0.5940°，F30 56/36/4，[记录](history/TODO-zznet-S-stage4-structure_261216.md)）；N3-A（v1.5，`msfuse2` 修订版）已测完并否决关闭（lightbox 3.1212° / sunlamp 3.7296° / synthetic 0.6047°，F30 68/31/3；两域方向不一致且干净合成退化，[记录](history/TODO-zznet-S-stage4-n3a_261217.md)）。不补 C3 / N2-C / N2-D / N3-B–E，不推进多 seed，不追加扫描。结构融合方向（N2/N3）至此全部测负。
 
 **本轮基线**：`zznet_v1.1` seed 2025（lightbox 2.8151° / sunlamp 3.7980° / synthetic 0.5787°，F30 50/29/3）；协议 A（GT RoI）+ 标准解算，单模型 seed 2025，30 轮同配方（含 `noflip` + `shift`），不改 loss / 增强 / 学习率，不按 HIL 选权/种子/阈值。
 
-- [ ] **N2-A（GPU 0）**：配置 `configs/active/zznet-S-n2a-mdfuse.yaml`，`EXP_NAME zznet-S_baseline_v1.4_n2a_mdfuse_261216_seed2025`。唯一主变量：`MODE research` + `MODEL.HEAD.HEATMAP_FUSE mdfuse` + `MODEL.BACKBONE.OUT_INDICES [3, 7]`，保留 v1.1 两层反卷积主路径，Block 4/8 经 1×1 384→128、双线性上采样与零初始化标量残差 α=0 分别并入 112/56 两级。预期副作用：Params 22,725,003→22,823,309（+98,306）、FLOPs 48.070G→48.224G（+0.32%），以 `cost.json` 实测。否决：干净合成验证集与固定合成压力集 `E_q*`、`fail30` 均无改善；或收益被容量/归一化因素解释；不扫 α 或层号。
-- [ ] **N3-A（GPU 1，v1.5 修订版）**：配置 `configs/active/zznet-S-n3a-msfuse.yaml`，`EXP_NAME zznet-S_baseline_v1.5_n3a_msfuse_261216_seed2025`。唯一主变量：`MODE research` + `MODEL.HEAD.HEATMAP_FUSE msfuse2` + `MODEL.BACKBONE.OUT_INDICES [2, 5, 8]`；28/56/112 三级（删除 14×14 往返），Block 12 用预训练 final norm 作深层残差主路径，Block 3/6/9 原始输出先经独立 LayerNorm2d 再作为局部修正；深层上采样用 PixelShuffle 可学习重采样；内部卷积 Xavier/Kaiming，最终 1×1 64→11 保留 ViTPose std=0.001；`check_spnv3.py` 增补各投影/融合模块/深层骨干梯度及特征幅值、融合分支贡献检查；`diag_lib.py` 已注册 `n2a_mdfuse` / `n3a_msfuse` 压力诊断配置与权重加载。预期副作用：Params 21,971,467（相对 v1.1 −753,536）、FLOPs 46.172G（相对 v1.1 −3.95%），以 `cost.json` 实测；时延待测。否决：干净合成验证集与固定合成压力集 `E_q*`、`fail30` 均无改善；或收益不能归因于多深度/多尺度（本轮无 N2-B/N3-B 等容量对照，若为正须下一轮补对照，不直接宣称机制）。
-- [ ] 两臂静态检查已过（`check_spnv3.py` 16 项，含新增 `test_fuse_heads`；N2-A α=0 与 v1.1 逐位一致；N3-A 各层梯度与特征幅值/融合分支贡献检查通过）；不跑 pilot，N3-A 修订版训练已确认启动，完成后三域测试并刷新 `notes.md`、`metrics.csv`、`review.md`。
+- [ ] 从 `IDEAS.md` 另选一个可证伪主假设（当前 N1/N4 为条件候选；L1 须先完成前置离线诊断；D1 需新可证伪形式），登记后先做最小对照再决定是否全量训练。
 - [ ] 重开表面一致性方向需新可证伪假设（例如不同监督对象或强度），不能沿用本轮 λ=0.1 / purity 0.75 直接调参重试。
 
 **种子策略**　方法筛选阶段每个 arm 先做单模型（seed 2025）验证，按单模型结果判断方向，不提前补第二/第三个种子；方法锁定后再统一安排多 seed 确认（正式比较用相同 3 个种子，核心结论预先安排 5 个），届时补跑缺失种子，不覆盖已有单模型记录。

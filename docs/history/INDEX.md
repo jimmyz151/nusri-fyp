@@ -12,6 +12,9 @@
 | `TODO-zznet-S-repro_261214.md` | zznet-S 复现结项记录：三 seed 结果、可靠性、集成、训练记录、关闭的假设 | 存档，现行任务单见 [TODO.md](../../TODO.md) |
 | `TODO-zznet-S-stage1_261214.md` | 阶段 1 协议登记结项记录：A/B/C 协议、解算条件、终点与记录口径、B0–B3 arm 与种子、预算、失败处理、冻结压力集 | 存档，现行任务单见 [TODO.md](../../TODO.md) |
 | `TODO-zznet-S-stage3_261215.md` | 阶段 3 简单对照结项记录：B0–B3 与 `shift`/`noflip_shift`/`attw`/`attw12` 单模型结果、B3 关闭、`zznet_v1.1` 诊断重跑结论 | 存档，现行任务单见 [TODO.md](../../TODO.md) |
+| `TODO-zznet-S-stage4-consistency_261216.md` | 阶段 4 表面一致性 C1/C2 结项记录（C2 否决关闭） | 存档，现行任务单见 [TODO.md](../../TODO.md) |
+| `TODO-zznet-S-stage4-structure_261216.md` | 阶段 4 N2-A 多深度残差融合结项记录（否决关闭） | 存档，现行任务单见 [TODO.md](../../TODO.md) |
+| `TODO-zznet-S-stage4-n3a_261217.md` | 阶段 4 N3-A 多深度金字塔融合结项记录（否决关闭） | 存档，现行任务单见 [TODO.md](../../TODO.md) |
 | `README-B-line_261213.md` | B 线与 SPNv2 的完整成绩表、结论和历史分支 | 存档，README 已只保留 S 主线 |
 | `r2_261213_manifest.txt` | 2026-12-13 r2 归档的代码锁定记录 | 存档 |
 | `PATH-MAP_261214.md` | 2026-12-14 深度分类的旧→新路径对照（实验、配置、结果、代码改动） | 现行对照表 |

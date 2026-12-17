@@ -1,6 +1,6 @@
 # zznet-S-baseline 代码审查
 
-2026-12-16 · 一句话：架构已按论文反推完成，复现已结项，S 线冻结为改进实验的固定对照；sunlamp 优于论文，lightbox 与论文统计上不可分。**当前方法线版本为 `zznet_v1.1`（基线 v1 + `noflip` + `shift`，单模型 seed 2025 定方向）；阶段 3 已于 2026-12-15 结项（记录见 [history/TODO-zznet-S-stage3_261215.md](history/TODO-zznet-S-stage3_261215.md)）：B1/A1 并入 v1.1、B2 方向不一致、B3 关闭、`attw`/`attw12` 否决关闭；诊断已按 v1.1 重跑（[诊断报告 §10](diagnostics/README.md)）；阶段 4 的表面引导跨光照一致性已测完并否决关闭（v1.2 C1 / v1.3 C2，记录见 [history/TODO-zznet-S-stage4-consistency_261216.md](history/TODO-zznet-S-stage4-consistency_261216.md)）；`zznet_v1.1` 的 seed 2026/2027 已补齐训练并完成三域测试（2026-12-16，与 seed 2025 同配方），三 seed 均值 2.9423° / 3.9679°，相对冻结基线 −4.7% / −2.3%，但逐 seed 方向不一致且两域仍高于第一阶段目标。** 完整证据和推导在 [history/review-zznet-S-full_261213.md](history/review-zznet-S-full_261213.md)，本页只列结论、证据边界与待你确认项。
+2026-12-16 · 一句话：架构已按论文反推完成，复现已结项，S 线冻结为改进实验的固定对照；sunlamp 优于论文，lightbox 与论文统计上不可分。**当前方法线版本为 `zznet_v1.1`（基线 v1 + `noflip` + `shift`，单模型 seed 2025 定方向）；阶段 3 已于 2026-12-15 结项（记录见 [history/TODO-zznet-S-stage3_261215.md](history/TODO-zznet-S-stage3_261215.md)）：B1/A1 并入 v1.1、B2 方向不一致、B3 关闭、`attw`/`attw12` 否决关闭；诊断已按 v1.1 重跑（[诊断报告 §10](diagnostics/README.md)）；阶段 4 的表面引导跨光照一致性已测完并否决关闭（v1.2 C1 / v1.3 C2，记录见 [history/TODO-zznet-S-stage4-consistency_261216.md](history/TODO-zznet-S-stage4-consistency_261216.md)）；N2-A 多深度残差融合（v1.4）亦测完并否决关闭（三域均退化，见 [history/TODO-zznet-S-stage4-structure_261216.md](history/TODO-zznet-S-stage4-structure_261216.md)）；N3-A 多深度金字塔融合（v1.5 `msfuse2`）测完否决关闭（两域方向不一致、干净合成退化，见 [history/TODO-zznet-S-stage4-n3a_261217.md](history/TODO-zznet-S-stage4-n3a_261217.md)），结构融合方向测负；`zznet_v1.1` 的 seed 2026/2027 已补齐训练并完成三域测试（2026-12-16，与 seed 2025 同配方），三 seed 均值 2.9423° / 3.9679°，相对冻结基线 −4.7% / −2.3%，但逐 seed 方向不一致且两域仍高于第一阶段目标。** 完整证据和推导在 [history/review-zznet-S-full_261213.md](history/review-zznet-S-full_261213.md)，本页只列结论、证据边界与待你确认项。
 
 ## 结论（冻结基线）
 
@@ -55,6 +55,31 @@
 - **未采纳**：未改为转置卷积（PixelShuffle 参数量更低、无棋盘效应，保留轻量可控）；未在最终预测层之前再堆叠额外归一化/模块；未改动冻结基线、N2-A 结构、增强/损失/优化器/训练预算、11 点热图接口与评测协议。
 - **成本**：v1.5 修订版 Params 21,971,467（相对 v1.1 基线 22,725,003 −753,536），FLOPs 46.172G（相对基线 48.070G −3.95%）；时延 `missing`。骨干仍 21,674,496；可见 25M 目标满足。
 - **待验证假设**：初始化重设计、独立 LN、深层主残差、PixelShuffle 与删除 14×14 均属架构假设，需在训练后与同容量对照做单因子消融；方向为负时按 TODO 否决条件归档，不追加扫描。
+
+## 阶段 4 · N2-A 多深度残差融合（v1.4，已否决关闭）
+
+来源：`configs/active/zznet-S-n2a-mdfuse.yaml`；基于 `zznet_v1.1`（`noflip_shift`，`MODE research`），唯一主变量 `HEATMAP_FUSE mdfuse` + `OUT_INDICES [3, 7]`（Block 4/8 经 1×1 384→128、双线性上采样与零初始化标量残差 α 并入 112/56 两级，主头保留）。单模型 seed 2025、30 轮、`model_final`，协议 A + 标准解算，三域全量。结项记录见 [history/TODO-zznet-S-stage4-structure_261216.md](history/TODO-zznet-S-stage4-structure_261216.md)。
+
+| 臂 | lightbox E_q* | sunlamp E_q* | synthetic E_q* | F30 (LB/SL/SY) | E_pose* (LB/SL) | 判定 |
+| --- | ---: | ---: | ---: | ---: | ---: | --- |
+| v1.1 `noflip_shift`（对照） | 2.8151° | 3.7980° | 0.5787° | 50 / 29 / 3 | 0.06441 / 0.08511 | 当前版本 |
+| N2-A / v1.4 `mdfuse` | 2.9608° | 3.9978° | 0.5940° | 56 / 36 / 4 | 0.06711 / 0.09051 | **否决关闭** |
+
+- **否决关闭**：三域 `E_q*` 均变差（+0.146 / +0.200 / +0.015°），F30 56/36/4 均变差，`E_pose*` 两域均变差；干净合成验证集已无改善，固定压力集未跑。不补 N2-C/N2-D，不推进多 seed，不调整 α 重试。
+- 成本：Params 22,725,003→22,823,309（+98,306）、FLOPs 48.070G→48.224G（+0.32%）；时延 `missing`。证据：`experiments/baseline_s/zznet-S_baseline_v1.4_n2a_mdfuse_261216_seed2025/{metrics.csv,notes.md}`。
+
+## 阶段 4 · N3-A 多深度金字塔融合（v1.5，已否决关闭）
+
+来源：`configs/active/zznet-S-n3a-msfuse.yaml`；基于 `zznet_v1.1`，唯一主变量 `HEATMAP_FUSE msfuse2` + `OUT_INDICES [2, 5, 8]`（28/56/112 三级，Block 12 预训练 final norm 深层残差主路径 + Block 3/6/9 独立 LayerNorm 局部修正，PixelShuffle 深层上采样，内部卷积 Xavier/Kaiming，最终 1×1 保留 ViTPose std=0.001）。单模型 seed 2025、30 轮、`model_final`，协议 A + 标准解算，三域全量。结项记录见 [history/TODO-zznet-S-stage4-n3a_261217.md](history/TODO-zznet-S-stage4-n3a_261217.md)。
+
+| 臂 | lightbox E_q* | sunlamp E_q* | synthetic E_q* | F30 (LB/SL/SY) | E_pose* (LB/SL) | 判定 |
+| --- | ---: | ---: | ---: | ---: | ---: | --- |
+| v1.1 `noflip_shift`（对照） | 2.8151° | 3.7980° | 0.5787° | 50 / 29 / 3 | 0.06441 / 0.08511 | 当前版本 |
+| N3-A / v1.5 `msfuse2` | 3.1212° | 3.7296° | 0.6047° | 68 / 31 / 3 | 0.07253 / 0.08676 | **否决关闭** |
+
+- **否决关闭**：两域方向不一致（lightbox +0.306° 明显退化，sunlamp −0.068° 略好），`E_pose*`/`E_t*` 两域均变差，干净合成 `E_q*` +0.026°（超过 v1.1 三 seed std）、`fail30` 持平。相对 v1.1 三 seed 均值（2.9423 / 3.9679 / 0.5775）：+0.179 / −0.238 / +0.027°。不补 N3-B–E，不推进多 seed，不追加消融扫描。
+- 成本：Params 21,971,467（−753,536）、FLOPs 46.172G（−3.95%）；时延 `missing`。证据：`experiments/baseline_s/zznet-S_baseline_v1.5_n3a_msfuse_261216_seed2025/{metrics.csv,notes.md}`。
+- 方向结论：N2/N3 结构融合均测负，结合历史 keypoints 线局部残差/分割融合负结果，在 v1.1 配方下继续堆叠头部多深度融合性价比低；下一主假设另选。
 
 ## 阶段 5 · `zznet_v1.1` 三 seed 测试（2026-12-16）
 
