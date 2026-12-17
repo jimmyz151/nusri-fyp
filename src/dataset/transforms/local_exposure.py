@@ -39,17 +39,26 @@ _STREAM_SHAPE = 3
 _UNTRIGGERED_KEYS = (
     'region_count', 'eligible_faces', 'region_area_px', 'region_area_frac',
     'foreground_area_px', 'region_share_foreground', 'support_area_px',
-    'support_area_frac', 'weighted_area_px', 'area_shortfall_px',
+    'support_area_frac',     'weighted_area_px', 'area_shortfall_px',
+    'brightness_change_mean_image', 'brightness_change_abs_mean_image',
+    'brightness_change_mean_support', 'brightness_change_abs_mean_support',
+    'outside_foreground_weight_px', 'outside_foreground_weight_share',
+    'outside_foreground_support_px', 'outside_foreground_support_share',
     'saturation_rate', 'underexposure_rate', 'saturation_rate_support',
     'underexposure_rate_support', 'gradient_energy_retention',
     'keypoint_evaluated', 'keypoint_touched_count', 'keypoint_damage_count',
+    'keypoint_original_damage_count', 'keypoint_new_damage_count',
     'keypoint_sat_damage_count', 'keypoint_under_damage_count',
-    'keypoint_gradient_damage_count', 'region_perimeter_mean',
-    'region_compactness_mean', 'region_solidity_mean',
-    'region_components_mean', 'region_fill_ratio_mean',
-    'region_bbox_area_mean', 'field_sigma_mean',
-    'outside_support_changed_px', 'direction_highlight_proj',
-    'direction_shadow_proj',
+    'keypoint_gradient_damage_count',
+    'keypoint_original_sat_damage_count',
+    'keypoint_original_under_damage_count',
+    'keypoint_new_sat_damage_count', 'keypoint_new_under_damage_count',
+    'keypoint_new_gradient_damage_count',
+    'region_perimeter_mean', 'region_compactness_mean',
+    'region_solidity_mean', 'region_components_mean',
+    'region_fill_ratio_mean', 'region_bbox_area_mean',
+    'field_sigma_mean', 'outside_support_changed_px',
+    'direction_highlight_proj', 'direction_shadow_proj',
 )
 
 
@@ -159,13 +168,55 @@ def _gradient_retention(before, after):
     return float(_gradient_energy(after) / denom)
 
 
+def _local_gradient_energy_2d(lum, disk):
+    """2-D spatial gradient energy inside a keypoint disk (luminance patch)."""
+    lum = np.asarray(lum, dtype=np.float32)
+    if lum.ndim != 2 or lum.shape[0] < 2 or lum.shape[1] < 2:
+        return 0.0
+    total = 0.0
+    count = 0
+    mask_x = disk[:, 1:] & disk[:, :-1]
+    if mask_x.any():
+        dx = lum[:, 1:] - lum[:, :-1]
+        total += float(np.sum(dx[mask_x] * dx[mask_x]))
+        count += int(mask_x.sum())
+    mask_y = disk[1:, :] & disk[:-1, :]
+    if mask_y.any():
+        dy = lum[1:, :] - lum[:-1, :]
+        total += float(np.sum(dy[mask_y] * dy[mask_y]))
+        count += int(mask_y.sum())
+    return float(total / max(count, 1))
+
+
+def _local_gradient_retention_2d(patch_in, patch_out, disk):
+    """Local 2-D gradient energy retention (after / before) inside a disk."""
+    lum_in = np.mean(np.asarray(patch_in, dtype=np.float32), axis=-1)
+    lum_out = np.mean(np.asarray(patch_out, dtype=np.float32), axis=-1)
+    before = _local_gradient_energy_2d(lum_in, disk)
+    if before <= 1e-12:
+        return 1.0
+    after = _local_gradient_energy_2d(lum_out, disk)
+    return float(after / before)
+
+
 def _keypoint_stats(out_f, img_f, support, keypoints_px, cfg):
-    """Per-keypoint touched/damaged flags within a crop-pixel disk."""
+    """Per-keypoint touched/damaged flags within a crop-pixel disk.
+
+    Damage is split into pre-existing damage in the input (original saturation
+    or under-exposure) and damage newly added by D2 (new saturation,
+    under-exposure or local 2-D gradient-energy loss).
+    """
     empty = {
         'evaluated': 0, 'touched': 0, 'damaged': 0,
+        'original_damaged': 0, 'new_damaged': 0,
         'sat_damaged': 0, 'under_damaged': 0, 'grad_damaged': 0,
+        'original_sat_damaged': 0, 'original_under_damaged': 0,
+        'new_sat_damaged': 0, 'new_under_damaged': 0,
+        'new_gradient_damaged': 0,
         'touched_mask': np.zeros(0, dtype=bool),
         'damaged_mask': np.zeros(0, dtype=bool),
+        'original_damaged_mask': np.zeros(0, dtype=bool),
+        'new_damaged_mask': np.zeros(0, dtype=bool),
     }
     if keypoints_px is None:
         return empty
@@ -184,9 +235,15 @@ def _keypoint_stats(out_f, img_f, support, keypoints_px, cfg):
 
     touched = np.zeros(n, dtype=bool)
     damaged = np.zeros(n, dtype=bool)
+    original_damaged = np.zeros(n, dtype=bool)
+    new_damaged = np.zeros(n, dtype=bool)
     sat_damaged = np.zeros(n, dtype=bool)
     under_damaged = np.zeros(n, dtype=bool)
     grad_damaged = np.zeros(n, dtype=bool)
+    original_sat = np.zeros(n, dtype=bool)
+    original_under = np.zeros(n, dtype=bool)
+    new_sat = np.zeros(n, dtype=bool)
+    new_under = np.zeros(n, dtype=bool)
     evaluated = 0
     for index, (x, y) in enumerate(kp):
         xi, yi = int(round(float(x))), int(round(float(y)))
@@ -205,22 +262,43 @@ def _keypoint_stats(out_f, img_f, support, keypoints_px, cfg):
         values_in = patch_in[sub_disk]
         sat_share = float(np.mean(values_out >= sat_threshold))
         under_share = float(np.mean(values_out <= under_threshold))
-        retention = _gradient_retention(values_in, values_out)
+        orig_sat_share = float(np.mean(values_in >= sat_threshold))
+        orig_under_share = float(np.mean(values_in <= under_threshold))
+        # 2-D spatial gradient retention on luminance inside the disk.
+        retention = _local_gradient_retention_2d(patch_in, patch_out, sub_disk)
         touched[index] = bool(support[y0:y1, x0:x1][sub_disk].any())
+        original_sat[index] = orig_sat_share >= share_threshold
+        original_under[index] = orig_under_share >= share_threshold
+        original_damaged[index] = bool(original_sat[index] or original_under[index])
         sat_damaged[index] = sat_share >= share_threshold
         under_damaged[index] = under_share >= share_threshold
         grad_damaged[index] = retention < grad_ratio
+        new_sat[index] = bool(sat_damaged[index] and not original_sat[index])
+        new_under[index] = bool(under_damaged[index] and not original_under[index])
+        new_damaged[index] = bool((not original_damaged[index])
+                                  and (sat_damaged[index]
+                                       or under_damaged[index]
+                                       or grad_damaged[index]))
         damaged[index] = bool(sat_damaged[index] or under_damaged[index]
-                              or grad_damaged[index])
+                              or grad_damaged[index] or original_damaged[index])
     return {
         'evaluated': int(evaluated),
         'touched': int(touched.sum()),
         'damaged': int(damaged.sum()),
+        'original_damaged': int(original_damaged.sum()),
+        'new_damaged': int(new_damaged.sum()),
         'sat_damaged': int(sat_damaged.sum()),
         'under_damaged': int(under_damaged.sum()),
         'grad_damaged': int(grad_damaged.sum()),
+        'original_sat_damaged': int(original_sat.sum()),
+        'original_under_damaged': int(original_under.sum()),
+        'new_sat_damaged': int(new_sat.sum()),
+        'new_under_damaged': int(new_under.sum()),
+        'new_gradient_damaged': int(grad_damaged.sum()),
         'touched_mask': touched,
         'damaged_mask': damaged,
+        'original_damaged_mask': original_damaged,
+        'new_damaged_mask': new_damaged,
     }
 
 
@@ -419,11 +497,11 @@ def apply_local_exposure_once(image, surface_map, keypoints_px, cfg,
     weights_sum = np.zeros((height, width), dtype=np.float32)
     for weight in soft_masks:
         weights_sum += weight
-    max_weight = float(weights_sum.max()) if weights_sum.size else 0.0
-    if max_weight > 1.0:
-        scale = 1.0 / max_weight
-        weights_sum *= scale
-        soft_masks = [w * scale for w in soft_masks]
+    # Per-pixel normalization: only pixels whose overlapping weights exceed 1
+    # are rescaled; no global maximum rescaling of non-overlapping pixels.
+    norm = np.maximum(weights_sum, 1.0)
+    soft_masks = [w / norm for w in soft_masks]
+    weights_sum = weights_sum / norm
 
     img_f = image.astype(np.float32) / 255.0
     out_f = img_f.copy()
@@ -431,6 +509,13 @@ def apply_local_exposure_once(image, surface_map, keypoints_px, cfg,
         transformed = np.clip(
             param['gain'] * np.power(np.maximum(img_f, 0.0), param['gamma'])
             + param['bias'], 0.0, 1.0)
+        # Pixel-level direction constraint: shadow is a lower envelope
+        # (minimum) and highlight is an upper envelope (maximum) relative to
+        # the input; DIRECTION_RAMP remains the spatial mask weighting.
+        if str(param['role']) == 'shadow':
+            transformed = np.minimum(transformed, img_f)
+        elif str(param['role']) == 'highlight':
+            transformed = np.maximum(transformed, img_f)
         out_f = out_f + weight[..., None] * (transformed - img_f)
     out_f = np.clip(out_f, 0.0, 1.0)
     out_u8 = np.clip(np.round(out_f * 255.0), 0.0, 255.0).astype(np.uint8)
@@ -441,6 +526,22 @@ def apply_local_exposure_once(image, surface_map, keypoints_px, cfg,
     changed = np.any(out_u8 != image, axis=2)
     outside_changed = int(np.sum(changed & ~support))
     kp = _keypoint_stats(out_f, img_f, support, keypoints_px, cfg)
+
+    lum_in = np.mean(img_f, axis=2)
+    lum_out = np.mean(out_f, axis=2)
+    lum_delta = lum_out - lum_in
+    total_weight = float(weights_sum.sum())
+    foreground_weights = float(weights_sum[foreground].sum())
+    outside_weights = float(weights_sum[~foreground].sum())
+    outside_share = (outside_weights / total_weight) if total_weight > 0 else 0.0
+    support_weight = float(support.sum())
+    outside_support = int(np.sum(support & ~foreground))
+    brightness_mean_image = float(lum_delta.mean())
+    brightness_abs_image = float(np.abs(lum_delta).mean())
+    brightness_mean_support = (float(lum_delta[support].mean())
+                               if support.any() else 0.0)
+    brightness_abs_support = (float(np.abs(lum_delta[support]).mean())
+                              if support.any() else 0.0)
 
     morph = [_region_morphology(b) for b in binaries]
     mean_of = lambda key: (float(np.mean([m[key] for m in morph]))
@@ -496,6 +597,15 @@ def apply_local_exposure_once(image, surface_map, keypoints_px, cfg,
         'support_area_frac': float(support.mean()),
         'weighted_area_px': float(weights_sum.sum()),
         'area_shortfall_px': int(shortfall),
+        'brightness_change_mean_image': brightness_mean_image,
+        'brightness_change_abs_mean_image': brightness_abs_image,
+        'brightness_change_mean_support': brightness_mean_support,
+        'brightness_change_abs_mean_support': brightness_abs_support,
+        'outside_foreground_weight_px': outside_weights,
+        'outside_foreground_weight_share': float(outside_share),
+        'outside_foreground_support_px': int(outside_support),
+        'outside_foreground_support_share': (
+            float(outside_support / support_weight) if support_weight > 0 else 0.0),
         'saturation_rate': float(np.mean(out_f >= sat_threshold)),
         'underexposure_rate': float(np.mean(out_f <= under_threshold)),
         'saturation_rate_support': (
@@ -508,9 +618,16 @@ def apply_local_exposure_once(image, surface_map, keypoints_px, cfg,
         'keypoint_evaluated': kp['evaluated'],
         'keypoint_touched_count': kp['touched'],
         'keypoint_damage_count': kp['damaged'],
+        'keypoint_original_damage_count': kp['original_damaged'],
+        'keypoint_new_damage_count': kp['new_damaged'],
         'keypoint_sat_damage_count': kp['sat_damaged'],
         'keypoint_under_damage_count': kp['under_damaged'],
         'keypoint_gradient_damage_count': kp['grad_damaged'],
+        'keypoint_original_sat_damage_count': kp['original_sat_damaged'],
+        'keypoint_original_under_damage_count': kp['original_under_damaged'],
+        'keypoint_new_sat_damage_count': kp['new_sat_damaged'],
+        'keypoint_new_under_damage_count': kp['new_under_damaged'],
+        'keypoint_new_gradient_damage_count': kp['new_gradient_damaged'],
         'region_perimeter_mean': float(perimeter_mean),
         'region_compactness_mean': float(compactness_mean),
         'region_solidity_mean': float(solidity_mean),
@@ -533,6 +650,8 @@ def apply_local_exposure_once(image, surface_map, keypoints_px, cfg,
             'soft_masks': soft_masks,
             'keypoint_touched': kp['touched_mask'],
             'keypoint_damaged': kp['damaged_mask'],
+            'keypoint_original_damaged': kp['original_damaged_mask'],
+            'keypoint_new_damaged': kp['new_damaged_mask'],
             'faces': chosen, 'roles': list(roles), 'params': params,
             'field_sigma': field_sigmas,
             'target_areas': target_areas, 'actual_areas': actual_areas,

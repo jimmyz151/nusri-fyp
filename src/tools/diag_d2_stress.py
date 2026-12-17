@@ -74,7 +74,10 @@ def _frame_spec(index, seed):
     radii = base_radius * rng.uniform(0.82, 1.18, size=n_vertices)
     points = np.stack((center_x + radii * np.cos(angles),
                        center_y + radii * np.sin(angles)), axis=1)
-    points = cv2.convexHull((points * 448.0).astype(np.float32)).reshape(-1, 2)
+    # Coordinates are offsets around the crop centre; add 0.5 before scaling
+    # to 448 pixels so the polygon actually lies inside the 448x448 crop.
+    points = cv2.convexHull(
+        ((points + 0.5) * 448.0).astype(np.float32)).reshape(-1, 2)
     polygon = [[float(x), float(y)] for x, y in points]
 
     # Shadow rotated ellipse: different centre and shape.
@@ -95,6 +98,49 @@ def _frame_spec(index, seed):
         'shadow_angle_deg': rotation_deg,
         'shadow_feather_px': 8.0,
         'shadow_factor': 0.25,
+    }
+
+
+def _frame_coverage_448(spec):
+    """Binary highlight/shadow coverage fractions on the 448x448 crop grid."""
+    height = width = 448
+    hl_mask = np.zeros((height, width), dtype=np.uint8)
+    polygon = np.asarray(spec['highlight_polygon'], dtype=np.float32)
+    polygon[:, 0] = polygon[:, 0] / 448.0 * width
+    polygon[:, 1] = polygon[:, 1] / 448.0 * height
+    cv2.fillConvexPoly(hl_mask, np.round(polygon).astype(np.int32), 1)
+    sh_mask = np.zeros((height, width), dtype=np.uint8)
+    cx = (spec['shadow_center'][0] + 0.5) * width
+    cy = (spec['shadow_center'][1] + 0.5) * height
+    major = spec['shadow_axes'][0] * float(min(height, width))
+    minor = spec['shadow_axes'][1] * float(min(height, width))
+    cv2.ellipse(sh_mask, (int(round(cx)), int(round(cy))),
+                (max(1, int(round(major))), max(1, int(round(minor)))),
+                float(spec.get('shadow_angle_deg', 0.0)), 0, 360, 1, -1)
+    return {
+        'highlight_coverage': float(hl_mask.mean()),
+        'shadow_coverage': float(sh_mask.mean()),
+        'highlight_centroid_x': float(polygon[:, 0].mean()),
+        'highlight_centroid_y': float(polygon[:, 1].mean()),
+    }
+
+
+def _coverage_summary(frames):
+    def summarize(key):
+        values = np.asarray([float(f[key]) for f in frames], dtype=np.float64)
+        return {
+            'n': int(values.size),
+            'mean': float(values.mean()),
+            'median': float(np.median(values)),
+            'min': float(values.min()),
+            'max': float(values.max()),
+            'nonzero_frames': int((values > 0).sum()),
+        }
+    return {
+        'highlight_coverage': summarize('highlight_coverage'),
+        'shadow_coverage': summarize('shadow_coverage'),
+        'highlight_centroid_x': summarize('highlight_centroid_x'),
+        'highlight_centroid_y': summarize('highlight_centroid_y'),
     }
 
 
@@ -167,7 +213,12 @@ def build_manifest(args):
         filename = str(split.iloc[int(index), 0])
         spec = _frame_spec(int(index), int(args.seed))
         spec['filename'] = filename
-        frames.append({'index': int(index), **spec})
+        coverage = _frame_coverage_448(spec)
+        if coverage['highlight_coverage'] <= 0.0 or coverage['shadow_coverage'] <= 0.0:
+            raise ValueError(
+                f'degenerate stress geometry for index {int(index)}: {coverage}')
+        frames.append({'index': int(index), **spec, **coverage})
+    coverage_check = _coverage_summary(frames)
     out = D.ensure_dir(args.out)
     manifest_path = out / 'manifest.json'
     if manifest_path.exists() and not args.overwrite:
@@ -192,13 +243,15 @@ def build_manifest(args):
             'filenames': [str(split.iloc[int(i), 0]) for i in selected],
         },
         'definition': {
-            'highlight': ('off-centre convex polygon, 5-7 vertices, radius '
+            'highlight': ('off-centre convex polygon around crop centre '
+                          '((offset + 0.5) * 448), 5-7 vertices, radius '
                           '0.16-0.24 of crop side, feather 6 px, mix toward 250'),
             'shadow': ('rotated ellipse, major 0.30-0.42 / minor 0.10-0.18 '
                        'of crop side, feather 8 px, factor 0.25'),
             'geometry_independent_of_surface_masks': True,
             'applied_to_448_roi_crop': True,
         },
+        'geometry_check': coverage_check,
         'frames': frames,
         'note': ('Independent synthetic validation stress set. Does not use '
                  'Legrand surface masks, HIL images, HIL masks or HIL labels; '
@@ -211,6 +264,7 @@ def build_manifest(args):
         'frames': len(frames),
         'excluded_rows': len(excluded),
         'source_sha256': payload['source_sha256'],
+        'geometry_check': coverage_check,
         'manifest': str(manifest_path),
     }, indent=2, ensure_ascii=False))
 
@@ -380,9 +434,11 @@ def eval_stress(args):
         'direction_consistency': {},
         'expected_targets': {
             'fail30_le_20_on_old_set': None,
-            'near_side_fail30_le_6_on_old_set': None,
+            'edge_angle_ge_85_fail30_le_6_on_old_set': None,
             'note': ('Expected targets only, not the primary screen. The primary '
-                     'screen is direction consistency across both stress sets.'),
+                     'screen is direction consistency across both stress sets. '
+                     'near_side (depth_gap < 0.02 m) and edge_angle >= 85 deg '
+                     'are reported separately; F30<=6 refers to edge_angle>=85 deg.'),
         },
     }
     for set_name in set_names:
@@ -471,8 +527,8 @@ def eval_stress(args):
         if arm in arms:
             m = summary['metrics']['old_2048_overexpose_shadow'][arm]
             expected[f'{arm}_fail30_le_20_on_old_set'] = bool(m['fail30_count'] <= 20)
-            expected[f'{arm}_near_side_fail30_le_6_on_old_set'] = bool(
-                m['near_side']['fail30_count'] <= 6)
+            expected[f'{arm}_edge_angle_ge_85_fail30_le_6_on_old_set'] = bool(
+                m['edge_angle_ge_85']['fail30_count'] <= 6)
 
     out_dir = Path(args.out)
     out_dir.mkdir(parents=True, exist_ok=True)

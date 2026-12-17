@@ -688,10 +688,21 @@ class Checks(unittest.TestCase):
         self.assertTrue(stats_b['direction_constraint_ok'])
         for key in ('saturation_rate', 'underexposure_rate',
                     'gradient_energy_retention', 'keypoint_damage_count',
-                    'keypoint_touched_count', 'region_compactness_mean',
-                    'region_components_mean'):
+                    'keypoint_original_damage_count',
+                    'keypoint_new_damage_count', 'keypoint_touched_count',
+                    'weighted_area_px', 'brightness_change_mean_image',
+                    'brightness_change_abs_mean_image',
+                    'brightness_change_mean_support',
+                    'brightness_change_abs_mean_support',
+                    'outside_foreground_weight_px',
+                    'outside_foreground_weight_share',
+                    'region_compactness_mean', 'region_components_mean'):
             self.assertIn(key, stats_a)
             self.assertIn(key, stats_b)
+        self.assertGreater(stats_a['weighted_area_px'], 0.0)
+        self.assertGreater(stats_b['weighted_area_px'], 0.0)
+        self.assertGreaterEqual(stats_a['outside_foreground_weight_share'], 0.0)
+        self.assertLessEqual(stats_a['outside_foreground_weight_share'], 1.0)
         union_a = np.logical_or.reduce(details_a['region_masks'])
         union_b = np.logical_or.reduce(details_b['region_masks'])
         self.assertFalse(np.logical_and(union_a, ~(surface > 0)).any())
@@ -717,6 +728,14 @@ class Checks(unittest.TestCase):
             force_trigger=True, force_single_role='highlight')
         self.assertEqual(stats_h['roles'], ['highlight'])
         self.assertEqual(stats_h['region_count'], 1)
+        # Pixel-level direction constraints: highlight is an upper envelope,
+        # shadow is a lower envelope relative to the input crop.
+        self.assertTrue(np.all(out_h.astype(np.int16) >= image.astype(np.int16)))
+        out_s, stats_s, _ = apply_local_exposure_once(
+            image, surface, keypoints, cfg_b.LOCAL_EXPOSURE, seed,
+            force_trigger=True, force_single_role='shadow')
+        self.assertEqual(stats_s['roles'], ['shadow'])
+        self.assertTrue(np.all(out_s.astype(np.int16) <= image.astype(np.int16)))
         c0 = cfg_b.clone()
         c0.defrost(); c0.LOCAL_EXPOSURE.PROB = 0.0; c0.freeze()
         out0, stats0, _ = apply_local_exposure_once(

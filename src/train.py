@@ -87,7 +87,12 @@ TB_KEY_TAGS = frozenset({
     'augment/d2_underexposure_rate',
     'augment/d2_gradient_retention',
     'augment/d2_keypoint_damage',
+    'augment/d2_keypoint_original_damage',
+    'augment/d2_keypoint_new_damage',
     'augment/d2_keypoint_touched',
+    'augment/d2_weighted_area_px',
+    'augment/d2_brightness_abs_mean_support',
+    'augment/d2_outside_foreground_weight_share',
     'augment/d2_region_area_frac',
     'augment/d2_region_compactness',
     'augment/d2_region_components',
@@ -645,12 +650,17 @@ def main_worker(gpu, ngpus_per_node, args, output_dir, log_dir):
             if d2_stats:
                 logger.info(
                     'D2 local exposure: triggered %d/%d (%.3f), sat %.4f, '
-                    'under %.4f, grad_ret %.4f, kp_damaged %.3f, stack(any) %.3f',
+                    'under %.4f, grad_ret %.4f, kp new/orig/damaged %.3f/%.3f/%.3f, '
+                    'brightness_abs %.4f, outside_weight %.4f, stack(any) %.3f',
                     d2_stats['triggered'], d2_stats['images'],
                     d2_stats['trigger_rate'], d2_stats['saturation_rate'],
                     d2_stats['underexposure_rate'],
                     d2_stats['gradient_energy_retention'],
+                    d2_stats['keypoint_new_damage_count'],
+                    d2_stats['keypoint_original_damage_count'],
                     d2_stats['keypoint_damage_count'],
+                    d2_stats['brightness_change_abs_mean_support'],
+                    d2_stats['outside_foreground_weight_share'],
                     d2_stats['stack_any_rate'])
                 for tag, key in (
                     ('augment/d2_trigger_rate', 'trigger_rate'),
@@ -658,7 +668,16 @@ def main_worker(gpu, ngpus_per_node, args, output_dir, log_dir):
                     ('augment/d2_underexposure_rate', 'underexposure_rate'),
                     ('augment/d2_gradient_retention', 'gradient_energy_retention'),
                     ('augment/d2_keypoint_damage', 'keypoint_damage_count'),
+                    ('augment/d2_keypoint_original_damage',
+                     'keypoint_original_damage_count'),
+                    ('augment/d2_keypoint_new_damage',
+                     'keypoint_new_damage_count'),
                     ('augment/d2_keypoint_touched', 'keypoint_touched_count'),
+                    ('augment/d2_weighted_area_px', 'weighted_area_px'),
+                    ('augment/d2_brightness_abs_mean_support',
+                     'brightness_change_abs_mean_support'),
+                    ('augment/d2_outside_foreground_weight_share',
+                     'outside_foreground_weight_share'),
                     ('augment/d2_region_area_frac', 'region_area_frac'),
                     ('augment/d2_region_compactness', 'region_compactness'),
                     ('augment/d2_region_components', 'region_components'),

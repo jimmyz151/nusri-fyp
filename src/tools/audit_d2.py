@@ -81,6 +81,7 @@ def _empty_accumulator():
         'area_abs_diff_px': [],
         'area_match_exact': 0,
         'support_area_abs_diff_px': [],
+        'weighted_area_abs_diff_px': [],
         'params_match': 0,
         'roles_match': 0,
         'direction_ok': 0,
@@ -90,14 +91,29 @@ def _empty_accumulator():
         'area_shortfall_px': [],
         'times_ms': [],
         'region_area_px': [], 'region_area_frac': [],
+        'weighted_area_px': [],
+        'brightness_change_mean_image': [], 'brightness_change_abs_mean_image': [],
+        'brightness_change_mean_support': [],
+        'brightness_change_abs_mean_support': [],
+        'outside_foreground_weight_px': [],
+        'outside_foreground_weight_share': [],
+        'outside_foreground_support_px': [],
+        'outside_foreground_support_share': [],
         'support_area_frac': [], 'foreground_area_px': [],
         'saturation_rate': [], 'underexposure_rate': [],
         'saturation_rate_support': [], 'underexposure_rate_support': [],
         'gradient_energy_retention': [],
         'keypoint_evaluated': [], 'keypoint_touched_count': [],
-        'keypoint_damage_count': [], 'keypoint_sat_damage_count': [],
+        'keypoint_damage_count': [],
+        'keypoint_original_damage_count': [], 'keypoint_new_damage_count': [],
+        'keypoint_sat_damage_count': [],
         'keypoint_under_damage_count': [],
         'keypoint_gradient_damage_count': [],
+        'keypoint_original_sat_damage_count': [],
+        'keypoint_original_under_damage_count': [],
+        'keypoint_new_sat_damage_count': [],
+        'keypoint_new_under_damage_count': [],
+        'keypoint_new_gradient_damage_count': [],
         'region_perimeter_mean': [], 'region_compactness_mean': [],
         'region_solidity_mean': [], 'region_components_mean': [],
         'region_fill_ratio_mean': [], 'region_bbox_area_mean': [],
@@ -106,13 +122,23 @@ def _empty_accumulator():
 
 
 NUMERIC_KEYS = (
-    'region_area_px', 'region_area_frac', 'support_area_frac',
-    'foreground_area_px', 'saturation_rate', 'underexposure_rate',
+    'region_area_px', 'region_area_frac', 'weighted_area_px',
+    'support_area_frac', 'foreground_area_px',
+    'brightness_change_mean_image', 'brightness_change_abs_mean_image',
+    'brightness_change_mean_support', 'brightness_change_abs_mean_support',
+    'outside_foreground_weight_px', 'outside_foreground_weight_share',
+    'outside_foreground_support_px', 'outside_foreground_support_share',
+    'saturation_rate', 'underexposure_rate',
     'saturation_rate_support', 'underexposure_rate_support',
     'gradient_energy_retention', 'keypoint_evaluated',
     'keypoint_touched_count', 'keypoint_damage_count',
+    'keypoint_original_damage_count', 'keypoint_new_damage_count',
     'keypoint_sat_damage_count', 'keypoint_under_damage_count',
-    'keypoint_gradient_damage_count', 'region_perimeter_mean',
+    'keypoint_gradient_damage_count',
+    'keypoint_original_sat_damage_count',
+    'keypoint_original_under_damage_count',
+    'keypoint_new_sat_damage_count', 'keypoint_new_under_damage_count',
+    'keypoint_new_gradient_damage_count', 'region_perimeter_mean',
     'region_compactness_mean', 'region_solidity_mean',
     'region_components_mean', 'region_fill_ratio_mean',
     'region_bbox_area_mean', 'field_sigma_mean',
@@ -170,6 +196,7 @@ def _summary(acc):
         'area_match_exact_rate': (float(acc['area_match_exact'] / acc['triggered'])
                                   if acc['triggered'] else None),
         'support_area_abs_diff_px': _summarize(acc['support_area_abs_diff_px']),
+        'weighted_area_abs_diff_px': _summarize(acc['weighted_area_abs_diff_px']),
         'exposure_params_match_rate': (float(acc['params_match'] / acc['triggered'])
                                        if acc['triggered'] else None),
         'roles_match_rate': (float(acc['roles_match'] / acc['triggered'])
@@ -184,7 +211,17 @@ def _summary(acc):
 
 
 def _shape_morphology(acc_a, acc_b):
-    fields = ('region_area_frac', 'support_area_frac', 'region_perimeter_mean',
+    fields = ('region_area_frac', 'weighted_area_px', 'support_area_frac',
+              'brightness_change_mean_image', 'brightness_change_abs_mean_image',
+              'brightness_change_mean_support',
+              'brightness_change_abs_mean_support',
+              'outside_foreground_weight_px',
+              'outside_foreground_weight_share',
+              'outside_foreground_support_share',
+              'saturation_rate', 'underexposure_rate',
+              'gradient_energy_retention',
+              'keypoint_original_damage_count', 'keypoint_new_damage_count',
+              'region_perimeter_mean',
               'region_compactness_mean', 'region_solidity_mean',
               'region_components_mean', 'region_fill_ratio_mean',
               'region_bbox_area_mean', 'field_sigma_mean')
@@ -318,6 +355,10 @@ def run_audit(args):
         support_diff = abs(int(stats_a['support_area_px']) - int(stats_b['support_area_px']))
         acc_a['support_area_abs_diff_px'].append(float(support_diff))
         acc_b['support_area_abs_diff_px'].append(float(support_diff))
+        weighted_diff = abs(float(stats_a.get('weighted_area_px', 0.0))
+                            - float(stats_b.get('weighted_area_px', 0.0)))
+        acc_a['weighted_area_abs_diff_px'].append(float(weighted_diff))
+        acc_b['weighted_area_abs_diff_px'].append(float(weighted_diff))
         if (stats_a.get('params') == stats_b.get('params')):
             acc_a['params_match'] += 1
             acc_b['params_match'] += 1
