@@ -78,6 +78,66 @@ def _consistency_grad_stats(model, eps=1e-6):
     return ratio, cosine
 
 
+def _distill_grad_stats(model, lam, eps=1e-12):
+    """Effective gradient change of GT+lambda*KD vs pure GT on this batch.
+
+    Uses connected loss terms recorded by the K1 head; never affects training
+    and never raises.
+    """
+    terms = getattr(model, 'last_distill_terms', None)
+    if not terms:
+        return None
+    gt_term = terms.get('gt')
+    kd_term = terms.get('kd')
+    if not (isinstance(gt_term, torch.Tensor) and
+            isinstance(kd_term, torch.Tensor)):
+        return None
+    if not (gt_term.requires_grad and kd_term.requires_grad):
+        return None
+    params = [p for p in model.parameters() if p.requires_grad]
+    if not params:
+        return None
+    try:
+        g_gt = torch.autograd.grad(gt_term, params, retain_graph=True,
+                                   allow_unused=True)
+        g_kd = torch.autograd.grad(kd_term, params, retain_graph=True,
+                                   allow_unused=True)
+    except Exception as exc:  # noqa: BLE001 - monitoring only
+        logger.warning('Distillation gradient probe skipped: %s', exc)
+        return None
+    n_gt2 = 0.0
+    n_kd2 = 0.0
+    dot = 0.0
+    for a, b in zip(g_gt, g_kd):
+        if a is None and b is None:
+            continue
+        if a is None:
+            a = torch.zeros_like(b)
+        if b is None:
+            b = torch.zeros_like(a)
+        a = a.detach().float()
+        b = b.detach().float()
+        n_gt2 = n_gt2 + float((a * a).sum())
+        n_kd2 = n_kd2 + float((b * b).sum())
+        dot = dot + float((a * b).sum())
+    n_gt = n_gt2 ** 0.5
+    n_kd = n_kd2 ** 0.5
+    if not all(map(lambda v: v == v and abs(v) < float('inf'),
+                   (n_gt, n_kd, dot))):
+        return None
+    n_diff = (lam / (1.0 + lam)) * max(
+        0.0, n_gt2 + n_kd2 - 2.0 * dot) ** 0.5
+    cos = dot / max(n_gt * n_kd, eps)
+    share = lam * n_kd / max(n_gt + lam * n_kd, eps)
+    return {
+        'distill_grad_norm_gt': float(n_gt),
+        'distill_grad_norm_kd': float(n_kd),
+        'distill_grad_cos': float(max(-1.0, min(1.0, cos))),
+        'distill_teacher_share': float(share),
+        'distill_eff_grad': float(n_diff / max(n_gt, eps)),
+    }
+
+
 def do_train(epoch, cfg, model, data_loader, optimizer, log_dir=None,
                 device=torch.device('cpu'), scaler=None, rank=0,
                 style_augmentor=None, teacher=None):
@@ -115,6 +175,11 @@ def do_train(epoch, cfg, model, data_loader, optimizer, log_dir=None,
     limit = cfg.TRAIN.CLIP_GRAD_NORM
     grad_norms = []
     consistency_grads = {}
+    if device.type == 'cuda':
+        try:
+            torch.cuda.reset_peak_memory_stats(device)
+        except Exception:  # noqa: BLE001 - memory monitoring only
+            pass
     outside, seen = 0, 0
     # Loop through dataloader
     end = time.time()
@@ -191,6 +256,24 @@ def do_train(epoch, cfg, model, data_loader, optimizer, log_dir=None,
                                 'early' if is_early else 'late', epoch + 1, idx + 1,
                                 ratio, cosine)
 
+        if teacher is not None and cfg.DISTILL.ENABLE:
+            probe_idx = min(4, max(0, len(data_loader) - 1))
+            if epoch in (0, 1, cfg.TRAIN.END_EPOCH - 1) and idx == probe_idx:
+                values = _distill_grad_stats(
+                    base_model, float(cfg.DISTILL.LAMBDA))
+                if values is not None:
+                    for key, value in values.items():
+                        consistency_grads[key] = value
+                    logger.info(
+                        'Distillation gradient probe (epoch %d, batch %d): '
+                        'eff %.4g, teacher_share %.4g, cos %.4g, '
+                        'norm_gt %.4g, norm_kd %.4g',
+                        epoch + 1, idx + 1, values['distill_eff_grad'],
+                        values['distill_teacher_share'],
+                        values['distill_grad_cos'],
+                        values['distill_grad_norm_gt'],
+                        values['distill_grad_norm_kd'])
+
         # Compute & update gradient
         if scaler is not None:
             # Use mixed-precision
@@ -202,6 +285,8 @@ def do_train(epoch, cfg, model, data_loader, optimizer, log_dir=None,
             loss.backward()
         if getattr(base_model, 'last_terms', None) is not None:
             base_model.last_terms = None
+        if getattr(base_model, 'last_distill_terms', None) is not None:
+            base_model.last_distill_terms = None
 
         norm = clip_grad_norm_(model.parameters(), limit or float('inf'),
                                error_if_nonfinite=scaler is None)
@@ -241,6 +326,14 @@ def do_train(epoch, cfg, model, data_loader, optimizer, log_dir=None,
         stats['roi_outside'] = outside / seen
         logger.info('RoI outside before target encoding: %d/%d', outside, seen)
     stats['clip_fraction'] = float((norms > limit).float().mean()) if limit else 0.0
+    if device.type == 'cuda':
+        try:
+            stats['peak_memory_mb'] = float(
+                torch.cuda.max_memory_allocated(device) / (1024.0 ** 2))
+            stats['peak_memory_reserved_mb'] = float(
+                torch.cuda.max_memory_reserved(device) / (1024.0 ** 2))
+        except Exception:  # noqa: BLE001 - memory monitoring only
+            pass
     stats.update(consistency_grads)
     logger.info('Gradient norm mean %.4g, clip limit %g, clipped %.2f%%',
                 stats['grad_norm'], limit, 100 * stats['clip_fraction'])
@@ -249,4 +342,8 @@ def do_train(epoch, cfg, model, data_loader, optimizer, log_dir=None,
     if cons_keys:
         logger.info('Consistency summary: ' + ' | '.join(
             f'{k} {stats[k]:.5g}' for k in sorted(cons_keys)))
+    dist_keys = [k for k in stats if k.startswith('distill_')]
+    if dist_keys:
+        logger.info('Distillation summary: ' + ' | '.join(
+            f'{k} {stats[k]:.5g}' for k in sorted(dist_keys)))
     return stats, float(batch_time.avg)

@@ -1,6 +1,6 @@
 # zznet-S-baseline 代码审查
 
-2026-12-16 · 一句话：架构已按论文反推完成，复现已结项，S 线冻结为改进实验的固定对照；sunlamp 优于论文，lightbox 与论文统计上不可分。**当前方法线版本为 `zznet_v1.1`（基线 v1 + `noflip` + `shift`，单模型 seed 2025 定方向）；阶段 3 已于 2026-12-15 结项（记录见 [history/TODO-zznet-S-stage3_261215.md](history/TODO-zznet-S-stage3_261215.md)）：B1/A1 并入 v1.1、B2 方向不一致、B3 关闭、`attw`/`attw12` 否决关闭；诊断已按 v1.1 重跑（[诊断报告 §10](diagnostics/README.md)）；阶段 4 的表面引导跨光照一致性已测完并否决关闭（v1.2 C1 / v1.3 C2，记录见 [history/TODO-zznet-S-stage4-consistency_261216.md](history/TODO-zznet-S-stage4-consistency_261216.md)）；N2-A 多深度残差融合（v1.4）亦测完并否决关闭（三域均退化，见 [history/TODO-zznet-S-stage4-structure_261216.md](history/TODO-zznet-S-stage4-structure_261216.md)）；N3-A 多深度金字塔融合（v1.5 `msfuse2`）测完否决关闭（两域方向不一致、干净合成退化，见 [history/TODO-zznet-S-stage4-n3a_261217.md](history/TODO-zznet-S-stage4-n3a_261217.md)），结构融合方向测负；`zznet_v1.1` 的 seed 2026/2027 已补齐训练并完成三域测试（2026-12-16，与 seed 2025 同配方），三 seed 均值 2.9423° / 3.9679°，相对冻结基线 −4.7% / −2.3%，但逐 seed 方向不一致且两域仍高于第一阶段目标。** 完整证据和推导在 [history/review-zznet-S-full_261213.md](history/review-zznet-S-full_261213.md)，本页只列结论、证据边界与待你确认项。
+2026-12-16 · 一句话：架构已按论文反推完成，复现已结项，S 线冻结为改进实验的固定对照；sunlamp 优于论文，lightbox 与论文统计上不可分。**当前方法线版本为 `zznet_v1.1`（基线 v1 + `noflip` + `shift`，单模型 seed 2025 定方向）；阶段 3 已于 2026-12-15 结项（记录见 [history/TODO-zznet-S-stage3_261215.md](history/TODO-zznet-S-stage3_261215.md)）：B1/A1 并入 v1.1、B2 方向不一致、B3 关闭、`attw`/`attw12` 否决关闭；诊断已按 v1.1 重跑（[诊断报告 §10](diagnostics/README.md)）；阶段 4 的表面引导跨光照一致性已测完并否决关闭（v1.2 C1 / v1.3 C2，记录见 [history/TODO-zznet-S-stage4-consistency_261216.md](history/TODO-zznet-S-stage4-consistency_261216.md)）；N2-A 多深度残差融合（v1.4）亦测完并否决关闭（三域均退化，见 [history/TODO-zznet-S-stage4-structure_261216.md](history/TODO-zznet-S-stage4-structure_261216.md)）；N3-A 多深度金字塔融合（v1.5 `msfuse2`）测完否决关闭（两域方向不一致、干净合成退化，见 [history/TODO-zznet-S-stage4-n3a_261217.md](history/TODO-zznet-S-stage4-n3a_261217.md)），结构融合方向测负；K1 热图蒸馏两臂（v1.6 λ=0.1 / v1.7 λ=0.3）三域已测：HIL 两域较 K0 退化，合成 `E_q*` 仅微幅改善且 F30 持平，固定压力集 `missing`，暂记待判定（见下节）；`zznet_v1.1` 的 seed 2026/2027 已补齐训练并完成三域测试（2026-12-16，与 seed 2025 同配方），三 seed 均值 2.9423° / 3.9679°，相对冻结基线 −4.7% / −2.3%，但逐 seed 方向不一致且两域仍高于第一阶段目标。** 完整证据和推导在 [history/review-zznet-S-full_261213.md](history/review-zznet-S-full_261213.md)，本页只列结论、证据边界与待你确认项。
 
 ## 结论（冻结基线）
 
@@ -80,6 +80,22 @@
 - **否决关闭**：两域方向不一致（lightbox +0.306° 明显退化，sunlamp −0.068° 略好），`E_pose*`/`E_t*` 两域均变差，干净合成 `E_q*` +0.026°（超过 v1.1 三 seed std）、`fail30` 持平。相对 v1.1 三 seed 均值（2.9423 / 3.9679 / 0.5775）：+0.179 / −0.238 / +0.027°。不补 N3-B–E，不推进多 seed，不追加消融扫描。
 - 成本：Params 21,971,467（−753,536）、FLOPs 46.172G（−3.95%）；时延 `missing`。证据：`experiments/baseline_s/zznet-S_baseline_v1.5_n3a_msfuse_261216_seed2025/{metrics.csv,notes.md}`。
 - 方向结论：N2/N3 结构融合均测负，结合历史 keypoints 线局部残差/分割融合负结果，在 v1.1 配方下继续堆叠头部多深度融合性价比低；下一主假设另选。
+
+## 阶段 4 · L4 K1 弱增强集成教师热图蒸馏（v1.6 / v1.7，2026-12-17 已测，待判定）
+
+来源：`configs/active/zznet-S-k1-kd.yaml`（K1-A，λ=0.1，强度对照，v1.6）与 `configs/active/zznet-S-k1-kd03.yaml`（K1-B，λ=0.3，主实验，v1.7）；基于 `zznet_v1.1` + `MODE research` + `DISTILL.ENABLE True`（三教师 v1.1 seed 2025/2026/2027，干净裁剪视图），其余与 v1.1 相同；单模型 seed 2025、30 轮、`model_final`，协议 A + 标准解算，三域全量。按用户要求 2026-12-17 两臂同时完成三域测试（HIL 两域已在方法锁定前看过，属开发域，按协议不得据此调参）。
+
+| 臂 | lightbox E_q* | sunlamp E_q* | synthetic E_q* | F30 (LB/SL/SY) | E_pose* (LB/SL) | 判定 |
+| --- | ---: | ---: | ---: | ---: | ---: | --- |
+| v1.1 `noflip_shift`（K0，seed 2025） | 2.8151° | 3.7980° | 0.5787° | 50 / 29 / 3 | 0.06441 / 0.08511 | 当前版本 |
+| K1-A / v1.6 `k1kd`（λ=0.1） | 3.0904° | 4.2196° | 0.5667° | 68 / 44 / 3 | 0.07019 / 0.09629 | 待判定 |
+| K1-B / v1.7 `k1kd03`（λ=0.3） | 3.0093° | 3.8824° | 0.5685° | 61 / 39 / 3 | 0.06856 / 0.08895 | 待判定 |
+
+- 相对 K0 seed 2025：K1-A lightbox +0.275° / sunlamp +0.422° / synthetic −0.012°；K1-B lightbox +0.194° / sunlamp +0.084° / synthetic −0.010°。两臂 HIL 两域 `E_pose*`、`E_t*` 与 `F30` 均变差。
+- 相对 v1.1 三 seed 均值（2.9423 / 3.9679 / 0.5775）：K1-A +0.148 / +0.252 / −0.011°，K1-B +0.067 / −0.086 / −0.009°，K1-B 两域方向不一致。
+- 合成域仅 `E_q*` 微幅改善（约 −2%），`fail30` 3→3 持平；固定压力集（`diag_s1.py` / `diag_nearside.py`）未跑：`missing`。
+- 成本：两臂推理均为 Params 22,725,003 / FLOPs 48,070,150,144（`cost.json`，时延 `missing`）。
+- 结论：HIL 两域退化、合成收益边际，当前证据不支持推进主实验；预登记否决条件中固定压力集一项 `missing`，K1 暂记待判定，不推进多 seed、不调 λ，待用户确认关闭或补跑固定压力集。证据：`experiments/baseline_s/zznet-S_baseline_v1.{6_k1kd,7_k1kd03}_261217_seed2025/{metrics.csv,notes.md}`。
 
 ## 阶段 5 · `zznet_v1.1` 三 seed 测试（2026-12-16）
 

@@ -108,6 +108,7 @@ class ViTPoseHead(nn.Module):
             loss_item = {self.loss_tag: loss.detach()}
             for key, value in getattr(self.loss, 'last_components', {}).items():
                 loss_item[key] = value.detach() if torch.is_tensor(value) else value
+            self.last_loss_terms = getattr(self.loss, 'last_terms', None)
             return loss, loss_item
         else:
             return heatmap

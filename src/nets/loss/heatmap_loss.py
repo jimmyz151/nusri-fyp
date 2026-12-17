@@ -71,11 +71,13 @@ class LossHeatmapMSEKD(nn.Module):
                 raise ValueError('point_weights must be a non-empty 1-D positive vector')
             self.register_buffer('point_weights', weights, persistent=False)
         self.last_components = {}
+        self.last_terms = None
 
     def forward(self, x, y, teacher=None):
         gt = _weighted_heatmap_mse(x, y, self.point_weights)
         if self.lambda_kd == 0.0:
             self.last_components = {}
+            self.last_terms = None
             return gt
         if teacher is None:
             raise ValueError('LossHeatmapMSEKD requires teacher_heatmap when lambda_kd > 0')
@@ -86,4 +88,5 @@ class LossHeatmapMSEKD(nn.Module):
         kd = _weighted_heatmap_mse(x, teacher.detach(), self.point_weights)
         total = (gt + self.lambda_kd * kd) / (1.0 + self.lambda_kd)
         self.last_components = {'hmap_gt': gt.detach(), 'hmap_kd': kd.detach()}
+        self.last_terms = {'gt': gt, 'kd': kd, 'total': total}
         return total

@@ -116,6 +116,7 @@ class SPNv2(nn.Module):
         self.consistency = None
         self.consistency_weight = 0.0
         self.last_terms = None
+        self.last_distill_terms = None
         if self.mode == 'research' and cfg.CONSISTENCY.ENABLE:
             self.consistency = ConsistencyLoss(cfg)
             self.consistency_weight = float(cfg.CONSISTENCY.WEIGHT)
@@ -132,6 +133,7 @@ class SPNv2(nn.Module):
             # Training - prediction heads
             loss = 0
             losses = {}
+            self.last_distill_terms = None
             context = {} if self.use_context else None
             for i, head in enumerate(self.heads):
                 # --- Supervised loss if specified --- #
@@ -149,8 +151,15 @@ class SPNv2(nn.Module):
                         loss_i, loss_items = head(features, **head_targets)
 
                     # Append individual loss
-                    loss = loss + self.loss_factors[self.loss_h_idx.index(i)] * loss_i
+                    factor = self.loss_factors[self.loss_h_idx.index(i)]
+                    loss = loss + factor * loss_i
                     losses = {**losses, **loss_items}
+                    terms = getattr(head, 'last_loss_terms', None)
+                    if terms and terms.get('gt') is not None:
+                        self.last_distill_terms = {
+                            'gt': factor * terms['gt'],
+                            'kd': factor * terms['kd'],
+                        }
 
             self.last_terms = None
             if self.consistency is not None:

@@ -69,6 +69,9 @@ class TeacherEnsemble(nn.Module):
         super().__init__()
         if not teacher_paths:
             raise ValueError('TeacherEnsemble requires at least one teacher')
+        resolved = [str(resolve_teacher_path(cfg, path)) for path in teacher_paths]
+        if len(set(resolved)) != len(resolved):
+            raise ValueError('TeacherEnsemble received duplicate teacher weights')
         from nets import build_spnv2
         self.device = torch.device(device)
         self.teachers = nn.ModuleList()

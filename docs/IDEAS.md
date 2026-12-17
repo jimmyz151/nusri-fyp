@@ -143,15 +143,15 @@
 <a id="l4"></a>
 ### L4 · 弱增强集成教师热图蒸馏（K1）
 
-**状态**　候选（2026-12-17 登记，先做 K1 前置诊断再决定是否训练）。
+**状态**　测完，待判定（2026-12-17）：K1-A（v1.6，λ=0.1）3.0904° / 4.2196° / 0.5667°，F30 68/44/3；K1-B（v1.7，λ=0.3）3.0093° / 3.8824° / 0.5685°，F30 61/39/3；K0（v1.1 seed 2025）2.8151° / 3.7980° / 0.5787°，F30 50/29/3。HIL 两域较 K0 均退化，合成 `E_q*` 仅微幅改善、F30 持平；固定压力集 `missing`，暂不推进，见 [review.md](review.md) §阶段 4 L4。
 
 **做法**　用已冻结的 zznet_v1.1 三 seed（2025/2026/2027）`model_final.pth.tar` 作为教师，在干净训练视图上逐元素算术平均三份 11×112×112 热图得到 `H_T`；学生完全沿用 v1.1 架构又从官方 DeiT III-S/16 预训练初始化，训练时同一张合成训练图只做一次随机 RoI 裁剪（共享 affine、关键点、GT 热图与尺寸），教师视图只做 ImageNet 归一化，学生视图完整保留 v1.1 增强（含 `noflip + shift`）。损失为普通热图 MSE 蒸馏：
 
 `L_gt = MSE(H_S, H_GT)`，`L_kd = MSE(H_S, stop_gradient(H_T))`，`L_total = (L_gt + λ L_kd)/(1+λ)`，预登记候选 `λ=0.1`；GT 与 KD 使用完全相同的空间求和、关键点平均与 batch 平均。普通 MSE 蒸馏等价于把学生目标混合为 `(H_GT + λ H_T)/(1+λ)`（差一个与 H_S 无关的常数），若教师热图相对 GT 有偏，会直接偏移混合目标；因此先做前置诊断检查教师在训练随机 RoI、裁剪比例/偏移、框外点、可见/遮挡/附件点及峰值/宽度分布上的可靠性，并测量 GT/KD 梯度范数、余弦相似度与加权 KD 对 GT 梯度的贡献，再决定是否训练。**不使用**分歧自适应权重、GT 可靠性门控、温度缩放、特征蒸馏、EMA 教师、新结构或分割监督；训练不改变推理路径（单次前向、11 点、UDP/DARK、plain EPnP，推理参数 22,725,003 不变）。
 
-**实现与配置**　`src/nets/loss/heatmap_loss.py:LossHeatmapMSEKD` 注册为 `mse_kd`；`src/utils/distill.py:TeacherEnsemble` 冻结教师（eval、no_grad、独立于学生模型与优化器，不写入 `model_final`），`src/utils/style_pipeline.py` 在任何学生增强前克隆同裁剪的干净教师视图；`src/engine/trainer.py` 先算教师热图再以 BF16 训练学生；前置诊断 `src/tools/diag_k1_precheck.py`；配置 `configs/active/zznet-S-k1-kd.yaml`（`MODE research`，`DISTILL.ENABLE True`、`LAMBDA 0.1`、三份 v1.1 教师权重）。K0 为现有 v1.1 seed 2025 纯 GT 监督（同配方）；若 K1 正向且要归因教师知识，须补登记并执行等训练成本纯 GT 对照（总 GPU·h 与 K1 匹配），不把学生推理成本与教师训练成本混淆。
+**实现与配置**　`src/nets/loss/heatmap_loss.py:LossHeatmapMSEKD` 注册为 `mse_kd`；`src/utils/distill.py:TeacherEnsemble` 冻结教师（eval、no_grad、独立于学生模型与优化器，不写入 `model_final`），`src/utils/style_pipeline.py` 在任何学生增强前克隆同裁剪的干净教师视图；`src/engine/trainer.py` 先算教师热图再以 BF16 训练学生；前置诊断 `src/tools/diag_k1_precheck.py`（固定学生 seed 初始化并记录权重摘要、独立梯度子集抽样、FP32 预检与正式 BF16/batch 差异记录、框外/框内分组统计、GT/KD 有效梯度变化与分模块统计，另以 v1.1 seed 2025 权重做收敛后梯度参考、拒绝覆盖已有输出目录）；配置 `configs/active/zznet-S-k1-kd.yaml`（K1-A，`MODE research`，`DISTILL.ENABLE True`、`LAMBDA 0.1`、三份 v1.1 教师权重）与 `configs/active/zznet-S-k1-kd03.yaml`（K1-B，仅 `LAMBDA 0.3` 与实验标识不同）。K0 为现有 v1.1 seed 2025 纯 GT 监督（同配方）；若 K1 正向且要归因教师知识，须补登记并执行等训练成本纯 GT 对照（总 GPU·h 与 K1 匹配），不把学生推理成本与教师训练成本混淆。
 
-**实验臂与预留**　本轮只实现 K1 及前置诊断。K0 纯 GT 对照；K1 弱增强三教师集成蒸馏；K2 GT 可靠性感知蒸馏；K3 分歧与可靠性联合感知蒸馏；K4 普通困难样本加权对照；K5 单教师蒸馏对照（区分集成教师与单教师的独立贡献）。K2–K5 不在本轮实现。
+**实验臂与预留**　本轮只实现 K1 及前置诊断，并按 2026-12-17 确认设置两个预登记臂：**K1-B 为主实验**（`zznet-S-k1-kd03.yaml`，`λ=0.3`，`EXP_NAME zznet-S_baseline_v1.7_k1kd03_261217_seed2025`），**K1-A 为蒸馏强度对照**（`zznet-S-k1-kd.yaml`，`λ=0.1`，`EXP_NAME zznet-S_baseline_v1.6_k1kd_261217_seed2025`）；两臂除 `λ`、实验标识和各自配置/输出路径外完全相同，不追加其他 λ 扫描。K0 纯 GT 对照（现有 v1.1 seed 2025）；K2 GT 可靠性感知蒸馏；K3 分歧与可靠性联合感知蒸馏；K4 普通困难样本加权对照；K5 单教师蒸馏对照（区分集成教师与单教师的独立贡献）。K2–K5 不在本轮实现。
 
 **正向论据**　P2（2026-12-17）三 seed 集成在 clean、固定 512 帧 9 种压力条件与 2,048 帧 `overexpose_shadow` 上平均 `E_q*` 均改善（−3.8% 至 −12.2%，2,048 压力集 F30 从 27/27/25 降至 19、救回 25 帧且无新失败）；P4（2026-12-17）在 clean、train_aug、overexpose_shadow 条件下集成平均角误差均低于单 seed 均值，但完整训练增强会降低教师自身可靠性，因此采用弱教师–强学生（教师看干净裁剪、学生看完整增强）。
 

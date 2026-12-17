@@ -319,21 +319,30 @@ class Checks(unittest.TestCase):
         # K1 config is research-only and fixed to ordinary MSE distillation.
         k1 = recipe('MODE', 'research', 'MODEL.HEAD.HEATMAP_LOSS', 'mse_kd',
                     'DISTILL.ENABLE', 'True', 'DISTILL.LAMBDA', '0.1',
-                    'DISTILL.TEACHER_MODELS', "['dummy_teacher.pth']")
+                    'DISTILL.TEACHER_MODELS', "['teacher_seed2025/model_final.pth.tar','teacher_seed2026/model_final.pth.tar','teacher_seed2027/model_final.pth.tar']")
         self.assertEqual(float(k1.DISTILL.LAMBDA), 0.1)
         self.assertEqual(k1.MODEL.HEAD.HEATMAP_LOSS, 'mse_kd')
+        teachers3 = "['teacher_seed2025/model_final.pth.tar','teacher_seed2026/model_final.pth.tar','teacher_seed2027/model_final.pth.tar']"
+        with self.assertRaises(ValueError):
+            recipe('MODE', 'research', 'MODEL.HEAD.HEATMAP_LOSS', 'mse_kd')
         for opts in (
             ('DISTILL.ENABLE', 'True', 'DISTILL.TEACHER_MODELS', '[]'),
             ('DISTILL.ENABLE', 'True', 'DISTILL.LAMBDA', '2.0'),
             ('DISTILL.ENABLE', 'True', 'MODEL.HEAD.HEATMAP_LOSS', 'mse'),
             ('DISTILL.ENABLE', 'True', 'AUGMENT.DEEPAUGMENT.ENABLE', 'False'),
+            ('DISTILL.ENABLE', 'True', 'DISTILL.TEACHER_MODELS',
+             "['teacher_seed2025/model_final.pth.tar']"),
+            ('DISTILL.ENABLE', 'True', 'DISTILL.TEACHER_MODELS',
+             "['teacher_seed2026/model_final.pth.tar','teacher_seed2025/model_final.pth.tar','teacher_seed2027/model_final.pth.tar']"),
+            ('DISTILL.ENABLE', 'True', 'DISTILL.TEACHER_MODELS',
+             "['teacher_seed2025/model_final.pth.tar','teacher_seed2025/model_final.pth.tar','teacher_seed2027/model_final.pth.tar']"),
             ('MODE', 'baseline', 'MODEL.HEAD.HEATMAP_LOSS', 'mse_kd',
              'DISTILL.LAMBDA', '0.1'),
         ):
             with self.assertRaises(ValueError):
                 recipe('MODE', 'research', 'MODEL.HEAD.HEATMAP_LOSS', 'mse_kd',
                        'DISTILL.ENABLE', 'True',
-                       'DISTILL.TEACHER_MODELS', "['dummy_teacher.pth']", *opts)
+                       'DISTILL.TEACHER_MODELS', teachers3, *opts)
 
         # Loss: teacher is stop-gradient, lambda=0 is bit-identical to MSE.
         x = torch.randn(2, 11, 8, 8, requires_grad=True)
@@ -360,11 +369,11 @@ class Checks(unittest.TestCase):
         # the detached teacher branch and keeps the student state dict clean.
         c_kd = recipe('MODE', 'research', 'MODEL.HEAD.HEATMAP_LOSS', 'mse_kd',
                       'DISTILL.ENABLE', 'True', 'DISTILL.LAMBDA', '0.1',
-                      'DISTILL.TEACHER_MODELS', "['dummy_teacher.pth']")
+                      'DISTILL.TEACHER_MODELS', "['teacher_seed2025/model_final.pth.tar','teacher_seed2026/model_final.pth.tar','teacher_seed2027/model_final.pth.tar']")
         c_mse = recipe('MODE', 'research')
         c_l0 = recipe('MODE', 'research', 'MODEL.HEAD.HEATMAP_LOSS', 'mse_kd',
                       'DISTILL.ENABLE', 'True', 'DISTILL.LAMBDA', '0.0',
-                      'DISTILL.TEACHER_MODELS', "['dummy_teacher.pth']")
+                      'DISTILL.TEACHER_MODELS', "['teacher_seed2025/model_final.pth.tar','teacher_seed2026/model_final.pth.tar','teacher_seed2027/model_final.pth.tar']")
         m_kd = build_spnv2(c_kd)
         m_mse = build_spnv2(c_mse)
         m_mse.load_state_dict(m_kd.state_dict(), strict=True)
@@ -438,7 +447,7 @@ class Checks(unittest.TestCase):
             c_cap = recipe(
                 'MODE', 'research', 'MODEL.HEAD.HEATMAP_LOSS', 'mse_kd',
                 'DISTILL.ENABLE', 'True', 'DISTILL.LAMBDA', '0.1',
-                'DISTILL.TEACHER_MODELS', "['dummy_teacher.pth']",
+                'DISTILL.TEACHER_MODELS', "['teacher_seed2025/model_final.pth.tar','teacher_seed2026/model_final.pth.tar','teacher_seed2027/model_final.pth.tar']",
                 'AUGMENT.RANDOM_TEXTURE.PROB', '1.0',
                 'AUGMENT.DEEPAUGMENT.PROB', '1.0')
             pipeline = StyleBeforeAugment(c_cap, sa, da, workers=1,

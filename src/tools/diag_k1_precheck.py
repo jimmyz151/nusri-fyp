@@ -39,6 +39,7 @@ from diag_p4_distill import V11TrainAugmenter, _heatmap_generator
 from nets.build import build_spnv2
 from nets.loss.heatmap_loss import _weighted_heatmap_mse
 from utils.distill import build_teacher_ensemble, preserve_rng_state
+from utils.utils import set_seeds_cudnn
 from utils.roi import (
     bbox_to_crop, crop_resize, points_to_crop, shift_box, square_expand_box,
 )
@@ -66,6 +67,16 @@ def _select(total, frames, seed):
     rng = np.random.default_rng(int(seed))
     return np.sort(rng.choice(int(total), size=min(int(frames), int(total)),
                               replace=False))
+
+
+def _select_positions(total, count, seed):
+    """Independently sample sorted positions inside the 512-frame stream."""
+    total = int(total)
+    count = min(int(count), total)
+    if count <= 0:
+        return np.zeros((0,), dtype=np.int64)
+    rng = np.random.default_rng(int(seed))
+    return np.sort(rng.choice(total, size=count, replace=False))
 
 
 def _sample_train_crop(cfg, image, gt, geom_rng):
@@ -215,23 +226,24 @@ def _median_p95(values):
 
 def _summarize_frame_strata(frame):
     blocks = {}
-    k_edges = [(1.0, 1.1), (1.1, 1.2), (1.2, 1.3), (1.3, 1.4), (1.4, 2.0)]
-    offset_edges = [(0.0, 0.025), (0.025, 0.05), (0.05, 0.075),
-                    (0.075, 0.101)]
-    for name, edges, column in (
-            ('crop_k', k_edges, 'crop_k'),
-            ('center_offset_frac', offset_edges, 'center_offset_frac')):
+    # (low, high, label); a None high means an open-ended top bucket.
+    k_bins = [(1.0, 1.1, '1.0-1.1'), (1.1, 1.2, '1.1-1.2'),
+              (1.2, 1.3, '1.2-1.3'), (1.3, 1.4, '1.3-1.4'),
+              (1.4, None, '1.4+')]
+    offset_bins = [(0.0, 0.025, '0.0-0.025'), (0.025, 0.05, '0.025-0.05'),
+                   (0.05, 0.075, '0.05-0.075'), (0.075, None, '0.075+')]
+    for name, bins, column in (
+            ('crop_k', k_bins, 'crop_k'),
+            ('center_offset_frac', offset_bins, 'center_offset_frac')):
         strata = {}
-        last_high = edges[-1][1]
-        for low, high in edges:
-            if high == last_high:
+        for low, high, key in bins:
+            if high is None:
                 mask = frame[column] >= low
             else:
                 mask = (frame[column] >= low) & (frame[column] < high)
             sub = frame.loc[mask]
             if sub.empty:
                 continue
-            key = f'{low:g}-{high:g}'
             strata[key] = {
                 'frames': int(len(sub)),
                 'ensemble_keypoint_error_mean': float(
@@ -343,12 +355,21 @@ def run_teacher_stats(args, cfg, teachers, split, indices, camera, xyz,
         }
         sub = points[points['model'] == model]
         summary['groups'][model] = {}
+        in_crop = ~sub['out_of_crop'].astype(bool)
         group_masks = {
-            'visible': (sub['group'] == 'visible'),
-            'occluded': (sub['group'] == 'occluded'),
-            'attachment': (sub['group'] == 'attachment'),
-            'attachment_visible': ((sub['kp'] >= 8) & sub['ray_visible']),
-            'attachment_occluded': ((sub['kp'] >= 8) & ~sub['ray_visible']),
+            'all': np.ones(len(sub), dtype=bool),
+            'in_crop': in_crop.to_numpy(),
+            'out_of_crop': (~in_crop).to_numpy(),
+            'visible_in_crop': ((sub['group'] == 'visible') & in_crop).to_numpy(),
+            'occluded_in_crop': ((sub['group'] == 'occluded') & in_crop).to_numpy(),
+            'attachment_in_crop': ((sub['group'] == 'attachment') & in_crop).to_numpy(),
+            'visible_all': (sub['group'] == 'visible').to_numpy(),
+            'occluded_all': (sub['group'] == 'occluded').to_numpy(),
+            'attachment_all': (sub['group'] == 'attachment').to_numpy(),
+            'attachment_visible_in_crop': (
+                (sub['kp'] >= 8) & sub['ray_visible'] & in_crop).to_numpy(),
+            'attachment_occluded_in_crop': (
+                (sub['kp'] >= 8) & ~sub['ray_visible'] & in_crop).to_numpy(),
         }
         for group, mask in group_masks.items():
             g = sub.loc[mask]
@@ -361,6 +382,14 @@ def run_teacher_stats(args, cfg, teachers, split, indices, camera, xyz,
                 if len(g) else None,
                 'pck_20': float((g['dark_error_px'] <= 20).mean())
                 if len(g) else None,
+                'heatmap_mse_contribution': _median_p95(
+                    g['gt_heatmap_mse_contribution'].to_numpy()),
+                'peak': _median_p95(g['peak'].to_numpy()),
+                'heatmap_sum': _median_p95(g['heatmap_sum'].to_numpy()),
+                'gt_heatmap_max_mean': _mean_or_none(
+                    g['gt_heatmap_max'].to_numpy()),
+                'gt_heatmap_sum_mean': _mean_or_none(
+                    g['gt_heatmap_sum'].to_numpy()),
             }
         summary['peak_width'][model] = {
             'peak': _median_p95(sub['peak'].to_numpy()),
@@ -402,6 +431,18 @@ def run_teacher_stats(args, cfg, teachers, split, indices, camera, xyz,
             out_pts['dark_error_px'].to_numpy()),
         'in_points_dark_error_mean': _mean_or_none(
             in_pts['dark_error_px'].to_numpy()),
+        'out_points_heatmap_mse_contribution_mean': _mean_or_none(
+            out_pts['gt_heatmap_mse_contribution'].to_numpy()),
+        'in_points_heatmap_mse_contribution_mean': _mean_or_none(
+            in_pts['gt_heatmap_mse_contribution'].to_numpy()),
+        'out_points_peak_median': float(out_pts['peak'].median())
+        if len(out_pts) else None,
+        'in_points_peak_median': float(in_pts['peak'].median())
+        if len(in_pts) else None,
+        'out_points_heatmap_sum_median': float(out_pts['heatmap_sum'].median())
+        if len(out_pts) else None,
+        'in_points_heatmap_sum_median': float(in_pts['heatmap_sum'].median())
+        if len(in_pts) else None,
         'by_frame': {},
     }
     for key, mask in (('any_out', any_out), ('no_out', ~any_out)):
@@ -434,12 +475,110 @@ def _normalize_tensor_hwc(crops):
     return torch.from_numpy(array.transpose(0, 3, 1, 2))
 
 
+def _state_dict_digest(model):
+    """Deterministic SHA-256 of the initial state dict (CPU float tensors)."""
+    digest = hashlib.sha256()
+    for key in sorted(model.state_dict().keys()):
+        tensor = model.state_dict()[key].detach().cpu().float().contiguous()
+        digest.update(key.encode('utf-8'))
+        digest.update(str(tuple(tensor.shape)).encode('utf-8'))
+        digest.update(tensor.numpy().tobytes())
+    return digest.hexdigest()
+
+
 def _grad_norm(grads):
     total = 0.0
     for grad in grads:
         if grad is not None:
             total += float((grad.detach().float() ** 2).sum().item())
     return math.sqrt(total)
+
+
+def _module_parameter_groups(student, params):
+    """Parameter index groups: full, backbone, last ViT block, head, 1x1 head."""
+    index = {id(p): i for i, p in enumerate(params)}
+    groups = {name: [] for name in
+              ('full', 'backbone', 'backbone_last_block', 'head',
+               'head_final_1x1')}
+    blocks = getattr(getattr(getattr(student, 'backbone', None), 'model', None),
+                     'blocks', None)
+    last_block_ids = {id(p) for p in blocks[-1].parameters()} if blocks else set()
+    head_modules = getattr(student, 'heads', None)
+    head = head_modules[0] if head_modules else None
+    head_ids = {id(p) for p in head.parameters()} if head is not None else set()
+    final = getattr(head, 'head', None)
+    final_ids = {id(p) for p in final.parameters()} if final is not None else set()
+    for name, param in student.named_parameters():
+        if not param.requires_grad or id(param) not in index:
+            continue
+        i = index[id(param)]
+        groups['full'].append(i)
+        if name.startswith('backbone.'):
+            groups['backbone'].append(i)
+        if id(param) in last_block_ids:
+            groups['backbone_last_block'].append(i)
+        if id(param) in head_ids:
+            groups['head'].append(i)
+        if id(param) in final_ids:
+            groups['head_final_1x1'].append(i)
+    return groups
+
+
+def _subset_grad_metrics(g_gt, g_kd, indices, lam, eps=1e-12):
+    n_gt2 = 0.0
+    n_kd2 = 0.0
+    dot = 0.0
+    total2 = 0.0
+    total_dot_gt = 0.0
+    effective2 = 0.0
+    if len(indices) == 0:
+        return {'grad_norm_gt': 0.0, 'grad_norm_kd': 0.0,
+                'grad_cosine_gt_kd': 0.0, 'weighted_kd_norm': 0.0,
+                'weighted_kd_share_of_grad_terms': 0.0,
+                'total_grad_norm': 0.0, 'total_grad_norm_over_gt': 0.0,
+                'cosine_total_vs_gt': 0.0, 'angle_total_vs_gt_deg': 0.0,
+                'effective_grad_change_relative_to_gt': 0.0,
+                'effective_grad_change_relative_to_total': 0.0}
+    scale = 1.0 / (1.0 + lam)
+    for i in indices:
+        a = g_gt[i]
+        b = g_kd[i]
+        if a is None and b is None:
+            continue
+        aa = torch.zeros_like(b) if a is None else a.detach().float()
+        bb = torch.zeros_like(a) if b is None else b.detach().float()
+        n_gt2 += float((aa * aa).sum().item())
+        n_kd2 += float((bb * bb).sum().item())
+        dot += float((aa * bb).sum().item())
+        tot = (aa + lam * bb) * scale
+        diff = tot - aa
+        total2 += float((tot * tot).sum().item())
+        total_dot_gt += float((tot * aa).sum().item())
+        effective2 += float((diff * diff).sum().item())
+    n_gt = math.sqrt(n_gt2)
+    n_kd = math.sqrt(n_kd2)
+    total_norm = math.sqrt(total2)
+    effective_norm = math.sqrt(effective2)
+    cos = dot / max(n_gt * n_kd, eps)
+    cos_total_gt = total_dot_gt / max(n_gt * total_norm, eps)
+    out = {
+        'grad_norm_gt': n_gt,
+        'grad_norm_kd': n_kd,
+        'grad_cosine_gt_kd': float(cos),
+        'weighted_kd_norm': float(lam * n_kd),
+        'weighted_kd_share_of_grad_terms': float(
+            (lam * n_kd) / max(n_gt + lam * n_kd, eps)),
+        'total_grad_norm': float(total_norm),
+        'total_grad_norm_over_gt': float(total_norm / max(n_gt, eps)),
+        'cosine_total_vs_gt': float(cos_total_gt),
+        'angle_total_vs_gt_deg': float(np.degrees(np.arccos(
+            np.clip(cos_total_gt, -1.0, 1.0)))),
+        'effective_grad_change_relative_to_gt': float(
+            effective_norm / max(n_gt, eps)),
+        'effective_grad_change_relative_to_total': float(
+            effective_norm / max(total_norm, eps)),
+    }
+    return out
 
 
 def _grad_stats(student, params, images, gt_hm, teacher_hm, lam):
@@ -452,51 +591,62 @@ def _grad_stats(student, params, images, gt_hm, teacher_hm, lam):
                                allow_unused=True)
     g_kd = torch.autograd.grad(loss_kd, params, retain_graph=True,
                                allow_unused=True)
-    n_gt = _grad_norm(g_gt)
-    n_kd = _grad_norm(g_kd)
-    dot = 0.0
-    for a, b in zip(g_gt, g_kd):
-        if a is not None and b is not None:
-            dot += float((a.detach().float() * b.detach().float()).sum().item())
-    cos = dot / max(n_gt * n_kd, 1e-12)
-    total_grad_norm = 0.0
-    total_dot_gt = 0.0
-    for a, b in zip(g_gt, g_kd):
-        if a is None and b is None:
-            continue
-        aa = torch.zeros_like(b) if a is None else a.detach().float()
-        bb = torch.zeros_like(a) if b is None else b.detach().float()
-        total = aa + lam * bb
-        total_grad_norm += float((total ** 2).sum().item())
-        total_dot_gt += float((total * aa).sum().item())
-    total_unscaled = math.sqrt(total_grad_norm)
-    total_grad_norm = total_unscaled / (1.0 + lam)
-    cos_total_gt = total_dot_gt / max(n_gt * total_unscaled, 1e-12)
-    return {
+    groups = _module_parameter_groups(student, params)
+    result = {
         'loss_gt': float(loss_gt.detach()),
         'loss_kd': float(loss_kd.detach()),
-        'grad_norm_gt': n_gt,
-        'grad_norm_kd': n_kd,
-        'grad_cosine_gt_kd': float(cos),
-        'weighted_kd_norm': lam * n_kd,
-        'weighted_kd_share_of_grad_terms': float(
-            (lam * n_kd) / max(n_gt + lam * n_kd, 1e-12)),
-        'total_grad_norm': total_grad_norm,
-        'total_grad_norm_over_gt': float(
-            total_grad_norm / max(n_gt, 1e-12)),
-        'cosine_total_vs_gt': float(cos_total_gt),
-        'angle_total_vs_gt_deg': float(np.degrees(np.arccos(
-            np.clip(cos_total_gt, -1.0, 1.0)))),
     }
+    for name, indices in groups.items():
+        metrics = _subset_grad_metrics(g_gt, g_kd, indices, lam)
+        for key, value in metrics.items():
+            result[f'{name}_{key}'] = float(value)
+    return result
 
 
-def run_gradient_probe(args, cfg, teachers, split, indices, camera, xyz,
-                       generator, outdir):
-    """Gradient norm / cosine of L_gt vs L_kd on the official-init student."""
-    if not indices:
+def _load_weights_into(student, path):
+    state = torch.load(str(path), map_location='cpu', weights_only=False)
+    if isinstance(state, dict) and 'state_dict' in state:
+        state = state['state_dict']
+    student.load_state_dict(state, strict=True)
+
+
+def run_gradient_probe(args, cfg, teachers, split, indices, positions, camera,
+                       xyz, generator, outdir, tag='initialization',
+                       student_weights=None):
+    """Gradient norm / cosine of L_gt vs L_kd on a seeded student.
+
+    ``indices`` is the sorted 512-frame teacher sample; ``positions`` are the
+    independently sampled positions inside that stream, so each gradient frame
+    keeps its original crop/augmentation seed while the subset is unbiased.
+    With ``student_weights=None`` the official DeiT III-S/16 init is used with
+    the formal training seed; with a path, those weights are loaded as a
+    converged-student mechanism reference.
+    """
+    if len(positions) == 0:
         return None
     with preserve_rng_state():
+        # Match the formal training initialisation (seed 2025): official
+        # DeiT III-S/16 weights plus the same seeded random deconv/head init.
+        set_seeds_cudnn(cfg, seed=cfg.SEED)
         student = build_spnv2(cfg)
+        if student_weights is not None:
+            weight_path = D.resolve_path(str(student_weights))
+            if not weight_path.is_file():
+                raise FileNotFoundError(weight_path)
+            _load_weights_into(student, weight_path)
+            init_digest = _state_dict_digest(student)
+            weight_sha = _sha256(weight_path)
+            weight_str = str(weight_path)
+            note = ('converged zznet_v1.1 seed-2025 student; mechanism '
+                    'reference only (the weights are one of the teachers)')
+        else:
+            weight_str = str(cfg.MODEL.BACKBONE.PRETRAINED)
+            weight_sha = (_sha256(D.resolve_path(cfg.MODEL.BACKBONE.PRETRAINED))
+                          if D.resolve_path(cfg.MODEL.BACKBONE.PRETRAINED).is_file()
+                          else None)
+            init_digest = _state_dict_digest(student)
+            note = ('official DeiT III-S/16 init + seeded head init; no '
+                    'trained v1.1 weights loaded')
     student.to(args.device)
     student.eval()
     params = [p for p in student.parameters() if p.requires_grad]
@@ -507,51 +657,72 @@ def run_gradient_probe(args, cfg, teachers, split, indices, camera, xyz,
         augmenter.prepare_gates(len(indices))
     stats = []
     batch = int(args.grad_batch_frames)
-    for start in range(0, len(indices), batch):
-        positions = list(range(start, min(start + batch, len(indices))))
-        items = _prepare_batch(cfg, split, indices, positions, camera, xyz,
-                               generator, args.aug_seed, args.load_workers)
+    for start in range(0, len(positions), batch):
+        batch_positions = list(map(int, positions[start:start + batch]))
+        items = _prepare_batch(cfg, split, indices, batch_positions, camera,
+                               xyz, generator, args.aug_seed,
+                               args.load_workers)
         clean_crops = [it['crop'] for it in items]
         _, mean_hm = teachers.forward_with_members(
             _bchw(clean_crops), device=args.device)
         teacher_hm = mean_hm.detach()
         if augmenter is not None:
             student_crops = augmenter.augment_batch(
-                clean_crops, [it['bbox'] for it in items], positions)
+                clean_crops, [it['bbox'] for it in items], batch_positions)
         else:
             student_crops = clean_crops
         images = _normalize_tensor_hwc(student_crops).to(args.device)
         gt_hm = torch.from_numpy(
             np.stack([it['gt_hm'] for it in items], axis=0)).float().to(
                 args.device)
-        row = _grad_stats(student, params, images, gt_hm, teacher_hm,
-                          float(cfg.DISTILL.LAMBDA))
+        with torch.enable_grad():
+            row = _grad_stats(student, params, images, gt_hm, teacher_hm,
+                              float(cfg.DISTILL.LAMBDA))
+        row['positions'] = batch_positions
+        row['filenames'] = [it['filename'] for it in items]
         stats.append(row)
-        if (start + len(items)) % 16 == 0:
-            print(f'K1 precheck gradient: {start + len(items)}/{len(indices)} frames',
+        done = min(start + len(batch_positions), len(positions))
+        if done % 16 == 0 or done == len(positions):
+            print(f'K1 precheck gradient ({tag}): {done}/{len(positions)} frames',
                   flush=True)
     summary = {
+        'tag': tag,
         'student_init': {
-            'path': str(cfg.MODEL.BACKBONE.PRETRAINED),
-            'sha256': _sha256(D.resolve_path(cfg.MODEL.BACKBONE.PRETRAINED))
-            if D.resolve_path(cfg.MODEL.BACKBONE.PRETRAINED).is_file() else None,
-            'note': 'official DeiT III-S/16 init; no trained v1.1 weights loaded',
+            'seed': int(cfg.SEED),
+            'seed_logic': 'set_seeds_cudnn(cfg, seed=cfg.SEED) before build_spnv2',
+            'weights_loaded': student_weights is not None,
+            'weights_path': weight_str,
+            'weights_sha256': weight_sha,
+            'state_sha256': init_digest,
+            'note': note,
         },
         'student_mode': 'eval',
         'student_view': args.grad_view,
         'lambda': float(cfg.DISTILL.LAMBDA),
-        'frames': int(len(indices)),
+        'precision': 'fp32',
+        'training_precision': str(cfg.TRAIN.AMP_DTYPE),
+        'gradient_batch_frames': int(batch),
+        'training_batch_frames': int(cfg.TRAIN.IMAGES_PER_GPU),
+        'note': ('gradient probe runs FP32 eval with the specified mini '
+                 'gradient batch; formal training runs BF16 autocast with '
+                 'TRAIN.IMAGES_PER_GPU, so absolute norms are comparable only '
+                 'within this probe; use ratios/cosines for interpretation'),
+        'frames': int(len(positions)),
+        'positions': [int(p) for p in positions],
+        'filenames': [str(split.iloc[int(indices[int(p)]), 0])
+                      for p in positions],
         'batch_frames': int(batch),
         'batches': stats,
         'mean': {},
     }
-    keys = list(stats[0].keys())
+    keys = [k for k in stats[0].keys() if k not in ('positions', 'filenames')]
     for key in keys:
         vals = np.asarray([row[key] for row in stats], dtype=np.float64)
         summary['mean'][key] = {
             'mean': float(vals.mean()), 'min': float(vals.min()),
             'max': float(vals.max())}
-    with open(osp.join(outdir, 'gradient_probe.json'), 'w', encoding='utf-8') as f:
+    with open(osp.join(outdir, f'gradient_probe_{tag}.json'), 'w',
+              encoding='utf-8') as f:
         json.dump(summary, f, indent=2, ensure_ascii=False)
     return summary
 
@@ -559,9 +730,12 @@ def run_gradient_probe(args, cfg, teachers, split, indices, camera, xyz,
 @torch.no_grad()
 def run_cost_probe(args, cfg, teachers, split, indices, camera, xyz,
                    generator, outdir):
-    if not indices:
+    if len(indices) == 0:
         return None
-    count = min(int(args.batch_frames), len(indices))
+    train_batch = int(cfg.TRAIN.IMAGES_PER_GPU)
+    requested = int(args.cost_batch_frames) if int(args.cost_batch_frames) > 0 \
+        else train_batch
+    count = min(requested, len(indices))
     items = _prepare_batch(cfg, split, indices, list(range(count)), camera,
                            xyz, generator, args.seed, args.load_workers)
     batch_tensor = _bchw([it['crop'] for it in items]).to(args.device)
@@ -586,6 +760,8 @@ def run_cost_probe(args, cfg, teachers, split, indices, camera, xyz,
                      / (1024.0 ** 2))
     result = {
         'batch_frames': int(batch_tensor.shape[0]),
+        'training_batch_frames': train_batch,
+        'uses_training_batch': bool(count == train_batch),
         'teacher_models': teachers.num_teachers,
         'teacher_params': int(teachers.teacher_params),
         'teacher_weight_bytes': int(sum(
@@ -611,13 +787,23 @@ def main():
     parser.add_argument('--batch-frames', type=int, default=16)
     parser.add_argument('--load-workers', type=int, default=4)
     parser.add_argument('--grad-frames', type=int, default=32)
+    parser.add_argument('--grad-seed', type=int, default=20261218,
+                        help='independent seed sampling gradient positions from --frames')
     parser.add_argument('--grad-batch-frames', type=int, default=4)
     parser.add_argument('--grad-view', choices=('augmented', 'clean'),
                         default='augmented')
     parser.add_argument('--aug-seed', type=int, default=20261217)
     parser.add_argument('--skip-gradient', action='store_true')
+    parser.add_argument('--skip-converged-gradient', action='store_true')
+    parser.add_argument('--converged-weights',
+                        default='checkpoints/zznet-S_baseline_v1_noflip_shift_261213_seed2025/model_final.pth.tar',
+                        help='converged v1.1 seed-2025 weights as mechanism reference')
     parser.add_argument('--skip-cost', action='store_true')
     parser.add_argument('--cost-repeats', type=int, default=5)
+    parser.add_argument('--cost-batch-frames', type=int, default=0,
+                        help='0 uses TRAIN.IMAGES_PER_GPU (actual training batch)')
+    parser.add_argument('--overwrite', action='store_true',
+                        help='allow writing into an existing non-empty output directory')
     parser.add_argument('--out', default='results/diagnostics/k1_precheck')
     args = parser.parse_args()
 
@@ -626,9 +812,16 @@ def main():
     update_config(run_cfg, SimpleNamespace(cfg=args.cfg, opts=[]))
     if not run_cfg.DISTILL.ENABLE:
         raise SystemExit('K1 precheck expects DISTILL.ENABLE True in --cfg')
+    out_dir_path = Path(args.out)
+    if out_dir_path.exists() and any(out_dir_path.iterdir()) and not args.overwrite:
+        raise FileExistsError(
+            f'K1 precheck output directory already exists and is non-empty: '
+            f'{out_dir_path}; choose a fresh --out or pass --overwrite')
     outdir = D.ensure_dir(args.out)
     split, csv_path = _load_train(run_cfg)
     indices = _select(len(split), args.frames, args.seed)
+    grad_positions = _select_positions(len(indices), args.grad_frames,
+                                       args.grad_seed)
     camera = D.load_camera(run_cfg)
     xyz = D.load_xyz(run_cfg)
     generator = _heatmap_generator(run_cfg)
@@ -652,7 +845,37 @@ def main():
         'teacher_weights_sha256': [
             _sha256(D.resolve_path(p)) for p in run_cfg.DISTILL.TEACHER_MODELS
             if D.resolve_path(p).is_file()],
+        'gradient_subset': {
+            'seed': int(args.grad_seed),
+            'requested_frames': int(args.grad_frames),
+            'frames': int(len(grad_positions)),
+            'method': ('numpy default_rng choice without replacement from the '
+                       '512-frame stream positions, sorted'),
+            'positions': [int(p) for p in grad_positions],
+            'indices': [int(indices[int(p)]) for p in grad_positions],
+            'filenames': [str(split.iloc[int(indices[int(p)]), 0])
+                          for p in grad_positions],
+            'crop_seed_policy': ('position-based crop/augmentation seeds from '
+                                 'the parent 512-frame stream are preserved'),
+        },
         'lambda': float(run_cfg.DISTILL.LAMBDA),
+        'gradient_probe_setting': {
+            'initialization_seed': int(run_cfg.SEED),
+            'student_init': 'official DeiT III-S/16 + seeded head init',
+            'converged_reference_weights': str(args.converged_weights),
+            'precision': 'fp32',
+            'training_precision': str(run_cfg.TRAIN.AMP_DTYPE),
+            'gradient_batch_frames': int(args.grad_batch_frames),
+            'training_batch_frames': int(run_cfg.TRAIN.IMAGES_PER_GPU),
+            'note': ('FP32 evaluation with a smaller gradient batch; matches '
+                     'formal seed/TRAIN_BATCH only for initialization/data '
+                     'geometry, not precision/batch'),
+        },
+        'cost_probe_setting': {
+            'batch_frames': (int(args.cost_batch_frames)
+                             if int(args.cost_batch_frames) > 0
+                             else int(run_cfg.TRAIN.IMAGES_PER_GPU)),
+        },
         'crop_distribution': {
             'K_MIN': float(run_cfg.DATASET.ROI.K_MIN),
             'K_MAX': float(run_cfg.DATASET.ROI.K_MAX),
@@ -681,10 +904,21 @@ def main():
         'cost_probe': None,
     }
     if not args.skip_gradient and args.grad_frames > 0:
-        grad_indices = indices[:min(int(args.grad_frames), len(indices))]
-        payload['gradient_probe'] = run_gradient_probe(
-            args, run_cfg, teachers, split, grad_indices, camera, xyz,
-            generator, outdir)
+        gradient = {
+            'initialization': run_gradient_probe(
+                args, run_cfg, teachers, split, indices, grad_positions,
+                camera, xyz, generator, outdir, tag='initialization'),
+        }
+        if not args.skip_converged_gradient:
+            gradient['converged_v11_seed2025'] = run_gradient_probe(
+                args, run_cfg, teachers, split, indices, grad_positions,
+                camera, xyz, generator, outdir,
+                tag='converged_v11_seed2025',
+                student_weights=args.converged_weights)
+        payload['gradient_probe'] = gradient
+        with open(osp.join(outdir, 'gradient_probe.json'), 'w',
+                  encoding='utf-8') as f:
+            json.dump(C.json_safe(gradient), f, indent=2, ensure_ascii=False)
     if not args.skip_cost:
         payload['cost_probe'] = run_cost_probe(
             args, run_cfg, teachers, split, indices, camera, xyz, generator,

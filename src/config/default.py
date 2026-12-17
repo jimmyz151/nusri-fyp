@@ -8,6 +8,7 @@ from __future__ import absolute_import
 from __future__ import division
 from __future__ import print_function
 
+import re
 from os.path import join
 from pathlib import Path
 from yacs.config import CfgNode as CN
@@ -484,11 +485,24 @@ def update_config(cfg, args):
     if not isinstance(models, (list, tuple)) or any(
             not isinstance(item, str) or not item.strip() for item in models):
         raise ValueError('DISTILL.TEACHER_MODELS must be a list of non-empty paths')
+    if str(cfg.MODEL.HEAD.HEATMAP_LOSS) == 'mse_kd' and not dist.ENABLE:
+        raise ValueError("HEATMAP_LOSS 'mse_kd' requires DISTILL.ENABLE True")
     if dist.ENABLE:
         if cfg.MODE != 'research':
             raise ValueError('DISTILL.ENABLE requires MODE research')
         if not models:
             raise ValueError('DISTILL.ENABLE requires DISTILL.TEACHER_MODELS')
+        if len(models) != 3:
+            raise ValueError('K1 DISTILL.ENABLE requires exactly three teacher models')
+        resolved = [str(Path(join(cfg.ROOT, str(item))).resolve())
+                    for item in models]
+        if len(set(resolved)) != len(resolved):
+            raise ValueError('DISTILL.TEACHER_MODELS contains duplicate teacher weights')
+        for item, seed in zip(models, (2025, 2026, 2027)):
+            if not re.search(rf'(?<!\d)seed{seed}(?!\d)', str(item)):
+                raise ValueError(
+                    f'DISTILL.TEACHER_MODELS order must be seed2025, seed2026, '
+                    f'seed2027; entry {item!r} does not name seed{seed}')
         if cfg.MODEL.HEAD.HEATMAP_LOSS != 'mse_kd':
             raise ValueError("DISTILL.ENABLE requires MODEL.HEAD.HEATMAP_LOSS 'mse_kd'")
         if cfg.MODEL.HEAD.HEATMAP_FUSE != 'none':

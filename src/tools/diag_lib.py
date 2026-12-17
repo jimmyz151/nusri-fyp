@@ -481,10 +481,16 @@ _DIAG_ARMS = {
                    'zznet-S_baseline_v1.4_n2a_mdfuse_261216_seed{seed}'),
     'n3a_msfuse': ('configs/active/zznet-S-n3a-msfuse.yaml',
                    'zznet-S_baseline_v1.5_n3a_msfuse_261216_seed{seed}'),
+    'k1kd': ('configs/active/zznet-S-k1-kd.yaml',
+             'zznet-S_baseline_v1.6_k1kd_261217_seed{seed}'),
+    'k1kd03': ('configs/active/zznet-S-k1-kd03.yaml',
+               'zznet-S_baseline_v1.7_k1kd03_261217_seed{seed}'),
 }
 _DIAG_ARM_ALIASES = {
     'n2a': 'n2a_mdfuse',
     'n3a': 'n3a_msfuse',
+    'k1': 'k1kd',
+    'k1b': 'k1kd03',
 }
 
 
