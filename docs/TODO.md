@@ -2,14 +2,14 @@
 
 2026-12-17 · 只保留当前任务，完成即清出并归档到 [history/](history/)。研究协议见 [research-protocol.md](knowledge/research-protocol.md)，假设池见 [IDEAS.md](IDEAS.md)，实现审查与证据边界见 [review.md](review.md)。主配置 [../configs/active/zznet-S-baseline.yaml](../configs/active/zznet-S-baseline.yaml)，编排脚本 [../src/tools/zznet_s.py](../src/tools/zznet_s.py)。
 
-> **当前版本 `zznet_v1.1`**：冻结基线 `v1`（`zznet-S_baseline_v1_261213` 三 seed）＋ `noflip`（`AUGMENT.DEEPAUGMENT.SKIP_GLOBAL_FLIP=True`）＋ `shift`（`AUGMENT.DEEPAUGMENT.SHIFT_ONLY=False`），由单模型 `noflip_shift`（seed 2025）方向结果确定。阶段 0–3 已结项，记录见 [history/](history/)。K1 两臂（v1.6 / v1.7）已测，按 2026-12-17 决定暂停，不推进蒸馏变体，保留既有记录与权重；下一轮只做 **D2-A / D2-B**。
+> **当前版本 `zznet_v1.1`**：冻结基线 `v1`（`zznet-S_baseline_v1_261213` 三 seed）＋ `noflip`（`AUGMENT.DEEPAUGMENT.SKIP_GLOBAL_FLIP=True`）＋ `shift`（`AUGMENT.DEEPAUGMENT.SHIFT_ONLY=False`），由单模型 `noflip_shift`（seed 2025）方向结果确定。阶段 0–3 已结项，记录见 [history/](history/)。K1 两臂（v1.6 / v1.7）已测，按 2026-12-17 决定暂停，不推进蒸馏变体，保留既有记录与权重；下一轮只做 **D2-A / D2-B**。**2026-12-18 更新**：D2-B 在 Sunlamp 的明显改善（3.441° vs v1.1 三 seed 3.798/3.964/4.142°）触发重开确认，按用户确认补训 seed 2026/2027 并重新审视压力集；HIL 因此作为开发域披露，不据此改超参，只做同配方种子确认。
 
 ## 0 · 状态
 
 | 项目 | 状态 |
 | --- | --- |
 | 阶段 0–3 · 基线 / 协议 / 诊断 / 简单对照 | ✅ 已结项（[归档](history/INDEX.md)） |
-| 阶段 4 · 核心方法 | 🟡 C1/C2、N2-A（v1.4）、N3-A（v1.5）已否决关闭；K1-A（v1.6）/ K1-B（v1.7）已测但暂停；当前主假设 **D2 几何感知局部曝光增强** 已实现修复、代码复核与诊断工具，512 帧 audit、P5 与独立压力集 manifest 已执行；训练待用户确认 |
+| 阶段 4 · 核心方法 | 🟡 C1/C2、N2-A（v1.4）、N3-A（v1.5）已否决关闭；K1-A（v1.6）/ K1-B（v1.7）已测但暂停；D2-A（v1.8）通过两套压力集方向一致性但干净合成/Lightbox 退化、D2-B（v1.9）压力集主筛选失败但 **Sunlamp 3.441° 明显优于 v1.1 三个 seed**；按用户确认 **重开 D2-B 补训 seed 2026/2027 确认，并重新审视压力集**（压力集未能预测 Sunlamp 改善） |
 | 阶段 5 · 确认性比较 | 🟡 `zznet_v1.1` 三 seed 测试已补齐：E_q* 2.9423° / 3.9679°（F30 0.816% / 1.230%），相对冻结基线 −4.7% / −2.3%；方法未锁定，正式确认待 D2 筛选后选定主假设 |
 | 阶段 6 · 泛化（协议 B、SHIRT、第二目标） | ⬜ |
 | 阶段 7 · 投稿 | ⬜ |
@@ -18,10 +18,10 @@
 
 基线固定为 `zznet_v1.1`（v1 + `noflip` + `shift`），保留 `ViT-S/16`、ViTPose 热图头、MSE、AdamW、30 轮 / batch 32、协议 A + 标准解算；**不改模型、损失、推理输入、11 点解码或 EPnP**。唯一主变量是训练期 D2 局部曝光增强，D2-A 与 D2-B 只差区域几何来源，不把 HIL 用于选择权重、种子或阈值，不覆盖已有实验。
 
-| 臂 | 配置 | EXP_NAME（待确认训练） | REGION | GPU | 角色 |
+| 臂 | 配置 | EXP_NAME | REGION | GPU | 角色 |
 | --- | --- | --- | --- | ---: | --- |
 | D2-A | `configs/active/zznet-S-d2a-random-exposure.yaml` | `zznet-S_baseline_v1.8_d2a_261217_seed2025` | `random`：可见机身内低频随机场，面积/角色/曝光参数与 D2-B 配对 | 0 | 随机区域对照 |
-| D2-B | `configs/active/zznet-S-d2b-surface-exposure.yaml` | `zznet-S_baseline_v1.9_d2b_261217_seed2025` | `surface`：对齐 Legrand 物理表面掩码 | 1 | **主实验** |
+| D2-B | `configs/active/zznet-S-d2b-surface-exposure.yaml` | `zznet-S_baseline_v1.9_d2b_261217_seed2025` | `surface`：对齐 Legrand 物理表面掩码 | 1 | 真实表面（已否决关闭） |
 
 共同设置：首轮 `PROB 0.3`、每次 1–2 个区域、最小有效面积 2% RoI、阴影增益 0.25–0.65、高光增益 1.4–2.5、高光偏置 0.05–0.20、Gamma 0.8–1.2、边界平滑 σ=3–6 px；另加 `DIRECTION_RAMP 0.25`（统一光照方向下高光偏向受光侧、阴影偏向背光侧）及像素级方向约束（阴影取原值/变换后最小值，高光取最大值）。软掩码重叠处逐像素按 `np.maximum(weights_sum, 1.0)` 归一化，不做全局最大值缩放。区域采样与曝光参数使用独立 RNG 子流，D2-A/B 共用同一逐图种子，区域数、角色、曝光参数和面积严格配对；D2-A 不沿用旧的整图旋转/平移/回卷控制。记录 `weighted_area_px`、实际亮度变化（整图/支撑内均值与绝对均值）、机身外软权重占比、饱和率、欠曝率、梯度能量保留率、关键点原始损坏与 D2 新增损坏（局部梯度用二维空间梯度）、区域形态（紧致度/连通域/边界）与增强叠加统计。
 
@@ -54,8 +54,8 @@ $PY src/tools/diag_d2_stress.py build \
 - [x] **审计结果（512 帧，seed 20261217）**：触发 151/512 = 29.49%；D2 关闭路径一致、支撑外像素改动最大 0、同 seed 复现 16/16；A/B 触发/区域数/角色/曝光参数不匹配均为 0，扰动面积逐像素匹配 151/151。加权面积 A 32,544 px / B 32,486 px（中位绝对差 85.7 px），支撑内绝对亮度变化 A 0.134 / B 0.143，机身外软权重占比 A 3.56% / B 3.46%；关键点原始损坏均值 A/B 均 1.90，D2 新增损坏 A 1.50 / B 1.02；区域紧致度 A 0.413 / B 0.487、连通域 A 1.55 / B 1.00。证据：`results/diagnostics/d2_audit/audit.json`。
 - [x] **P5 结果（512 帧，冻结 v1.1 seed 2025，strict spnv3）**：clean `E_q*` 0.514° / F30 0 / `n_dark_gt10` 20；clean+D2-B `0.631°` / F30 0，clean+D2-A `0.983°` / F30 1；完整 v1.1 增强 `train_aug` 5.613° / F30 20 / `n_dark_gt10` 657，`train_aug+D2-A` 14.514° / F30 59，`train_aug+D2-B` 10.080° / F30 36。未扰动关键点逐帧 `DARK` 误差差：clean+D2-B +0.151 px [0.110,0.194]，clean+D2-A +0.615 px [0.144,1.522]；`train_aug+D2-A` +16.01 px [11.05,21.23]，`train_aug+D2-B` +6.02 px [2.41,9.89]；同一完整增强下 D2-B−D2-A = −9.99 px [−14.80,−5.45]。这是冻结 v1.1 对 D2 扰动的敏感性诊断，不是训练后 D2 模型的收益证据。证据：`results/diagnostics/p5_illumination/summary.json`。
 - [x] **独立压力集构建**：2048 帧（排除既有 512 帧与 2048 帧 manifest 共 2,472 行，seed 20261217）；高光覆盖率均值 6.87%（中位 6.63%，范围 0.15%–16.09%，nonzero 2048/2048），阴影覆盖率均值 15.77%（范围 9.63%–23.48%）。manifest 已冻结：`results/diagnostics/d2_independent_stress/manifest.json`。
-- [ ] 审计门槛结论：上述回归/路径/配对/面积检查全部通过，审计与 manifest 无阻塞项；P5 显示 D2 对冻结 v1.1 的未扰动关键点与完整增强画面有明显扰动退化，训练前需保留为风险证据，不据此调参或读 HIL。
-- [ ] 经用户确认后按单模型 seed 2025、30 轮、batch 32、`model_final.pth.tar` 并行训练两臂（单卡独立进程，DDP 关闭）：
+- [x] 审计门槛结论：回归/路径/配对/面积检查全部通过；P5 显示 D2 对冻结 v1.1 的未扰动关键点与完整增强画面有明显扰动退化（风险证据，不据此调参）。
+- [x] 已按单模型 seed 2025、30 轮、batch 32、`model_final.pth.tar` 并行训练两臂（单卡独立进程，DDP 关闭）并完成三域全量 + 两套压力集测试（2026-12-18）。
 
 ```bash
 CUDA_VISIBLE_DEVICES=0 $PY src/train.py --cfg configs/active/zznet-S-d2a-random-exposure.yaml \
@@ -64,13 +64,38 @@ CUDA_VISIBLE_DEVICES=1 $PY src/train.py --cfg configs/active/zznet-S-d2b-surface
   AUTO_RESUME False VERBOSE True
 ```
 
-**预登记筛选口径**
+**筛选结果（2026-12-18，单模型 seed 2025，protocol A）**
 
-- **主要判据（两套压力集方向一致性）**：在既有 2048 帧 `overexpose_shadow` 集与新建独立 2048 帧多边形高光 + 旋转椭圆阴影集上，D2 相对 `zznet_v1.1`（同 seed 2025）逐帧配对 bootstrap `E_q*` 差值均为负、`fail30` 计数均不增加；D2-B 相对 D2-A 同样检查两套压力集方向一致性，用于判断“真实表面几何”是否提供额外价值。只在一套压力集改善或方向相反，不推进主方法；两臂相近时只能主张局部曝光增强本身有效。
-- **期望目标（保留但非主门槛）**：既有 2048 压力集 `fail30 ≤20`（v1.1 为 27）、`edge_angle >=85°` 掠射组 `fail30 ≤6`（v1.1 为 9；与 `depth_gap <0.02 m` near_side **分开报告**）；synthetic 全量 `E_q* ≤0.59°`（v1.1 0.5787°）。若方向一致性通过但未达期望目标，如实记录差距，不据 HIL 倒推。
-- **主表报告**：锁定后固定权重一次性报告 lightbox / sunlamp / synthetic 全量与 `E_q*`、`E_t*`、`E_pose*`、`fail30`、`Params/FLOPs/时延`；方法锁定前不查看 HIL，不按 HIL 选权重、种子、epoch 或阈值。推理成本与 v1.1 相同（22,725,003 参数 / 48,070,150,144 FLOPs，时延 `missing`）。
-- **否决条件**：离线审计或路径隔离失败；两套压力集方向不一致；只改善干净合成而未改善压力集；D2-B 与 D2-A 无差异且仅由普通曝光/颜色增强解释；推理协议或成本发生未申报变化。任一成立即记录负结果并关闭 D2，不追加参数扫描。
-- **种子策略**：方法筛选只用单模型（seed 2025）判方向；锁定后再统一做多 seed 确认（正式比较同 3 seed，核心结论预排 5），不覆盖单模型记录。
+| 臂 | synthetic E_q* | lightbox E_q* | sunlamp E_q* | F30 (LB/SL/SY) | E_pose* (LB/SL) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| v1.1 `noflip_shift`（对照） | 0.5787° | 2.8151° | 3.7980° | 50 / 29 / 3 | 0.06441 / 0.08511 |
+| D2-A / v1.8 `random` | 0.6459° | 3.1912° | 3.3857° | 66 / 34 / 5 | 0.07330 / 0.07941 |
+| D2-B / v1.9 `surface` | 0.6226° | 2.8822° | 3.4411° | 52 / 23 / 4 | 0.06571 / 0.07809 |
+
+| 压力集（2048 帧） | v1.1 E_q* / F30 | D2-A E_q* / F30 | D2-B E_q* / F30 |
+| --- | ---: | ---: | ---: |
+| 既有 `overexpose_shadow` | 3.632° / 27 | 2.830° / 18 | 3.686° / 39 |
+| 新独立 polygon/ellipse | 2.667° / 20 | 1.600° / 5 | 3.357° / 25 |
+
+- **D2-A**：两套压力集相对 v1.1 的 `E_q*` 差值均负（−0.802° / −1.067°）、F30 均降（27→18 / 20→5），通过预登记方向一致性主筛选；旧集 `fail30≤20` 达到，但 `edge_angle>=85°` F30 8（v1.1 9；期望 ≤6 未达）。干净合成退化 +0.067° [0.036,0.106]（F30 3→5）；HIL lightbox +0.376° [0.155,0.603]（F30 50→66）、sunlamp −0.412° [−0.789,−0.040]（F30 29→34）。
+- **D2-B**：两套压力集 `E_q*` 均变差（相对 v1.1 seed 2025：+0.054° / +0.690°）、F30 均升（27→39 / 20→25），预登记主筛选失败，且显著差于 D2-A（旧 +0.856° [+0.516,+1.225]、新 +1.757° [+1.389,+2.154]），**否决关闭**；补测 v1.1 seed 2026/2027 后，v1.1 三 seed 均值 3.469° / 2.722°，D2-B 仍劣于三 seed 均值（+0.216° / +0.635°），新集对三个 seed 均显著更差，否决不依赖 seed 2025 高起点；干净合成退化 +0.044° [0.026,0.069]；HIL lightbox +0.067°（F30 52）、sunlamp −0.357°（F30 23）。
+- **重开 D2-B 确认（2026-12-18，用户确认）**：D2-B seed 2025 Sunlamp `E_q*` 3.4411°、F30 23（0.824%）、`E_pose*` 0.07809，相对 v1.1 三个 seed 的配对差值为 −0.357 / −0.523 / −0.701°（CI 均不含 0），Sunlamp 达到第一阶段三项指标；预登记压力集规则与真实域结果不一致，故按同配置、同超参补训 seed 2026 / 2027 做种子确认，**不按 HIL 修改配方或阈值**，并同步重新审视压力集（为何两套合成压力集未能预测 Sunlamp）。
+
+| 臂 | 配置 | EXP_NAME | GPU | 状态 |
+| --- | --- | --- | ---: | --- |
+| D2-B seed 2026 | `configs/active/zznet-S-d2b-surface-exposure.yaml` | `zznet-S_baseline_v1.9_d2b_261217_seed2026` | 0 | 训练中（2026-12-18 09:02 启动） |
+| D2-B seed 2027 | 同上 | `zznet-S_baseline_v1.9_d2b_261217_seed2027` | 1 | 训练中（2026-12-18 09:02 启动） |
+
+```bash
+CUDA_VISIBLE_DEVICES=0 $PY src/train.py --cfg configs/active/zznet-S-d2b-surface-exposure.yaml \
+  EXP_NAME zznet-S_baseline_v1.9_d2b_261217_seed2026 SEED 2026 AUTO_RESUME False VERBOSE True
+CUDA_VISIBLE_DEVICES=1 $PY src/train.py --cfg configs/active/zznet-S-d2b-surface-exposure.yaml \
+  EXP_NAME zznet-S_baseline_v1.9_d2b_261217_seed2027 SEED 2027 AUTO_RESUME False VERBOSE True
+```
+
+- **压力集重新审视（已完成，2026-12-18）**：新增 `src/tools/diag_d2_surface_stress.py`，在同一 2,048 帧上用合成验证集 Legrand 掩码做强制触发的表面/随机曝光压力条件（`results/diagnostics/d2_surface_stress/`）。`surface_aligned_exposure`：v1.1 三 seed 为 0.643 / 0.668 / 0.649°，D2-A 0.643°，D2-B 0.639°（F30 0–1，掠射/near_side 均 0）；`random_aligned_exposure`：v1.1 为 0.795 / 0.787 / 0.772°，D2-A 0.648°，D2-B 0.846°。表面掩码对齐条件扰动较温和、三臂差异小；“原压力集未考虑物理表面”不足以解释 D2-B 的 Sunlamp 改善，重新审视后仍不能预测 Sunlamp。按用户确认不再据此改配方，只如实记录该不一致，继续 D2-B seed 2026/2027 确认。
+- **成本**：两臂 Params 22,725,003 / FLOPs 48,070,150,144（`cost.json`，时延 `missing`），推理路径与 v1.1 相同。
+- **种子策略**：本轮仍为单模型（seed 2025）筛选；未锁定方法，不推进多 seed。
 
 ## 2 · 后续阶段
 
