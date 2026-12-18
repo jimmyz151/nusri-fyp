@@ -84,8 +84,9 @@ evidence_level: primary
 
 - 对象：冻结 `zznet_v1.1` seed 2025 Backbone；6 个独立 lightweight Probe（1.05M 参数，30 epochs，synthetic v1.1 增强），固定 epoch 30；仅诊断，不改主表/协议。
 - clean 全量 11,994：PCK@10 随深度单调上升 block2 39.51% / block4 59.60% / block6 76.50% / block8 87.99% / block10 97.25% / block12 99.26%；Block 12 Probe `E_q` 0.581°、`E_pose` 0.0140、fail30 4（0.033%）。
-- 逐层错误嵌套（Block 12 坏点 80.6% 也被 Block 10 判坏）；GT 逐点最佳层 Oracle clean `E_q` 0.444°、fail30 2，仅比 block12 低 0.137°；9 个固定 512 压力条件下逐层排序不变。
-- 判读：固定 Probe 下浅层无互补定位信息，多深度融合/逐点动态选层缺乏可解码性依据（N2/N3 negative 一致）；不等同于该层全部信息量。详见 `04_Diagnostics/p6-design.md`。
+- 逐层 bad 集合高度重叠（Block 12 坏点 80.6% 也被 Block 10 判坏），但**条件互补复核更正**：以 Block 12 失败点（>10 px，978 点）为条件，约 24.2% 可被任一浅层在 ≤10 px 补回、42.0% 有浅层严格更优；逐帧救援有限（block12>5° 的 43 帧中仅 5 帧被浅层救到 ≤5°；>30° 4 帧中 1 帧）。
+- GT 逐点最佳层 Oracle clean `E_q` 0.444°、fail30 2（block12 为 0.581°/4；相对 −23.6%），`overexpose_shadow` 3.96°→2.80°（fail30 6→3）；9 个固定 512 压力条件下逐层排序不变。
+- 判读：固定 Probe 下深层可解码性最强；浅层存在容量/收敛混杂，点级互补真实存在，不能写“无互补”。**2026-12-19 用户定调：暂降多深度特征融合优先级，下一步重点转向深层特征如何形成正确的整体几何表征**。详见 `04_Diagnostics/p6-design.md`。
 
 ## 关键风险与证据边界
 
@@ -98,6 +99,7 @@ evidence_level: primary
 
 ## 待用户确认
 
+- 2026-12-19 新增 Stage 4 模型候选 v2.0 A/B（三维几何感知中间层深监督，Block 10 44 通道训练专用辅助头；A=fixed 同容量对照，B=camera 核心候选）已完成代码、两份配置与 23 项工程验证，**尚未启动训练/无结果**；训练任务（GPU 分配、EXP_NAME、命令）待用户确认。方案见 `06_Hypotheses/middle-geometry-supervision.md`。
 - 是否锁定 D2-B 为最终方法，或继续 Stage 4 迭代 / 切换主假设；
 - 若锁定，是否按协议进入 Stage 5（主表、ablation、efficiency、rescued/new failure、hard cases、negative results）；
 - 是否正式关闭/重开某些 `negative` / `paused` 方向（C1/C2、N2、N3、K1、attw、FG_LOCK、keypoints 路线等）；

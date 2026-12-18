@@ -63,11 +63,13 @@ evidence_level: summary
 | 12-17/18 | D2-A/B（v1.8/v1.9）单 seed + 诊断 | 压力集 D2-A 好、D2-B 差；Sunlamp D2-B 显著；用户确认对 D2-B 补 seed 2026/2027 |
 | 12-18 | 用户取消 stress sets 否决权 | 保留为辅助诊断；研究目标为 cross-domain 而非拟合人工 highlight/shadow |
 | 12-18 | D2-B 三 seed 确认完成 | Sunlamp 稳健 −13.7%、LB CI 含 0、SY +5.1%、stress 退化；**用户暂缓锁定决定**，保留记录/权重，暂不推进 Stage 5 |
-| 12-18/19 | P6 逐层 decodability 诊断执行完成 | v1.1 seed 2025 冻结 backbone + 6 个独立 Probe×30 epochs；可解码性随深度单调上升（clean PCK@10 39.5%→99.3%），浅层无互补、逐点选层 Oracle 增益小；仅诊断，不改主表/协议 |
+| 12-18/19 | P6 逐层 decodability 诊断执行完成 | v1.1 seed 2025 冻结 backbone + 6 个独立 Probe×30 epochs；可解码性随深度单调上升（clean PCK@10 39.5%→99.3%）；点级互补复核：Block 12 失败点 24% 可被浅层 ≤10 px 补回、42% 严格更优，逐帧救援有限；仅诊断，不改主表/协议 |
+| 12-19 | 用户定调下一步研究重点 | 暂降多深度特征融合优先级（非关闭）；下一步重点转向**深层特征如何形成正确的整体几何表征** |
 
 ## 当前开放决策（截至 2026-12-18）
 
 - 锁定 D2-B 或继续 Stage 4 / 切换主假设；
 - 是否进入 Stage 5 正式确认（主表、ablation、efficiency、rescued/new failure、hard cases、negative results）；
-- 是否重开/正式关闭任何方向（P6 已执行，不再待定）；
+- 多深度特征融合暂降优先级（用户 12-19，非关闭）；是否正式关闭需用户后续确认；
+- 深层整体几何表征方向的最小可证伪 pre-diagnosis 设计；
 - Stage 6（Protocol B/C、SHIRT、第二目标）与投稿路线。

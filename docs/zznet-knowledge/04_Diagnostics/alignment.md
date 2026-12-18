@@ -64,13 +64,14 @@ CAE 在 448 RoI crop **之后**运行；keypoint/heatmap target 不经过 CAE，
 
 ## 4. 面点拓扑
 
-| 组 | 点 | 平面法向 | 平面残差 | 边长 |
-| --- | --- | --- | ---: | ---: |
-| 上平面 | 0–3 | `+z` | 0 m | 1.068 m |
-| 下平面 | 4–7 | `-z` | 0 m | 0.933 m |
-| 平面间距 | — | — | — | 0.3221 m |
+| 组 | 点 | 平面法向 | 平面残差 | 边长（长×宽） | 对角线 |
+| --- | --- | --- | ---: | ---: | ---: |
+| 上平面 | 0–3 | `+z` | 0 m | 0.77 m × 0.74 m | 1.068 m |
+| 下平面 | 4–7 | `-z` | 0 m | 0.74 m × 0.568 m | 0.933 m |
+| 平面间距 | — | — | — | — | 0.3221 m |
 
-0–3 与 4–7 是两组严格共面四点（solar-panel side / body deck），法向相反。S1 旧“可见/背面”按相机系平均深度对两组排序；实际硬遮挡由 mesh ray casting 单独记录（见 `s1-visibility.md`）。
+- `results/diagnostics/alignment*/audit.json` 的旧字段 `side_m` 实际是点集包围盒对角线（即上表“对角线”列），不是边长；`diag_align.py` 已改为输出 `side_lengths_m` 与 `diagonal_m`。
+- 0–3 与 4–7 是两组严格共面四点（solar-panel side / body deck），法向相反。S1 旧“可见/背面”按相机系平均深度对两组排序；实际硬遮挡由 mesh ray casting 单独记录（见 `s1-visibility.md`）。
 
 ## 5. 边界与后续
 

@@ -14,7 +14,8 @@ import random
 
 from .ROISPEEDPLUSDataset import ROISPEEDPLUSDataset
 from .transforms        import *
-from .target_generators import HeatmapGenerator
+from .target_generators import HeatmapGenerator, DirectionGenerator
+from utils.utils        import load_tango_3d_keypoints
 
 def _seed_worker(worker_id):
     """ Set seeds for dataloader workers. For more information, see below
@@ -32,6 +33,7 @@ def build_dataset(cfg, split='train', load_labels=True):
     # Specify target generators only if loading labels
     if load_labels:
         target_generators = []
+        direction_generator = None
         for h in cfg.MODEL.HEAD.LOSS_HEADS:
             if h in ('heatmap', 'heatmap_ds'):
                 # Deep-supervision heatmap head shares the 11-keypoint target.
@@ -43,10 +45,19 @@ def build_dataset(cfg, split='train', load_labels=True):
                     input_size=cfg.DATASET.INPUT_SIZE,
                     reflect_roi=cfg.DATASET.ROI.REFLECT_KEYPOINTS,
                 )
+            elif h == 'geom_dir':
+                if not cfg.MIDDLE_SUPERVISION.ENABLE:
+                    raise ValueError(
+                        'geom_dir supervision requires MIDDLE_SUPERVISION.ENABLE True')
+                if direction_generator is None:
+                    direction_generator = DirectionGenerator(
+                        load_tango_3d_keypoints(cfg.DATASET.KEYPOINTS),
+                        frame=str(cfg.MIDDLE_SUPERVISION.DIRECTION_FRAME))
+                g = direction_generator
             else:
                 raise ValueError(
                     f'{h} supervision needs a research data adapter; only the '
-                    'heatmap / heatmap_ds targets exist in this tree')
+                    'heatmap / heatmap_ds / geom_dir targets exist in this tree')
 
             target_generators.append(g)
     else:

@@ -173,7 +173,7 @@ Port 6006 busy 用 6007；单实验加 `--logdir_spec name:results/tensorboard/<
 ## 6. TensorBoard 写入与 tags
 
 - `src/train.py` rank 0 写 scalar 到 `results/tensorboard/<category>/<EXP_NAME>/`；写入失败必须 warn，不能停训练（`utils.tb_figures.safe_write`）。
-- `TB_KEY_TAGS` 默认集合：`val/heat_eR`（`E_q*`）、`val/final_pose`（`E_pose*`）、`val/heat_eT*`、可靠性（`val/heat_fail30`、`val/heat_median_eR`、`val/reject`）、优化/数据计数（`train/hmap`、`train/grad_norm`、`train/clip_fraction`、`train/roi_outside`、`augment/*`）、`probe/*`、`perf/*`。`TRAIN.TENSORBOARD_ALL True` 恢复全部 scalar；keep `TB_KEY_TAGS` 与 `tools/export_tensorboard.py:KEY_TAGS` 一致。
+- `TB_KEY_TAGS` 默认集合：`val/heat_eR`（`E_q*`）、`val/final_pose`（`E_pose*`）、`val/heat_eT*`、可靠性（`val/heat_fail30`、`val/heat_median_eR`、`val/reject`）、优化/数据计数（`train/hmap`、`train/geom_dir`、`train/geom_pos`、`train/geom_ori`、`train/grad_norm`、`train/clip_fraction`、`train/roi_outside`、`augment/*`）、`probe/*`、`perf/*`。`TRAIN.TENSORBOARD_ALL True` 恢复全部 scalar；keep `TB_KEY_TAGS` 与 `tools/export_tensorboard.py:KEY_TAGS` 一致。
 - 启动时写一次 panels：`add_custom_scalars` 分组（Accuracy / Reliability / Optimization / Data / Performance / Reference）、`panel/metrics_guide`、HPARAMS（通过 hparams plugin protos 写入 run 自己的 event file）、constant `ref/*`（frozen baseline / Stage-1 target；annotations 非 measurements）。
 - `val/*` 是 synthetic convergence；`probe/*` 是 training monitor，不是三域结果；报告数字来自三域测试与磁盘记录，**不来自** `val/*`、`probe/*`、`ref/*`。
 
@@ -182,6 +182,9 @@ Port 6006 busy 用 6007；单实验加 `--logdir_spec name:results/tensorboard/<
 | Tag | Meaning |
 | --- | --- |
 | `train/hmap` | training heatmap loss（MSE） |
+| `train/geom_dir` | training geometry-direction auxiliary loss `L_aux`（未乘 0.1；v2.0 A/B） |
+| `train/geom_pos` | auxiliary position term `L_pos`（v2.0 A/B） |
+| `train/geom_ori` | auxiliary direction term `L_dir`（v2.0 A/B） |
 | `val/heat_eR` | synthetic validation `E_q*`，deg ↓ |
 | `val/heat_eT_norm_HIL` | synthetic validation normalized `E_t*` |
 | `val/heat_pose` | synthetic validation raw `eR + eT` combination（rad + normalized） |

@@ -15,6 +15,7 @@ sources:
   - https://openaccess.thecvf.com/content/CVPR_2020/papers/Brachmann_DSAC_-_Differentiable_CVPR_2017_paper.html
   - https://arxiv.org/abs/2007.14628
   - https://arxiv.org/abs/1812.11788
+  - https://arxiv.org/abs/2104.02409
   - docs/zznet-knowledge/04_Diagnostics/p8-p10-p12.md
 related:
   - 02_Literature/paper-index.md
@@ -32,7 +33,7 @@ evidence_level: summary
 ## 0. 结论先行
 
 - **P10 诊断**（仓库内部）：冻结 v1.1 clean 全量中，刚体分量占误差能量约 61.8%（逐帧非刚体比例均值 50.8%），`>30°` 大误差更“刚体”（非刚体份额 31.9%）；非线性刚体拟合将 non-rigid 残差从 166,466→137,597 px²。**支持“整体刚体位姿/几何一致性”方向**，但仍有 35–50% 非刚体残差，需要局部关键点建模空间；这是相关/分解线索，不是因果证明。
-- **外部机制支持**：keypoint→pose 误差传播损失（Linear-Covariance Loss）、重投影/几何自一致性（Keypoint Self-Consistency、BPnP）、可微 RANSAC（DSAC）、blind PnP 端到端（arXiv 2007.14628）、surface region attention（GDR-Net）、dense 2D-3D + refinement（EagerNet）。
+- **外部机制支持**：keypoint→pose 误差传播损失（Linear-Covariance Loss）、重投影/几何自一致性（Keypoint Self-Consistency、BPnP）、可微 RANSAC（DSAC）、blind PnP 端到端（arXiv 2007.14628）、surface region attention（GDR-Net）、dense 2D-3D + refinement（EagerNet）、可见区域向不可见区域传播特征（GMA, P57）。
 - **风险**：外部方法多在自然图像/不同 solver/不同 backbone 上检验；BPnP/DSAC 改变训练计算图或 solver；可微 PnP 若不改推理，必须保证 plain EPnP 路径不变；仓库 P8 显示“身份错配不是主瓶颈”，P10 显示误差有刚体结构，但尚无训练实验证明几何 loss 能降低 `E_q*`/`fail30`。
 
 ## 1. 论文 card：Keypoint→Pose 几何传播与重投影
@@ -114,6 +115,21 @@ evidence_level: summary
 - **Idea**：分析 Tango 沿物体 ±Y 外观相似导致方向相反位姿解；用主要附件与多候选姿态缓解歧义，但 Figure 11 仍有对称性导致离群值。
 - **Relevance**：S2/M2 失败形态背景；与 P8/P10 诊断一致（整体错误位姿/mirror ambiguity）；但 S2 附件身份已关闭，不可据此重启。
 
+### 3.5 GMA（Shihao Jiang et al., ICCV 2021, P57）
+
+| 项 | 内容 |
+| --- | --- |
+| Citation / 链接 | Shihao Jiang et al. *Learning to Estimate Hidden Motions with Global Motion Aggregation*. ICCV 2021. <https://arxiv.org/abs/2104.02409> |
+| 发表年份 / 出处 | 2021，ICCV |
+| 机制 | Self-Similarity、Global Feature Aggregation、Occlusion Reasoning |
+| 核对位置 | 实验结果核验：Table 2；方法核验：Self-Similarity / Global Feature Aggregation / Occlusion Reasoning 机制 |
+| 四级核验状态 | 论文发现 ✓；摘要核验 ✓；方法核验 ✓；实验结果核验 ✓（Table 2） |
+| 实验依据 | 相对 RAFT：Sintel Clean AEPE **1.61→1.39**，Final **2.86→2.47**。光流跨任务数字，仅作机制参考。 |
+| 核心思想 | 用自相似性在全局聚合可见区域的特征，向被遮挡/不可见区域传播运动信息，缓解遮挡下局部匹配缺失。 |
+| 与 zznet 关联 | L2、N6、H2、H6；借鉴可见区域向不可见区域传播特征信息的机制。 |
+| 证据边界 / 创新性边界 | 光流估计与 spacecraft pose 协议、输入、输出均不同，不能进入 zznet 主表；说明“可见→遮挡传播”已有机制先例，zznet 侧不能裸称 first；原 N6 五星推荐已撤回，剩余创新空间仍需查证。 |
+| 与 N6 的关系 | P57 与 P58 Oberweger 一起构成“可见局部信息聚合/传播到遮挡处”的直接邻近机制；N6 原提案的核心机制存在高度重叠。 |
+
 ## 4. 论文 card：关系/协方差监督与鲁棒 PnP
 
 | Paper | Mechanism | Reported / IDEAS evidence | Relevance to zznet |
@@ -129,7 +145,7 @@ evidence_level: summary
 
 - **P10（刚体误差分解）**：`04_Diagnostics/p8-p10-p12.md` §P10。clean 全量：总误差能量 225.63 px²（2D RMSE 2.055 px），刚体 139.40 px²，非刚体 86.23 px²；总能量非刚体 38.2%（逐帧比例均值 50.8%）。`>30°` 3 帧更刚体（非刚体 31.9%）；`overexpose_shadow` total 8238 px²、刚性 5827 px²、非刚体份额 29.3%，fail30 5 帧中 4 帧非刚体 0.18–0.33。=> **严重失效更像整体错误刚体位姿**。
 - **P8（身份 vs 定位）**：clean PCK@10 99.24%；Hungarian/匹配重分配提升 `<0.01 pp`；GT 重分配 `overexpose_shadow` `E_q*` 4.012→3.595（−0.417° [−0.879,−0.061]）但 fail30 5→5（0 救回）。=> **不是身份错配，是主峰缺失/定位错误**。
-- **P12（层稳定性）**：`overexpose_shadow` Block 10 身份准确率 91.5→81.1%（−10.4 pp，CI [−11.6,−9.2]），Block 12 −6.7、final_ln −4.4；`kp_rel` 与误差 Spearman 随层升高（deconv2 0.95），但相关非因果。=> **末段特征退化是线索**；P6（已执行）显示固定 Probe 可解码性随深度单调上升、浅层无互补。
+- **P12（层稳定性）**：`overexpose_shadow` Block 10 身份准确率 91.5→81.1%（−10.4 pp，CI [−11.6,−9.2]），Block 12 −6.7、final_ln −4.4；`kp_rel` 与误差 Spearman 随层升高（deconv2 0.95），但相关非因果。=> **末段特征退化是线索**；P6（已执行）显示固定 Probe 可解码性随深度单调上升、Block 12 失败点约 24% 可被浅层补回但逐帧救援有限。
 
 ## 6. 可证伪方法候选（未立项）
 
@@ -144,7 +160,22 @@ evidence_level: summary
 
 ## 7. 缺口与待办
 
-- **已核验**：BPnP/DSAC/blind-PnP/EagerNet 摘要与机制；P10/P8/P12 内部数据。
+- **已核验**：BPnP/DSAC/blind-PnP/EagerNet 摘要与机制；P10/P8/P12 内部数据；P57 GMA 实验结果（Table 2：RAFT 1.61→1.39 / 2.86→2.47）与自相似性 + 全局特征聚合 + 遮挡推理机制（跨任务只作机制参考）。
 - **既有引用待复核**：Linear-Covariance Loss、Keypoint Self-Consistency、Topological-Projection-Consistent、GDR-Net、AAF、Structured KD、Few-shot uncertainty、Ferraz、MAGSAC++、Bechini 的完整表号/数字。
 - **novelty 检索**：`06_Hypotheses/novelty-review.md` 中 H1 仍为 `insufficient-search`；以上只是最近邻池，不是完整 citation chain。
 - **权限**：任何 H1 方法训练/测试、或 solver 改动需用户确认；当前无实现、无结果、无授权。
+
+## 8. 2026-12-19 补充：3D 方向热图、location maps 与中间层深监督
+
+> 对应 Stage 4 v2.0 A/B（`06_Hypotheses/middle-geometry-supervision.md`）；检索 cutoff 2026-12-19，完整 citation chain 仍待补，暂记 `insufficient-search`。以下为机制先例，不是同协议可比结果。
+
+| 论文 | 机制 | 与 zznet 方案的关系 | 证据边界 |
+| --- | --- | --- | --- |
+| VNect（SIGGRAPH 2017, arXiv 1705.01583） | 2D 热图外每关键点预测 3 个 location maps（X/Y/Z），在 2D 峰值处读取 root-relative 3D 位置 | **Location Maps 已有先例**；本方案只把 3D 单位方向作为训练期中间层辅助监督，推理不读取、不增加输出通道 | 人体姿态/全卷积 CNN；不同数据集/协议/指标 |
+| Monocular Total Capture（CVPR 2019, arXiv 1812.01598） | Part Orientation Fields：骨段单位方向写入 3 通道空间热图 | **3D orientation field 已有先例**；本方案为 keypoint-wise 方向通道 `G_i*d_i`，监督在 ViT Block 10，使用 GT 相机旋转 | 人体/骨段与拟合 pipeline；不同目标与协议 |
+| Deep Supervision with Shape Concepts（DISCO, CVPR 2017） | 隐藏层依次监督 viewpoint/visibility/3D/2D keypoint 中间概念，加权反传作为正则 | **intermediate deep supervision 已有先例**；本方案是单一“关键点 3D 方向”概念 + 固定方向同容量对照 | VGG-like CNN + GAP/FC 侧输出；KITTI-3D 等 |
+| Deeply-Supervised Nets（AISTATS 2015） | 每隐藏层 companion loss 直接塑造隐藏层特征 | 深监督一般机制来源 | 分类任务，非几何回归 |
+| Optimizing Multi-Task Learning for Accurate Spacecraft Pose Estimation（arXiv 2410.12679, 2024） | spacecraft 多任务：direct pose/heatmap/bbox/seg；仅 heatmap 有正贡献，seg 退化 | 支持辅助任务需与目标几何一致；不支持普通分割辅助 | 自建合成数据、EfficientNet-B0、不同指标 |
+| GAP-GDRNet（arXiv 2607.02360v4, 2026） | spacecraft 上 GDR-Net 风格 dense 2D-3D coordinate/mask/region 监督 + AFR/PGSA；无真实域 sim2real 声明 | 最接近 spacecraft 几何监督；监督在 dense coordinate/mask 输出端，ConvNeXt/GDR-Net/Patch-PnP，不同数据集/协议 | 自建 Blender 合成集 + T-LESS/LM-O；不能与 SPEED+ strict spnv3 混表 |
+
+**分类**：location maps（VNect）、3D direction heatmap（POF）、intermediate deep supervision（DISCO/DSN）均为已有机制；本方案是这些机制在 spacecraft 11 点热图 + ViT-S/16 Block 10 上的新应用/组合；正式 novelty 分类仍为 `insufficient-search`，不提前宣称原创性。

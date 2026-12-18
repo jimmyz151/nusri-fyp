@@ -5,7 +5,9 @@ Author: Tae Ha Park (tpark94@stanford.edu)
 '''
 
 from .heatmap_generator import HeatmapGenerator
+from .direction_generator import DirectionGenerator
 
 __all__ = [
-    'HeatmapGenerator'
+    'HeatmapGenerator',
+    'DirectionGenerator',
 ]

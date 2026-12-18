@@ -27,6 +27,7 @@ evidence_level: hypothesis
 | 文件 | 内容 |
 | --- | --- |
 | [candidate-innovations.md](candidate-innovations.md) | 当前候选创新（含 evidence、falsifiable form、状态、风险） |
+| [middle-geometry-supervision.md](middle-geometry-supervision.md) | **2026-12-19 Stage 4 v2.0 A/B 方案**：Block 10 三维方向中间层深监督；假设、标签/旋转约定、损失、验证、风险与文献边界 |
 | [motivation-and-novelty.md](motivation-and-novelty.md) | 各候选的研究动机、prior-art 检索与 novelty 评估状态 |
 | [novelty-review.md](novelty-review.md) | Prior-art 检索协议、当前搜索记录与缺口（Citation tracker 对应页） |
 | [open-questions.md](open-questions.md) | 尚未解决的诊断/方法/协议问题 |
@@ -50,13 +51,13 @@ evidence_level: hypothesis
 
 | 候选 | 动机来源 | 机制线索 | 当前状态 | 优先级（建议，需用户定） |
 | --- | --- | --- | --- | --- |
-| 刚体几何 / 全局姿态一致性约束 | P10 非刚体残差 35–50%、大误差刚体结构 | 在训练/推理内部加入几何一致性（不换 solver） | 仅诊断线索；无实现/无 novelty 检索 | 待讨论（高机制信号） |
-| 关键点定位/主峰缺失而非身份 | P8 身份错配 <0.1%、失败帧 J6 | 改善主峰可定位性/遮挡点定位，不做 identity disentangling | P6 已执行（浅层无互补、Oracle 增益小）；P12 线索；novelty insufficient | 待讨论 |
+| 刚体几何 / 全局姿态一致性约束 → **深层特征形成正确整体几何表征** | P10 非刚体残差 35–50%、大误差刚体结构；P6 深层近完全可解码、浅层仅局部补点 | Block 10 关键点 3D 方向训练期辅助监督（A 固定方向同容量对照 / B GT 相机方向） | 用户 2026-12-19 定为**下一步研究重点**；v2.0 A/B 已实现并通过 23 项工程验证，**待训练确认**（无结果；novelty `insufficient-search`） | **高（当前主线）** |
+| 关键点定位/主峰缺失而非身份 | P8 身份错配 <0.1%、失败帧 J6 | 改善主峰可定位性/遮挡点定位，不做 identity disentangling | P6 已执行（深层失败点约 24% 可被浅层补回，无法归因身份）；P12 线索；novelty insufficient | 待讨论 |
 | 末段 Backbone 表征稳定性 | P12 Block 10–12 在压力下退化 | 特征稳定性/抗扰动，不改变 decode | 仅相关；未验证因果 | 待讨论 |
 | Patch/spatial sensitivity（H7-B） | P7 actual DARK E_shift 0.716 px | 抗混叠/位置编码/解码器平滑等 | 现象确认；姿态影响小 | 低（当前证据不支持立项） |
 | D2 surface-aligned exposure 的保留/改进 | D2-B Sunlamp 稳健但 LB/SY/压力集不一致 | 物理表面局部曝光分布 | 3-seed confirmed；待 lock 决定；novelty search 不足 | 由用户决定 |
 | 遮挡感知监督 / 可见面推断遮挡点 | S1 ray occlusion 占 >10px 51.7% | 遮挡点定位/几何监督 | L2 旧定义被撤回；需新可证伪形式 | 待讨论 |
-| 多深度头融合（N2/N3） | 中间层局部线索 | 多深度融合 | negative（S line）；不优先 | 低 |
+| 多深度头融合（N2/N3） | 中间层局部线索；P6 点级互补约 24%（逐帧救援有限）、Oracle 增益温和 | 多深度融合 | N2/N3 negative；**用户 2026-12-19 暂降优先级（非关闭）** | 低（暂降） |
 | 弱教师蒸馏（K1） | P4 teacher under full aug 变差 | 弱教师/强学生 | paused by user | 暂停 |
 
 ## 规则提醒

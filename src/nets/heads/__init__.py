@@ -24,6 +24,7 @@ from __future__ import print_function
 
 from .vitpose import ViTPoseHead
 from .vitpose_fuse import ViTPoseMDFuseHead, ViTPoseMSFuseHead, ViTPoseMSFuse2Head
+from .geom_direction import GeomDirectionHead
 
 # Log tag per head.  `heatmap` stays `hmap` so the frozen baseline scalars and
 # the TensorBoard key set do not move.
@@ -32,6 +33,7 @@ LOSS_TAGS = {
     'heatmap_ds': 'hmap_ds',
     'segmentation': 'segm',
     'geometry': 'geom',
+    'geom_dir': 'geom_dir',
 }
 
 
@@ -116,11 +118,25 @@ def make_geometry_head(in_channels, cfg, index=0):
         **_head_kwargs(cfg))
 
 
+def make_geom_dir_head(in_channels, cfg, index=0):
+    """Training-only 3D direction deep supervision on Block 10 (P6 probe)."""
+    if not cfg.MIDDLE_SUPERVISION.ENABLE:
+        raise ValueError('geom_dir head requires MIDDLE_SUPERVISION.ENABLE True')
+    feature_index = 1 + len(cfg.MODEL.BACKBONE.OUT_INDICES)
+    return GeomDirectionHead(
+        in_channels, cfg.DATASET.NUM_KEYPOINTS,
+        mid_channels=cfg.MODEL.HEAD.AUX_CHANNELS,
+        block_index=int(cfg.MIDDLE_SUPERVISION.BLOCK_INDEX),
+        feature_index=feature_index,
+        loss_name='geom_dir_mse')
+
+
 HEADS = {
     'heatmap': make_heatmap_head,
     'heatmap_ds': make_heatmap_ds_head,
     'segmentation': make_segmentation_head,
     'geometry': make_geometry_head,
+    'geom_dir': make_geom_dir_head,
 }
 
 
@@ -143,6 +159,7 @@ __all__ = [
     'ViTPoseMDFuseHead',
     'ViTPoseMSFuseHead',
     'ViTPoseMSFuse2Head',
+    'GeomDirectionHead',
     'HEADS',
     'LOSS_TAGS',
     'head_loss_tag',

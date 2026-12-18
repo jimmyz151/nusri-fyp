@@ -18,6 +18,12 @@ sources:
   - https://arxiv.org/abs/2406.11743
   - https://arxiv.org/abs/2303.13241
   - https://arxiv.org/abs/2606.11619
+  - https://www.ecva.net/papers/eccv_2020/papers_ECCV/papers/123510171.pdf
+  - https://arxiv.org/abs/2112.01527
+  - https://arxiv.org/abs/2104.02409
+  - https://openaccess.thecvf.com/content_ECCV_2018/papers/Markus_Oberweger_Making_Deep_Heatmaps_ECCV_2018_paper.pdf
+  - https://arxiv.org/abs/1610.01644
+  - https://openaccess.thecvf.com/content/ICCV2021/papers/Ranftl_Vision_Transformers_for_Dense_Prediction_ICCV_2021_paper.pdf
 related:
   - 02_Literature/mechanism-index.md
   - 02_Literature/keypoint-voting.md
@@ -33,6 +39,8 @@ evidence_level: summary
 > **恢复说明（2026-12-19）**：上一轮清理根目录 `docs/IDEAS.md` 时，其中积累的文献引用未迁入知识库，造成文献资产丢失。本页与同目录专题页从 git 历史（`b1b4d85:docs/IDEAS.md`、`2ee357b:docs/IDEAS.md`、`0bf44d9:IDEAS.md`）恢复全部已收集引用，并在本轮用 WebSearch / WebFetch 核实了 PVNet、Hu、Gerard、Legrand、SPEED+、SPNv3、EagerNet、PAID-ViT、BPnP 等关键条目；未重新打开全文的条目明确标注“仓库既有引用”。
 >
 > **使用规则**：本索引只做统一登记与定位；论文 card、方法和数字必须在 [keypoint-voting.md](keypoint-voting.md)、[geometry-supervision.md](geometry-supervision.md)、[illumination-generalization.md](illumination-generalization.md)、[representation-learning.md](representation-learning.md) 中核对后再引用。数字必须带 Table/Section，并说明与 strict spnv3 / SPEED+ 是否 comparable；不可把不同协议的数字直接排名。
+>
+> **四级核验状态（自 P55 起明确标注）**：① **论文发现** = 已确认题目、作者、年份、出处与原始链接；② **摘要核验** = 已核对摘要级核心主张；③ **方法核验** = 已核对机制所在 Figure/Section/Architecture；④ **实验结果核验** = 已核对具体 Table 数字与设置。P01–P54 的旧 `核验` 列（已核对 / 既有引用 / 背景）保留原义。跨任务实验只作机制参考，不能进入 zznet 主表或当作同协议证据。
 
 ## 1. 主题图例
 
@@ -127,7 +135,29 @@ evidence_level: summary
 | P53 | Histogram Equalization（Legrand 2025 P08 Table 3） | arXiv:2406.11743v2 | <https://arxiv.org/abs/2406.11743> | IL / RL | 已核对 | KPN 输入直方图均衡：LB 6.20→4.32°、SL 8.55→6.94° |
 | P54 | 5-class part mask / Legrand surface mask 数据集说明 | `src/AGENTS.md` / SPEED+ mask collections | `docs/zznet-knowledge/03_Benchmarks/speed-plus.md` | BM / IL | 内部记录 | part-level mask 与 Legrand surface mask 的类别、路径与用途 |
 
+### 2.6 补充文献（P55–P60，2026-12-19）
+
+| ID | 论文 / 资源 | 年份 / 出处 | 链接 | 主题 | 四级核验状态 | 关联 / 可比性与创新性边界 |
+| --- | --- | --- | --- | --- | --- | --- |
+| P55 | OCRNet：Object-Contextual Representations for Semantic Segmentation | ECCV 2020 | <https://www.ecva.net/papers/eccv_2020/papers_ECCV/papers/123510171.pdf> | RL | 论文发现 / 摘要核验 / 方法核验（Fig. 3、§3.2–3.4）；实验结果核验：未登记 | N1、N6、H6；表面区域特征聚合与像素–区域注意力机制参考；语义分割跨任务，不可直接进主表，只能作机制证据 |
+| P56 | Mask2Former：Masked-attention Mask Transformer for Universal Image Segmentation | CVPR 2022 | <https://arxiv.org/abs/2112.01527> | RL | 论文发现 / 摘要核验 / 方法核验 / 实验结果核验（Table 4c） | N1、N6、H6；预测表面掩码限制关键点查询注意力范围；COCO/ADE20K 跨任务，仅机制参考 |
+| P57 | GMA：Learning to Estimate Hidden Motions with Global Motion Aggregation | ICCV 2021 | <https://arxiv.org/abs/2104.02409> | GS | 论文发现 / 摘要核验 / 方法核验 / 实验结果核验（Table 2） | L2、N6、H2、H6；自相似性 + 全局特征聚合 + 遮挡推理；光流跨任务，仅机制参考 |
+| P58 | Oberweger et al.：Making Deep Heatmaps Robust to Partial Occlusions for 3D Object Pose Estimation | ECCV 2018 | <https://openaccess.thecvf.com/content_ECCV_2018/papers/Markus_Oberweger_Making_Deep_Heatmaps_ECCV_2018_paper.pdf> | KV | 论文发现 / 摘要核验 / 方法核验（Patch-based Heatmap + Heatmap Aggregation）；实验结果核验：未登记 | N6、L2、H2、H6；**N6 直接先例**：局部可见信息预测关键点并聚合热图；仅机制参考，非 SPEED+ |
+| P59 | Linear Classifier Probes：Understanding Intermediate Layers Using Linear Classifier Probes | arXiv:1610.01644 (2016) | <https://arxiv.org/abs/1610.01644> | RL | 论文发现 / 摘要核验 / 方法核验（Layer-wise Probing / Linear Separability）；实验结果核验：未登记 | P6、P12、H3；为逐层可解码性探针提供理论依据；zznet 用非线性反卷积热图探针，测量能力不同，不能等同 |
+| P60 | DPT：Vision Transformers for Dense Prediction | ICCV 2021 | <https://openaccess.thecvf.com/content/ICCV2021/papers/Ranftl_Vision_Transformers_for_Dense_Prediction_ICCV_2021_paper.pdf> | RL | 论文发现 / 摘要核验 / 方法核验（Fig. 1、Architecture、Reassemble）；实验结果核验：未登记 | N2、N3、P6、P12、MonSter；多深度 token 重组与逐级融合；P6 逐层可解码性不能否定联合多层特征互补性 |
+
 > 说明：P22/P38/P15 等仅由历史 IDEAS 引用；如果投稿需要引用其具体数字，须重新打开 primary source 核对并记录 cutoff date。当前 `paper-index` 不替代 citation chain（见 [citation-tracker.md](citation-tracker.md)）。
+
+### 2.7 补充文献（P61–P66，2026-12-19：方向热图与中间层深监督）
+
+| ID | 论文 / 资源 | 年份 / 出处 | 链接 | 主题 | 四级核验状态 | 关联 / 可比性与创新性边界 |
+| --- | --- | --- | --- | --- | --- | --- |
+| P61 | VNect：Real-time 3D Human Pose Estimation with a Single RGB Camera | SIGGRAPH 2017, arXiv:1705.01583 | <https://arxiv.org/abs/1705.01583> | GS / RL | 论文发现 / 摘要核验 / 方法核验（§4.1 location maps）；实验结果核验：摘要级 | Location Maps 直接先例；本方案仅训练期 3D 方向辅助监督、推理不改；人体/CNN，不可比主表 |
+| P62 | Monocular Total Capture：Posing Face, Body, and Hands in the Wild | CVPR 2019, arXiv:1812.01598 | <https://arxiv.org/abs/1812.01598> | GS / RL | 论文发现 / 摘要核验 / 方法核验（§4/Fig.2 Part Orientation Fields）；实验结果核验：摘要级 | 3D direction heatmap / POF 先例；本方案为 keypoint-wise 方向通道 + ViT Block 10 辅助监督；人体协议，不可比 |
+| P63 | Deep Supervision With Shape Concepts for Occlusion-Aware 3D Object Parsing（DISCO） | CVPR 2017, arXiv:1612.02699 | <https://arxiv.org/abs/1612.02699> | GS | 论文发现 / 摘要核验 / 方法核验（§3.1 Eq.2）；实验结果核验：摘要级 | intermediate deep supervision 先例；本方案为单一几何概念 + fixed/camera 对照；KITTI-3D 等，不可比 |
+| P64 | Deeply-Supervised Nets（DSN） | AISTATS 2015 | <https://proceedings.mlr.press/v38/lee15a> | GS | 论文发现 / 摘要核验 / 方法核验（§2.2 Formulation）；实验结果核验：未登记 | 隐藏层 companion loss 一般先例；分类任务，非几何监督 |
+| P65 | Optimizing Multi-Task Learning for Accurate Spacecraft Pose Estimation | arXiv:2410.12679 (2024) | <https://arxiv.org/abs/2410.12679> | GS / KV | 论文发现 / 摘要核验 / 方法核验（§2.2/§3）；实验结果核验：Table 3/§4（仅 heatmap 正贡献，seg 退化） | spacecraft MTL 辅助任务选择证据；EfficientNet-B0/不同指标，不可比主表 |
+| P66 | GAP-GDRNet：Geometry-aware monocular 6D pose estimation for spacecraft using synthetic geometric supervision | arXiv:2607.02360v4 (2026) | <https://arxiv.org/abs/2607.02360> | GS | 论文发现 / 摘要核验 / 方法核验（§3）；实验结果核验：Table 1–5（自建数据集） | 最接近 spacecraft 几何监督；dense coordinate/mask/region + Patch-PnP；不同 pipeline/数据集，无真实域 sim2real 声明；不可与 SPEED+ 混表 |
 
 ## 3. 数字引用纪律（来自 research-protocol）
 
@@ -140,5 +170,5 @@ evidence_level: summary
 ## 4. 恢复与维护
 
 - 恢复来源：`git show b1b4d85:docs/IDEAS.md`、`git show 2ee357b:docs/IDEAS.md`、`git show 0bf44d9:IDEAS.md`；旧版 pool 已归档到 `10_Archive/IDEAS-pool_261218.md`。
-- 新增论文：在本页登记 ID（顺延 P 编号），并在对应专题页写 card；mechanism 反向索引同步到 [mechanism-index.md](mechanism-index.md)。
+- 新增论文：在本页登记 ID（顺延 P 编号），并在对应专题页写 card；mechanism 反向索引同步到 [mechanism-index.md](mechanism-index.md)。P55–P60 于 2026-12-19 补充：P55/P56/P59/P60 → `representation-learning.md`；P57 → `geometry-supervision.md`；P58 → `keypoint-voting.md`；四级核验状态按 §2 说明标注，跨任务实验只作机制参考。P61–P66 同日补充至 §2.7，动机与 card 汇总在 `geometry-supervision.md` §8（H1-geom-mid / v2.0 A/B）。
 - 删除政策：不得删除本页条目；过时/被撤回的结论在 card 中标记，不删除引用。

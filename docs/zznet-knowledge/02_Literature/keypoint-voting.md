@@ -1,6 +1,6 @@
 ---
 id: KB-02-007
-title: Keypoint Voting 文献：PVNet、Hu、Gerard、Legrand 与 N6
+title: Keypoint Voting 文献：Oberweger、PVNet、Hu、Gerard、Legrand 与 N6
 category: 02_Literature
 type: note
 status: active
@@ -8,8 +8,9 @@ language: zh
 created: 2026-12-19
 updated: 2026-12-19
 audience: [human, agent]
-tags: [keypoint-voting, PVNet, Hu, Gerard, Legrand, N6, segmentation-driven, occlusion]
+tags: [keypoint-voting, PVNet, Hu, Gerard, Legrand, N6, Oberweger, Cross-Surface-Keypoint-Voting, segmentation-driven, occlusion]
 sources:
+  - https://openaccess.thecvf.com/content_ECCV_2018/papers/Markus_Oberweger_Making_Deep_Heatmaps_ECCV_2018_paper.pdf
   - https://arxiv.org/abs/1812.11788
   - https://arxiv.org/abs/1812.02541
   - https://indico.esa.int/event/319/attachments/3561/4754/pose_gerard_segmentation.pdf
@@ -25,18 +26,43 @@ related:
 evidence_level: hypothesis
 ---
 
-# Keypoint Voting 文献：PVNet、Hu、Gerard、Legrand 与 N6
+# Keypoint Voting 文献：Oberweger、PVNet、Hu、Gerard、Legrand 与 N6
 
 ## 0. 结论先行
 
+- **Oberweger et al. ECCV 2018（P58）** 用多个局部图像块独立预测关键点热图并做热图平均聚合，以消除局部观测歧义、恢复遮挡关键点；是 N6 的**直接先例**（局部可见信息预测关键点并聚合热图）。
 - **PVNet** 用逐像素指向关键点的方向向量 + RANSAC 投票定位被遮挡/截断关键点，是 keypoint voting 的机制源头（自然图像/6D pose，非航天器协议）。
 - **Hu et al. CVPR 2019** 把思路改为 **segmentation-driven**：网格单元同时预测前景/语义和每个关键点的相对位置、置信度；**Gerard（EPFL CVLAB）** 将其用于 SPEED 卫星（Darknet-53 + two-stream + confidence + RANSAC EPnP）；**Legrand et al.** 将 Hu 的 KDN 与 Pose Inference Network 端到端结合（SPEED 4.69°/1.59%/31 fps），随后在 **SPEED+** 上改为 HRNet/BiFPN + DSNT + Transformer PEM，并加入 face segmentation、exposure 等 domain randomization（**Domain Generalization for In-Orbit 6D Pose Estimation**, arXiv:2406.11743）。
 - 这些方法共同点：**用空间局部预测（offset/vote/heatmap）+ 置信度/遮挡线索**，而不是只依赖单点全局回归；区别在于是否 per-pixel、是否用 segmentation、是否 RANSAC / 端到端 PEM / heatmap。
-- **N6**：当前 git 历史中的旧 IDEAS 池未找到 `N6` 原文（旧编号池为 N1/N4、L1–L3、D1–D2、M1–M2、S1；`0bf44d9` 版本有 S1/S2/S3/N3/K1）。本页按主题与用户提示 **重建** N6 为“**表面约束的关键点投票（surface-constrained keypoint voting）**”，与旧 IDEAS 的 **L2（从可见面推断被遮挡角点）** 和 `0bf44d9` 的 **S1（从可见面推断被遮挡的关键点）** 同源；**状态为 candidate / 未立项，编号内容待用户确认**。
+- **N6（原始提案记录已修正）**：原始名称为 **Cross-Surface Keypoint Voting**；原始流程为 ViT 共享特征 → 预测物理表面区域 → 预测 11 关键点二维位移场 → 区域置信度加权投票 → 构建几何投票热图 → 与原始关键点热图自适应融合 → 输出 11 张热图（保持 DARK + EPnP）。已有工作包括 Oberweger 2018（P58）、PVNet 2019（P04）、Hu 2019（P05）、Gerard 2019（P06）、Legrand 2022（P07）。**原始方案核心机制存在高度重叠，已撤回原五星推荐**；剩余创新空间（物理表面分层、光照可靠性感知、投票热图融合）仍需查证。状态：原始提案已记录、未立项、未授权训练；不自动关闭方向。
 
 ---
 
-## 1. PVNet（Peng et al., CVPR 2019）
+## 1. Oberweger et al.（ECCV 2018, P58）
+
+**Citation**：Markus Oberweger, Mahdi Rad, Vincent Lepetit. *Making Deep Heatmaps Robust to Partial Occlusions for 3D Object Pose Estimation*. ECCV 2018. <https://openaccess.thecvf.com/content_ECCV_2018/papers/Markus_Oberweger_Making_Deep_Heatmaps_ECCV_2018_paper.pdf>
+
+### Card
+
+| 项 | 内容 |
+| --- | --- |
+| 发表年份 / 出处 | 2018，ECCV |
+| 四级核验状态 | 论文发现 ✓；摘要核验 ✓；方法核验 ✓（Patch-based Heatmap Prediction、Heatmap Aggregation、Occlusion Robustness）；实验结果核验：本轮未登记具体表格数字（表号待补） |
+| 机制 | Patch-based Heatmap Prediction、Heatmap Aggregation、Occlusion Robustness |
+| 核心思想 | 利用多个局部图像块独立预测关键点热图，通过热图平均聚合消除局部观测歧义，恢复遮挡关键点。 |
+| 实验依据 | 本轮未登记具体数值；核心定性结论为局部图像块热图 + 平均聚合提升部分遮挡下的关键点恢复（引用具体表号/数字前需复核原文）。 |
+| 与 zznet 关联 | N6、L2、H2、H6；对应“局部可见信息预测关键点 → 聚合热图 → 恢复遮挡点”的机制。 |
+| 创新性判断 | **局部可见信息预测关键点并聚合热图的机制已有直接先例**，需要纳入 N6 的最近邻比较；原 N6 核心机制与其高度重叠。 |
+| 可比性 / 边界 | 3D 物体姿态估计（非 SPEED+ / 非航天器协议），使用 local patch + heatmap averaging，与 zznet 单 forward 全图 11×112×112 heatmap + plain EPnP 不同；只能作机制证据，不能进入主表。 |
+
+### 对 N6 的启示
+
+- N6 原方案的“表面区域/局部预测 → 关键点热图/投票 → 融合输出热图”链路并非全新；P58 已直接覆盖“局部可见信息预测关键点并聚合热图”的核心思想。
+- zznet 侧若继续探索，必须把差异明确放在尚未核实的剩余空间（物理表面分层、光照可靠性感知、投票热图融合）上，并做 strict 协议、等容量/拓扑破坏对照；当前不构成 novelty claim。
+
+---
+
+## 2. PVNet（Peng et al., CVPR 2019）
 
 **Citation**：Sida Peng, Yuan Liu, Qixing Huang, Xiaowei Zhou, Hujun Bao. *PVNet: Pixel-Wise Voting Network for 6DoF Pose Estimation*. CVPR 2019. arXiv:1812.11788.
 
@@ -60,7 +86,7 @@ evidence_level: hypothesis
 
 ---
 
-## 2. Hu et al.：Segmentation-driven 6D Object Pose Estimation（CVPR 2019）
+## 3. Hu et al.：Segmentation-driven 6D Object Pose Estimation（CVPR 2019）
 
 **Citation**：Yinlin Hu, Joachim Hugonot, Pascal Fua, Mathieu Salzmann. *Segmentation-driven 6D Object Pose Estimation*. CVPR 2019. arXiv:1812.02541.
 
@@ -81,7 +107,7 @@ evidence_level: hypothesis
 
 ---
 
-## 3. Gerard：Segmentation-driven Satellite Pose Estimation（Kelvins Day 2019）
+## 4. Gerard：Segmentation-driven Satellite Pose Estimation（Kelvins Day 2019）
 
 **Citation / source**：Kyle Gerard (EPFL CVLAB; with Mathieu Salzmann, Yinlin Hu). *Segmentation-driven Satellite Pose Estimation*. Kelvins Day presentation, 2019. <https://indico.esa.int/event/319/attachments/3561/4754/pose_gerard_segmentation.pdf>（非同行评审论文；Legrand 2025 参考文献 [28] 也引用此报告）。
 
@@ -103,7 +129,7 @@ evidence_level: hypothesis
 
 ---
 
-## 4. Legrand 2023：End-to-end Neural Estimation of Spacecraft Pose with Intermediate Detection of Keypoints
+## 5. Legrand 2023：End-to-end Neural Estimation of Spacecraft Pose with Intermediate Detection of Keypoints
 
 **Citation**：Antoine Legrand, Renaud Detry, Christophe De Vleeschouwer. *End-to-end Neural Estimation of Spacecraft Pose with Intermediate Detection of Keypoints*. ECCV 2022 Workshops, published 2023. DOI 10.1007/978-3-031-25056-9_11.
 
@@ -124,7 +150,7 @@ evidence_level: hypothesis
 
 ---
 
-## 5. Legrand 2024/2025：Domain Generalization for In-Orbit 6D Pose Estimation
+## 6. Legrand 2024/2025：Domain Generalization for In-Orbit 6D Pose Estimation
 
 **Citation**：Antoine Legrand, Renaud Detry, Christophe De Vleeschouwer. *Domain Generalization for In-Orbit 6D Pose Estimation*. arXiv:2406.11743v2 (2025-09-18); Journal of Aerospace Information Systems (2025), DOI 10.2514/1.I011498. 本轮已打开 arXiv 正文核对 Table 2–6。
 
@@ -149,56 +175,47 @@ evidence_level: hypothesis
 
 ---
 
-## 6. N6：表面约束的关键点投票（重建条目，待用户确认）
+## 7. N6：Cross-Surface Keypoint Voting（原始提案修正记录）
 
-> **编号与来源声明**：现有 git 历史（`b1b4d85:docs/IDEAS.md`、`2ee357b:docs/IDEAS.md`、`0bf44d9:IDEAS.md`）中没有 `N6` 标题；旧 IDEAS 的相关条目是 **L2 · 从可见面推断被遮挡角点**（`b1b4d85`/`2ee357b`）与 **S1 · 从可见面推断被遮挡的关键点**（`0bf44d9`）。本页把用户提到的 `N6` 按主题重建为该机制的当前编号版本；若用户有原始 N6 文案，请覆盖本卡并更新编号索引。**状态：candidate / 未立项，未授权训练。**
+> **修正声明（2026-12-19）**：N6 原始名称为 **Cross-Surface Keypoint Voting（跨表面关键点投票）**。此前“N6 原文缺失、按主题重建为 surface-constrained keypoint voting”的记录已作废，改以本节的原始提案记录为准。**原五星推荐已撤回**；核心机制存在高度重叠，剩余创新空间仍需查证。状态：原始提案记录；未立项、未授权训练；不自动关闭研究方向。
 
-### Hypothesis card（重建版）
+### 原始提案记录
 
 | 字段 | 内容 |
 | --- | --- |
-| Name / ID | **N6 · Surface-constrained keypoint voting（表面约束的关键点投票）**（重建） |
-| 一句话假设 | 利用可见物理表面像素（或区域特征）预测到其关联关键点/被遮挡角点的方向或偏移，并以物理表面拓扑/可见性约束投票，可为热图定位提供额外结构信息，改善遮挡与近侧视多点失峰。 |
-| Origin route | 项目异常（S1 实际遮挡占 >10px 51.7%；P8 主峰缺失而非身份；hilcf 失败帧 ~6 点同时缺 8 px 候选；near-side 多点共同失败）+ 外部机制（PVNet/Hu/Gerard/Legrand） |
-| Setting / contract | 推理仍 strict spnv3：448 input、11×112×112 heatmap、UDP/DARK、plain EPnP、单模型单次前向、全 11 点、不筛点/不拒识/不 RANSAC、测试无 mask/pose/visibility 输入；若在推理保留区域特征，必须只用模型预测区域并计入 Params/FLOPs/latency。 |
-| Mechanism primitive | 表面→关键点的几何对应（surface-to-keypoint correspondence）与可见性/遮挡信息；与单纯 heatmap 逐点回归或 identity 重排序不同。 |
-| Possible intervention（示例，未设计） | ① 训练辅助监督：在合成训练中由 Legrand surface mask / part 拓扑给定可见面内像素，预测到面角点及关联背面角点的归一化方向/偏移与置信度；再蒸馏到原热图或作为辅助 loss；② 推理内部区域特征：由共享特征预测软表面/可见性，关键点查询读取区域上下文（同 N1/S3，需计成本）；③ 不改变 solver（plain EPnP）与 11 点接口。 |
-| Expected signature | 遮挡点/近侧视点的 PCK@10、主峰召回、J6 改善，进而 `E_q*`/`fail30` 特别是 Sunlamp/near-side；若只改善 J6 而 `E_q*`/fail30 不变，不能称可靠性改善。 |
-| Competing mechanisms | 容量增加/普通多任务正则/额外 mask 标签信息/普通图像增强/训练预算增加；必须用 plain seg、binary foreground、随机拓扑（打乱面-点对应）、ordinary dense offset（无表面身份）、同容量普通注意力/残差做对照。 |
-| Falsifiable controls | broken correspondence（面-点配对打乱）、随机表面/随机拓扑、仅可见面内角点（不含背面）、无面身份稠密位移、等面积随机区域、GT mask vs predicted mask（训练/推理）；预注册看绝对误差与可见点是否同时退化。 |
-| Known risks | 旧 keypoints 线普通分割/表面融合/局部残差/布局先验全 negative；C1/C2 surface consistency negative；`attw`/`attw12` negative；失败帧约 6 点同时无近候选（可能无法恢复）；P10 显示误差有强刚体结构，局部投票未必解决整体位姿错误；新增 mask 标签 provenance 与成本。 |
+| Name / ID | **N6 · Cross-Surface Keypoint Voting（跨表面关键点投票）** |
+| 原始技术流程 | 1. ViT 共享特征；2. 预测物理表面区域；3. 预测 11 个关键点的二维位移场；4. 区域置信度加权投票；5. 构建几何投票热图；6. 与原始关键点热图自适应融合；7. 输出 11 张热图，保持 DARK + EPnP。 |
+| 已有工作 | Oberweger 2018（P58）、PVNet 2019（P04）、Hu 2019（P05）、Gerard 2019（P06）、Legrand 2022（P07，ECCV 2022 Workshops / 2023 出版） |
+| 核心思想（原提案） | 用预测的表面区域及其置信度组织关键点二维位移场投票，构造几何投票热图，再与原始关键点热图自适应融合，输出仍为 11 张热图并走 DARK + EPnP。 |
+| 创新性判断 | 原方案核心机制（局部/区域可见信息预测关键点或位移 → 投票/聚合热图 → 与原始热图融合）已有直接先例（尤其 P58 Oberweger 2018 的局部 patch 热图预测与平均聚合）；与 PVNet/Hu/Gerard/Legrand 的投票/分割驱动思路亦高度重叠。**原五星推荐已撤回。** |
+| 剩余创新空间（待查证） | ① 物理表面分层；② 光照可靠性感知；③ 投票热图融合。三者是否构成足够差异化机制、是否已有直接 prior art，均仍需 system citation chain 查证；当前不得写 novelty / first / SOTA。 |
+| 约束 / 已有风险 | 推理目标仍须是 strict spnv3（448 input、11×112×112 heatmap、UDP/DARK、plain EPnP、单次前向、全 11 点、不筛点/不拒识/不 RANSAC）；旧 keypoints 线普通分割/表面融合/局部残差/布局先验与 C1/C2、`attw`/`attw12` 均 negative；S1 复核显示实际遮挡点占 >10 px 的 51.7%，旧“背面”按深度分组混入 40% 遮挡点；P10 显示误差有强刚体结构，局部投票未必解决整体位姿错误。 |
+| 当前状态 | **原始提案已修正记录；已撤回原五星推荐；未立项、无代码、无训练、无结果；不自动关闭方向。** |
 
-### 与已有关闭方向的区别（为什么可能不是简单重复）
+### 与已有关闭方向的关系
 
-- 旧 keypoints `v2.1_segfeat`（表面特征零初始化相加）、`v2.2_pair`（关键点×表面交叉注意力）、`v8_layprior`（预测布局当粗热图）和 `v91_resid`（局部热图/RGB 小头修正）**都没有实现“面内像素→关联角点的方向/偏移投票”**；它们是 early fusion/局部残差/布局热图。
-- N6 若要成立，必须在**可见面到其物理角点的真实拓扑对应**上做，并且严格核对 ray occlusion/面归属（S1 复核教训：旧“背面”按深度分组混入 40% 遮挡点；掩码边界距关键点 7–10 px，不能取单点像素标签）。
-- 需要先做前置离线诊断（不训练）：
-  1. 面像素覆盖度与面-点关联质量（D1/S1 已有 alignment 数据可复用）；
-  2. 用已有冻结模型/合成数据验证“从可见面像素到遮挡角点的方向场/偏移是否可学习、是否比普通热图更有信息”；
-  3. 若旧 keypoints 线失败原因是 backbone/recipe/无拓扑对应，明确说明 N6 的不同机制；若仍由普通多任务/容量解释，则否决。
-
-### 当前状态与下一步
-
-- 状态：**candidate / 未立项（重建）**；没有代码实现、没有训练、没有结果。
-- 任何 N6 实验需用户确认；不得自动开启训练/测试。
+- 旧 keypoints `v2.1_segfeat`、`v2.2_pair`、`v8_layprior`、`v91_resid` 与 C1/C2、`attw` negative 仍是既有 repo 证据，不能被本轮文献更新覆盖或当成已解决。
+- 本轮仅修正 N6 原始提案记录与最近邻（新增 P58；P57 见 `geometry-supervision.md`）；不改变研究协议、不立项、不启动训练/测试。
 - 相关归档阅读：`10_Archive/IDEAS-pool_261218.md`（L2/S1 原文）；相关诊断：`04_Diagnostics/s1-visibility.md`、`04_Diagnostics/p8-p10-p12.md`、`04_Diagnostics/near-side.md`。
 
 ---
 
-## 7. 对比表
+## 8. 对比表
 
 | 方法 | 表示 | 是否 segmentation | 聚合/求解 | 数据集 | 报告数字（摘要级） | 与 zznet strict spnv3 可比性 |
 | --- | --- | --- | --- | --- | --- | --- |
+| **Oberweger 2018 (P58)** | patch-based keypoint heatmaps | 无（局部 patch） | 热图平均聚合恢复遮挡点 | 3D object pose（ECCV 2018） | 本轮未登记具体数值（表号待补） | 不可比；**N6 直接先例**；机制证据 |
 | PVNet (2019) | per-pixel unit direction vector | 有（semantic label） | RANSAC voting → PnP | LINEMOD/Occlusion LINEMOD/YCB-Video | Occlusion LINEMOD ADD(-S) 40.77% | 不可比；机制证据 |
 | Hu et al. (2019) | cell offset + confidence | 有（focal seg） | cell votes → PnP/RANSAC | Occluded LINEMOD/YCB-Video | ADD(-S) 27.0% / 39.0% | 不可比；机制证据 |
 | Gerard (2019) | cell relative keypoints + confidence | 有（two-stream） | n-best + RANSAC EPnP | SPEED (Kelvins) | test score 0.064；competition 0.02 | 不可比；工程证据 |
 | Legrand 2023 | KDN (Hu) + cluster MLP | 有（KDN seg） | Pose Inference Network 回归 6D | SPEED | 4.69° / 1.59% / 31 fps | 不可比；机制证据 |
 | Legrand 2025 | heatmap (HRNet+BiFPN) + DSNT | 有（spacecraft + 6-face） | Transformer PEM 回归 6D | SPEED+ | LB 4.32° / SL 6.94° | 部分相关；HRNet/PEM/256/400 epochs，不可混表 |
-| **N6（重建）** | surface pixels/regions → keypoint offsets/votes | 训练期 surface/visibility | 蒸馏到 11-point heatmap；推理 plain EPnP | 目标 SPEED+ | 未实现/无结果 | 设计目标为 strict spnv3；未验证 |
+| **N6（原始提案：Cross-Surface Keypoint Voting）** | 表面区域 + 11 点二维位移场 → 区域置信度加权投票热图 | 预测物理表面区域 | 几何投票热图 + 原热图自适应融合；输出 11 热图，DARK + EPnP | 目标 SPEED+ | 未实现/无结果；原五星推荐已撤回 | 设计目标为 strict spnv3；未验证；核心机制与 P58/P04/P05/P06/P07 高度重叠，剩余创新空间待查证 |
 
-## 8. 参考文献缺口（需补）
+## 9. 参考文献缺口（需补）
 
+- **P58 Oberweger 2018**：已核对论文发现、摘要与方法机制（patch-based heatmap prediction + heatmap aggregation）；本轮未登记具体实验数字，引用前需补 Table/Section。
 - PVNet/Hu/Gerard 的表号与完整列为**摘要/幻灯片级**；投稿前需打开 PDF 逐表核对并补 Table/Section（当前不达到 `evidence_level=primary`）。
 - Legrand 2023 数字来自检索摘要/摘要级，需打开 ECCV Workshop paper 核对 Table；Legrand 2025 Table 2–6 已从 arXiv 正文核对。
 - “Gerard et al. [28]” 在 Legrand 2025 中为 Kelvins Day report；不要把搜索合成中误写的 “Gerard Hu” 当作作者。
-- N6 原始文案缺失；本页重建内容需用户确认；在确认前不能对外称其为既定假设或 novelty claim。
+- N6 原始提案已按本轮修正记录恢复（Cross-Surface Keypoint Voting）；原五星推荐已撤回，剩余创新空间（物理表面分层、光照可靠性感知、投票热图融合）仍需查证，不能对外称既定假设或 novelty claim。

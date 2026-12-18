@@ -1,0 +1,140 @@
+---
+id: KB-06-005
+title: 三维几何感知的中间层深监督（v2.0 A/B 方案）
+category: 06_Hypotheses
+type: note
+status: active
+language: zh
+created: 2026-12-19
+updated: 2026-12-19
+audience: [human, agent]
+tags: [stage4, middle-supervision, geometry-supervision, 3D-direction, ViT, Block10, deep-supervision, D2-B]
+sources:
+  - configs/active/zznet-S-midgeom-fixed.yaml
+  - configs/active/zznet-S-midgeom-camera.yaml
+  - src/tools/diagnostics/verify_middle_geometry.py
+  - results/diagnostics/middle_geometry_verify/summary.json
+  - docs/zznet-knowledge/04_Diagnostics/p6-design.md
+  - docs/zznet-knowledge/04_Diagnostics/README.md
+related:
+  - 06_Hypotheses/candidate-innovations.md
+  - 06_Hypotheses/novelty-review.md
+  - 00_Index/current-state.md
+  - 08_Protocol/evidence-boundaries.md
+evidence_level: primary
+---
+
+# 三维几何感知的中间层深监督（v2.0 A/B 方案）
+
+## 0. 状态与结论先行
+
+- **状态**：2026-12-19 完成代码、配置与最小工程验证；**未启动训练/测试**，新增实验目录与权重均未创建，等待用户确认训练任务。
+- Working Baseline = `zznet_v1.9`（D2-B，`configs/active/zznet-S-d2b-surface-exposure.yaml`）；保留冻结基线 `zznet-S-baseline` 与 `zznet_v1.1` 对照，不锁定最终方法，继续 Stage 4。
+- 两组实验共用同一 D2-B 配方（noflip、shift、预训练权重、增强顺序、D2-B surface local exposure、AdamW/cosine、30 epochs、batch 32、seed 2025、`model_final`），均从原始 DeiT III 预训练权重初始化，不从 v1.9 权重续训。
+- 工程验证 23 项全部通过（`src/tools/diagnostics/verify_middle_geometry.py`，输出 `results/diagnostics/middle_geometry_verify/summary.json`）：旋转方向、单位方向范数、A/B 目标能量一致性、恒等/90°/180° 旋转标签、44×112×112 输出与负值保留、损失口径、Block 1–10 梯度路径、推理跳过辅助头与回退输出逐位一致、训练/推理参数与 FLOPs 均已核对。
+- 文献定位：**location maps、Part Orientation Fields、intermediate deep supervision 均为已有机制**；本方案属于这些机制在 spacecraft pose + ViT-S/16 中间层上的新应用/组合，未完成系统 citation chain，**不写 novelty/first，暂按 `insufficient-search` 披露**（详见 §7 与 `02_Literature/citation-tracker.md`）。
+
+## 1. 研究假设（H1-geom-mid）
+
+> 当局部视觉信息因光照、遮挡或域差异而退化时，仅依赖二维关键点热图监督的网络可能形成错误但具有刚体一致性的整体姿态表征；在 Backbone 中间层显式监督关键点的三维空间方向，有望增强模型对整体几何朝向的辨别能力。
+
+- **假说来源**：项目诊断（P6/P8/P10/P12/S1）+ 几何约束推导；外部机制先例见 §7。
+- **机制分解**：
+  - Setting / inference contract：SPEED+ Protocol A（GT RoI ×1.2，448 输入，11 点热图，UDP/DARK，plain EPnP，单次前向，单模型）；模型线开放训练侧辅助头与损失，推理仍只保留原 Backbone + ViTPose Heatmap Head。
+  - Failure mode / signature：Lightbox / Sunlamp `E_q*` 与 `fail30`（raw angular error >30° share）偏高，尾部由整体刚体位姿错误/多点共同失败主导；预期现象是 `E_q*`/`fail30` 下降、PCK@5/10/20 与 J6 改善，而非只降 clean synthetic。
+  - Primitive：ViT 中间层（Block 10）特征需要同时编码**关键点 2D 位置**与**随姿态变化的 3D 单位方向**，使整体几何朝向在进入末段 Block 11–12 之前就被约束；对比 A（固定本体方向）剥离“姿态相关 3D 信息”的贡献。
+  - Intervention：Block 10（0-based index 9）输出 384×28×28 → training-only P6 probe 辅助头 → 44×112×112（11 位置 + 33 方向），线性输出；辅助损失 `0.1 * L_aux`。
+  - Competing mechanisms：额外容量/正则、更长有效监督、标注信息泄露、仅关键点热图重复监督（A 对照可吸收大部分）；固定/随机方向 broken-correspondence 对照留待后续归因。
+
+## 2. 两组实验与配方
+
+| 配置 | 实验 A：固定方向对照 | 实验 B：三维方向核心候选 |
+| --- | --- | --- |
+| 定位 | 同容量对照 | 核心方法候选 |
+| 配置路径 | `configs/active/zznet-S-midgeom-fixed.yaml` | `configs/active/zznet-S-midgeom-camera.yaml` |
+| `EXP_NAME` | `zznet-S_baseline_v2.0_midgeom_fixed_261219_seed2025` | `zznet-S_baseline_v2.0_midgeom_camera_261219_seed2025` |
+| Parent recipe | v1.9 D2-B | v1.9 D2-B |
+| `MODE` | `research` | `research` |
+| Backbone | ViT-S/16（DeiT III IN-22K→IN-1K 原始预训练） | 同左 |
+| 辅助层 | Block 10（0-based 9）直接输出，去 CLS，384×28×28 | 同左 |
+| 辅助输出 | 44×112×112 | 同左 |
+| 方向标签 | `d_i = u_i`（固定本体方向） | `d_i = R_object_to_camera @ u_i` |
+| `DIRECTION_FRAME` | `'fixed'` | `'camera'` |
+| 辅助损失权重 | `MODEL.HEAD.LOSS_FACTORS [1.0, 0.1]` | 同左 |
+| Epoch / batch / seed | 30 / 32 / 2025 | 同左 |
+| 正式权重 | `model_final.pth.tar` | 同左 |
+
+- 两份配置除 `EXP_NAME` 与 `MIDDLE_SUPERVISION.DIRECTION_FRAME` 外逐字段一致（验证脚本自动比对）；相对 v1.9 仅增 `MODE`、`geom_dir` 辅助头/损失因子与 `MIDDLE_SUPERVISION` 条目，增强/优化器/调度器/预算/评测协议不变。
+- 辅助头结构沿用 P6 ProbeHead：`Input LayerNorm(384)` → `ConvTranspose2d(384→128, k=4, s=2, p=1, bias=False)` → `LayerNorm2d + GELU` → `ConvTranspose2d(128→128, k=4, s=2, p=1, bias=False)` → `LayerNorm2d + GELU` → `Conv2d(128→44, 1)`；参数 1,055,532。
+- 推理主路径保持：RGB 448 → ViT Block 1–12 → Backbone Final LayerNorm → 原始 ViTPose Heatmap Head → 11×112×112 → UDP/DARK → plain EPnP。辅助头在 `eval()` 时显式跳过；Backbone 的中层 hook 仅在 `train()` 注册，`eval()` 时移除并只返回原始单特征。
+
+## 3. 三维方向标签与旋转约定
+
+- 3D 关键点来源：`src/utils/models/tangoPoints.mat`（11 个 `P_i`）。
+- `P_center = mean(P_i)`；`u_i = (P_i - P_center) / ||P_i - P_center||`（实测范数 0.99999994–1.0）。
+- 2D 高斯热图 `G_i` 直接复用现有 `HeatmapGenerator`（sigma=2、UDP、裁剪/坐标映射/出框逻辑，`REFLECT_KEYPOINTS=False`）。
+- **旋转约定**：数据集 `_load_annotations` 存 `rotationmatrix = quat2dcm(q_gt)`；`src/utils/postprocess.py:project_keypoints` 实际使用 `transpose(quat2dcm(q))` 做 object→camera 变换，因此**本体到相机旋转是 `rotationmatrix.T`**。实验 B 取
+  `d_i = rotationmatrix.T @ u_i`（实现中等价行向量形式 `U @ rotationmatrix`）。
+- 实验 A：`Y_i = [G_i, G_i*u_ix, G_i*u_iy, G_i*u_iz]`；实验 B：`Y_i = [G_i, G_i*d_ix, G_i*d_iy, G_i*d_iz]`。
+- 固定通道排列：`[0:11]` 位置通道，`[11:22]` x 方向，`[22:33]` y 方向，`[33:44]` z 方向。方向分量允许负值；最终输出为线性 1×1 Conv，无 ReLU/Sigmoid/空间 Softmax。
+- 数据适配：`src/dataset/target_generators/direction_generator.py` 按配置构造 `[11,3]` 方向目标；`dataset/build.py` 与 `ROISPEEDPLUSDataset.py` 复用已有 2D heatmap 与 `rotationmatrix`，不新增磁盘标签；`nets/build.py` 的 research target whitelist 已加入 `direction`。
+
+## 4. 损失函数
+
+- 主热图仍为原始 MSE `L_main`。
+- 辅助损失（`src/nets/loss/middle_geometry_loss.py: LossGeomDirectionMSE`）：
+  - `L_pos = mean_(b,i) sum_(x,y) (H_pred - G)^2`
+  - `L_dir = mean_(b,i) sum_(x,y) sum_(c=x,y,z) (V_pred_c - G*d_c)^2`
+  - `L_aux = 0.5 * (L_pos + L_dir)`
+  - `L_total = L_main + 0.1 * L_aux`
+- 严格沿用现有热图口径：spatial-sum → keypoint-mean → batch-mean；**不对 44 通道做无差别 mean**。验证脚本用“只扰动 x 方向通道”检验 delta loss 精确等于 `0.5 * delta^2 * 8 * 8`（实测 0.02880 vs 期望 0.02880）。
+- 权重来自 `MODEL.HEAD.LOSS_FACTORS [1.0, 0.1]`，`loss_items` 额外记录 `geom_dir`（`L_aux` 未乘 0.1）、`geom_pos`、`geom_ori`；TensorBoard key tags 已同步加入 `train/geom_dir`、`train/geom_pos`、`train/geom_ori`。未开展 λ 扫描；初始权重梯度量级核对见 §5。
+
+## 5. 工程验证摘要（无训练/无正式测试/无原始数据）
+
+脚本：`src/tools/diagnostics/verify_middle_geometry.py`；结果：`results/diagnostics/middle_geometry_verify/summary.json`（23/23 pass）。
+
+| 验证 | 结果 |
+| --- | --- |
+| 配置 A/B 公平性 | 仅 `EXP_NAME`、`DIRECTION_FRAME` 不同；B 相对 v1.9 仅声明字段变化；非法组合被拒绝 |
+| 单位方向与旋转方向 | `||u_i||∈[0.99999994,1]`；随机旋转 `d` 与 `rotationmatrix.T @ u` 最大误差 4.8e-8；与 `project_keypoints` 投影差 0.0、方向差 7.6e-8 |
+| 已知 90°/180° | 方向与投影均符合预期，最大误差 0.0 |
+| 恒等旋转 A/B | 方向逐位一致（max abs 0.0） |
+| 目标能量 | `dir energy_A=138.2301`、`_B=138.2301` 与 `pos=138.2301`；总能量 A/B 相同 276.4601（float32 舍入内） |
+| 输出维度/负值 | 输出 `[1,44,112,112]`；强制负 bias 后输出全为 −1.0，确认线性无截断 |
+| 损失公式/通道 | 精确目标 loss=0；手动公式一致；单通道 delta 精确匹配；无 44 通道 mean |
+| 梯度路径 | 仅 aux loss 反传：Block 1–10（index 0–9）梯度有限非零，Block 11–12（index 10–11）与主 head 为 `None`；辅助头梯度有限 |
+| 训练前向 | `loss_items` 含 `hmap/geom_dir/geom_pos/geom_ori`；`total_loss = hmap + 0.1*geom_dir` 精确一致 |
+| 推理路径 | 推理时辅助头调用 0 次、Backbone 只返回 1 个特征、aux hook 在 eval 为 `None`；相同主干权重下 A 与 v1.9 baseline 输出 max abs = 0.0 |
+| 部署剥离 | `strip_training_only_heads()` 后 state_dict keys 与 baseline 完全相同、输出逐位一致；推理参数 22,725,003；训练参数 23,780,535（+1,055,532） |
+| FLOPs | baseline v1.9 与 A 均为 48,070,150,144（一致，无推理旁路） |
+| 初始梯度量级（合成张量、非训练 batch） | 随机初始化 ratio 0.511；实际 DeiT III 预训练初始化 + ViTPose 主头 + 默认辅助头：`L_main=11.70`、`L_aux=88.49`、`0.1*L_aux=8.85`，梯度范数 main=58.09 / weighted aux=56.65，比值 ≈0.975，未见异常量级；未调权重 |
+
+## 6. 风险、边界与后续评测
+
+- **待确认/未完成**：本轮未训练、未正式测试；`latency` 仍为 `missing`（未用训练权重测同条件时延，不宣称实测零开销）；预计显存增量来自训练期 Block 10 特征副本与辅助头反传（参数 +1.06M，448 输入下辅助分支输出 44×112×112，batch 32 约数 GB 级训练激活增量，需训练时用 `peak_memory_mb` 实测）。
+- **局限**：单 seed（2025）探索、30 epochs 未收敛；A 只控制“固定方向同容量/同监督位置”，无法完全排除额外正则；B 的相机方向依赖合成真值旋转（仅训练用，推理不输入）；压力集仅辅助诊断、无否决权；HIL 已是开发域，不盲测；不得用去帧/挑 epoch 得收益。
+- **预期评价**（首轮与 v1.9 seed 2025 同条件对比；基线 `E_q*` 2.8822° / 3.4411°、`E_t*` 0.01541 / 0.01803、`E_pose*` 0.06571 / 0.07809、`fail30` 52/6740 与 23/2791）：
+  - 主表：`E_q*`、`E_t*`、`E_pose*`、`fail30`；Median/P95/P99；PCK@5/10/20、J6。
+  - 救援分析：原始失败帧救回数、原始正常帧新增失败数、原始旋转误差 ≤5° 样本是否整体退化。
+  - 成本：Params（训练/推理分开）、FLOPs、同条件 latency；机制：synthetic clean/stress。
+  - 判读：A vs v1.9 = 固定方向编码的中间层深监督效果；B vs A = 随姿态变化三维方向信息额外收益；B vs v1.9 = 完整方法跨域价值。
+- **历史负结果的处理**：不复用 N2/N3 多深度特征融合（不在推理融合多深度特征）；不复用 C1/C2 跨光照一致性；不复用旧 keypoints 线分割/表面特征/布局先验（v2.1/v2.2/v8_layprior 均不重开）；本方案只新增训练期中间层方向辅助监督，推理完全不改。
+
+## 7. 文献依据、先例与 novelty 边界
+
+> 检索 cutoff：2026-12-19；渠道：WebSearch/WebFetch 打开 arXiv/会议页摘要与正文；**未完成完整 backward/forward citation chain 与多轮饱和度检查**，因此对外不作 novelty/first 声明。完整记录见 `02_Literature/citation-tracker.md` §5 与 `02_Literature/geometry-supervision.md` §8。
+
+| 已有工作 | 已有机制 | 与本方案关系 / 区别 |
+| --- | --- | --- |
+| VNect（SIGGRAPH 2017） | 2D heatmap 外增加每关键点 3 个 location maps `X_j,Y_j,Z_j`，在 2D 峰值处读取 3D 坐标 | **已有 Location Maps 机制**；本方案把 3 个方向分量作为**训练期中间层辅助监督**，不进入推理/不读取坐标，且监督的是单位方向而非绝对 3D 位置 |
+| Monocular Total Capture（CVPR 2019） | Part Orientation Fields：单位向量（骨段方向）写入 3 通道空间热图 | **已有 3D orientation heatmap 机制**；本方案在 ViT Block 10 的特征图坐标上预测 keypoint-wise 方向通道 `G_i*d_i`，使用 GT 相机旋转而非人体骨段，且推理不使用辅助输出 |
+| Deep Supervision with Shape Concepts（DISCO, CVPR 2017） | 在隐藏层依次监督中间概念（viewpoint/visibility/3D/2D keypoint），加权反传正则化合成→真实泛化 | **已有 intermediate deep supervision 机制**；本方案把“关键点 3D 方向”作为 ViT-S/16 Block 10 的单一辅助概念，并配同容量固定方向对照 |
+| Deeply-Supervised Nets（AISTATS 2015） | 中间层 companion loss 直接监督隐藏层特征判别性 | 中间层深监督的一般先例；本方案不是分类 companion classifier，而是几何方向热图回归 |
+| Optimizing Multi-Task Learning for Accurate Spacecraft Pose Estimation（arXiv 2410.12679, 2024） | spacecraft 上多任务：direct pose/heatmap/bbox/seg；只有 heatmap 有正贡献，bbox 无显著影响、seg 退化 | 支持“辅助任务需与目标几何一致”，并提示普通 segmentation 辅助风险；不是中间层方向监督 |
+| SPNv3（arXiv 2409.11661v2 / JSR 2025） | ViTPose + 11 关键点热图 + 合成训练 + 增强；22.7M SPNv3-S | 当前 zznet-S 主干/协议来源；未使用中间层几何辅助监督 |
+| GAP-GDRNet（arXiv 2607.02360, 2026） | spacecraft 上 GDR-Net 风格 dense 2D-3D coordinate/mask/region 监督 + AFR/PGSA；无真实域 sim2real 声明 | 最接近的 spacecraft 几何监督先例，但监督在 dense coordinate/mask 输出端、ConvNeXt/GDR-Net/Patch-PnP pipeline、不同数据集/协议；与“11 点热图 + Block 10 方向深监督 + plain EPnP”不同型，仅作机制/边界参考 |
+
+- **已有方法/机制**：Location Maps、POF、intermediate deep supervision 均已有明确先例。
+- **已有机制的新应用**：将 keypoint-wise 3D 单位方向热图作为 ViT 中间层的 training-only 辅助监督，用于 SPEED+ spacecraft 11 点热图位姿估计，并设计 fixed-direction 同容量对照分离姿态相关方向信息。
+- **潜在方法创新（待查证）**：与推理零开销的边界、fixed-vs-camera 方向对照、以及 Block 10 选择（基于 P6）组合的实验设计；在完成系统 citation chain（backward/forward/lateral、2-hop、cutoff/version 记录）前，分类保持 `insufficient-search`，不称 first/novel/SOTA。

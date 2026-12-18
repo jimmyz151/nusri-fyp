@@ -47,17 +47,47 @@ def _register_flop_formulas():
 
 
 def parameter_counts(model):
-    """Total, trainable and per-block parameter counts."""
+    """Total, trainable, inference and per-block parameter counts.
+
+    A head marked `training_only` (geometry middle-layer supervision) is
+    training cost: it is counted in `params_training_total` / `params_total`
+    but excluded from `params_inference_total` (the deployed backbone + inference
+    heads).  For the frozen baseline every total equals 22,725,003.
+    """
+    base_model = getattr(model, 'module', model)
     parts = {}
+    inference_parts = {}
+    training_only = 0
     for name in ('backbone', 'neck', 'heads'):
-        module = getattr(model, name, None)
-        if isinstance(module, torch.nn.Module):
-            parts[name] = int(sum(p.numel() for p in module.parameters()))
+        module = getattr(base_model, name, None)
+        if not isinstance(module, torch.nn.Module):
+            continue
+        if name == 'heads' and isinstance(module, torch.nn.ModuleList):
+            heads_total = 0
+            heads_inference = 0
+            for head in module:
+                count = int(sum(p.numel() for p in head.parameters()))
+                heads_total += count
+                if getattr(head, 'training_only', False):
+                    training_only += count
+                else:
+                    heads_inference += count
+            parts[name] = heads_total
+            inference_parts[name] = heads_inference
+        else:
+            count = int(sum(p.numel() for p in module.parameters()))
+            parts[name] = count
+            inference_parts[name] = count
+    total = int(sum(p.numel() for p in base_model.parameters()))
     return {
-        'params_total': int(sum(p.numel() for p in model.parameters())),
-        'params_trainable': int(sum(p.numel() for p in model.parameters()
+        'params_total': total,
+        'params_training_total': total,
+        'params_inference_total': total - training_only,
+        'params_training_only': training_only,
+        'params_trainable': int(sum(p.numel() for p in base_model.parameters()
                                     if p.requires_grad)),
         'params': parts,
+        'params_inference': inference_parts,
     }
 
 

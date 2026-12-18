@@ -25,7 +25,8 @@ logger = logging.getLogger(__name__)
 # Training targets a head may consume.  The frozen baseline forwards exactly
 # `heatmap`; research heads may add their own auxiliary targets.
 _BASELINE_TARGETS = ('heatmap',)
-_RESEARCH_TARGETS = ('heatmap', 'segmentation', 'geometry', 'teacher_heatmap')
+_RESEARCH_TARGETS = ('heatmap', 'segmentation', 'geometry', 'teacher_heatmap',
+                     'direction')
 
 
 def _build_backbone(cfg):
@@ -98,6 +99,7 @@ class SPNv2(nn.Module):
         # Build task-specific heads
         self.heads      = _build_heads(cfg, self.neck.out_channels)
         self.head_names = list(cfg.MODEL.HEAD.NAMES)
+        self.loss_head_names = list(cfg.MODEL.HEAD.LOSS_HEADS)
 
         # Which heads to compute loss?
         self.loss_h_idx = [self.head_names.index(h) for h in cfg.MODEL.HEAD.LOSS_HEADS]
@@ -186,20 +188,50 @@ class SPNv2(nn.Module):
             return loss, losses
         else:
             if self.use_context:
-                # Research: run every head so an internal head can feed the
-                # heatmap head; return only the solver input (the 11 heatmaps).
+                # Research: run every non-training-only head so an internal
+                # head can feed the heatmap head; return only the solver input
+                # (the 11 heatmaps).  Training-only auxiliary heads are skipped
+                # so they never execute or add inference cost.
                 context = {'features': features}
                 outputs = {}
                 for i, head in enumerate(self.heads):
+                    if getattr(head, 'training_only', False):
+                        continue
                     out = head(features, context=context)
                     outputs[self.head_names[i]] = out
                     context[self.head_names[i]] = out
+                missing = [name for name in self.test_h_names if name not in outputs]
+                if missing:
+                    raise RuntimeError(
+                        f'Inference heads missing (training-only?): {missing}')
                 return [outputs[name] for name in self.test_h_names]
 
             out = []
             for i in self.test_h_idx:
                 out.append(self.heads[i](features))
             return out
+
+    def strip_training_only_heads(self):
+        """Remove training-only heads for deployment/inference cost accounting.
+
+        The returned model keeps the original backbone, neck and inference
+        heads; its state_dict keys match the corresponding baseline model.
+        Call this only on a loaded/eval model, not for further training.
+        """
+        keep = [i for i, head in enumerate(self.heads)
+                if not getattr(head, 'training_only', False)]
+        if len(keep) == len(self.heads):
+            return self
+        self.heads = nn.ModuleList([self.heads[i] for i in keep])
+        self.head_names = [self.head_names[i] for i in keep]
+        self.test_h_idx = [self.head_names.index(name) for name in self.test_h_names]
+        kept_loss = [(name, factor) for name, factor in zip(
+            self.loss_head_names, self.loss_factors) if name in self.head_names]
+        self.loss_head_names = [name for name, _ in kept_loss]
+        self.loss_factors = [factor for _, factor in kept_loss]
+        self.loss_h_idx = [self.head_names.index(name)
+                           for name in self.loss_head_names]
+        return self
 
 
 def _check_bn_exists(module, module_name):

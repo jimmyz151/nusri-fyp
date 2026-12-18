@@ -223,10 +223,16 @@ class ROISPEEDPLUSDataset(SPEEDPLUSDataset):
                     heatmap = self.target_generators[i](anno['keypoints'])
                     targets['heatmap'] = torch.from_numpy(
                         heatmap.astype(np.float32))
+                elif h == 'geom_dir':
+                    # Reuse the already-loaded rotationmatrix; object->camera
+                    # is rotationmatrix.T (see project_keypoints).
+                    direction = self.target_generators[i](anno['rotationmatrix'])
+                    targets['direction'] = torch.from_numpy(
+                        np.ascontiguousarray(direction, dtype=np.float32))
                 else:
                     raise ValueError(
                         f'{h} needs a research data target adapter; this tree '
-                        'only generates the heatmap target')
+                        'only generates the heatmap / geom_dir targets')
 
             if self.surface_mask_dir is not None:
                 if self.consistency_enabled:

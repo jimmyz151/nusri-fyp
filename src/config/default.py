@@ -271,6 +271,19 @@ _C.DISTILL.TEACHER_MODELS = []                              # Frozen teacher sta
                                                             # K1 uses the three zznet_v1.1 seed model_final.pth.tar
 
 # ------------------------------------------------------------------------------ #
+# Geometry-aware middle-layer supervision (research only, training only, off by default)
+# ------------------------------------------------------------------------------ #
+# A separate branch on a transformer block's direct output (default Block 10,
+# 0-based index 9) predicts 4K channels [position K, dx K, dy K, dz K] mapped
+# as G_i and G_i * d_i.  The auxiliary head ('geom_dir') is registered in
+# MODEL.HEAD.NAMES and trained through MODEL.HEAD.LOSS_FACTORS (0.1 in A/B).
+_C.MIDDLE_SUPERVISION = CN()
+_C.MIDDLE_SUPERVISION.ENABLE = False                        # False keeps the baseline path bit-identical
+_C.MIDDLE_SUPERVISION.BLOCK_INDEX = 9                       # 0-based ViT block index: Block 10 = 9
+_C.MIDDLE_SUPERVISION.DIRECTION_FRAME = 'camera'            # 'fixed' = object-frame unit directions (A);
+                                                            # 'camera' = GT camera-frame R_object_to_camera @ u_i (B)
+
+# ------------------------------------------------------------------------------ #
 # Testing-related parameters
 # ------------------------------------------------------------------------------ #
 _C.TEST = CN()
@@ -599,6 +612,39 @@ def update_config(cfg, args):
         raise ValueError("MODEL.HEAD.VITPOSE_INIT must be 'torch' or 'vitpose'")
     if cfg.TRAIN.ADAM_EPS is not None and float(cfg.TRAIN.ADAM_EPS) <= 0:
         raise ValueError('TRAIN.ADAM_EPS must be positive or None')
+
+    ms = cfg.MIDDLE_SUPERVISION
+    if not isinstance(ms.ENABLE, bool):
+        raise ValueError('MIDDLE_SUPERVISION.ENABLE must be boolean')
+    if (isinstance(ms.BLOCK_INDEX, bool)
+            or not isinstance(ms.BLOCK_INDEX, int)
+            or ms.BLOCK_INDEX < 0):
+        raise ValueError('MIDDLE_SUPERVISION.BLOCK_INDEX must be a nonnegative integer')
+    if str(ms.DIRECTION_FRAME) not in ('fixed', 'camera'):
+        raise ValueError("MIDDLE_SUPERVISION.DIRECTION_FRAME must be 'fixed' or 'camera'")
+    if ms.ENABLE:
+        if cfg.MODE != 'research':
+            raise ValueError('MIDDLE_SUPERVISION.ENABLE requires MODE research')
+        if (cfg.MODEL.HEAD.NAMES.count('geom_dir') != 1
+                or 'geom_dir' not in cfg.MODEL.HEAD.LOSS_HEADS):
+            raise ValueError(
+                "MIDDLE_SUPERVISION.ENABLE requires exactly one 'geom_dir' head "
+                'in MODEL.HEAD.NAMES and MODEL.HEAD.LOSS_HEADS')
+        geo_idx = cfg.MODEL.HEAD.LOSS_HEADS.index('geom_dir')
+        if float(cfg.MODEL.HEAD.LOSS_FACTORS[geo_idx]) <= 0:
+            raise ValueError('geom_dir loss factor must be positive (auxiliary loss weight)')
+        if ('vitpose' not in cfg.MODEL.BACKBONE.NAME
+                or cfg.MODEL.BACKBONE.VIT_BACKEND != 'timm'):
+            raise ValueError('MIDDLE_SUPERVISION requires a timm ViT backbone')
+        if cfg.MODEL.NECK.NAME not in ('none', 'identity'):
+            raise ValueError('MIDDLE_SUPERVISION requires the identity neck')
+        if int(cfg.MODEL.HEAD.AUX_CHANNELS) <= 0:
+            raise ValueError('MODEL.HEAD.AUX_CHANNELS must be positive')
+    else:
+        if ('geom_dir' in cfg.MODEL.HEAD.NAMES
+                or 'geom_dir' in cfg.MODEL.HEAD.LOSS_HEADS):
+            raise ValueError(
+                "head 'geom_dir' requires MIDDLE_SUPERVISION.ENABLE True")
 
     # Model-design permission.  The registry names are imported lazily so the
     # config module stays importable without torch.

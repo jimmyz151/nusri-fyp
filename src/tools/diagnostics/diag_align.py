@@ -367,13 +367,15 @@ def _face_topology(cfg):
         if np.dot(normal, center - xyz.mean(axis=0)) < 0:
             normal = -normal
         residual = np.abs((points - center) @ normal)
+        projected = (points - center) @ vh[:2].T
+        sides = np.sort(projected.max(axis=0) - projected.min(axis=0))
         output[name] = {
             'points': list(map(int, group)),
             'center': center.tolist(),
             'normal': normal.tolist(),
             'plane_residual_m_max': float(residual.max()),
-            'side_m': float(np.linalg.norm(points.max(axis=0)
-                                           - points.min(axis=0))),
+            'side_lengths_m': [float(sides[0]), float(sides[1])],
+            'diagonal_m': float(np.hypot(sides[0], sides[1])),
         }
     output['plane_separation_m'] = float(np.linalg.norm(
         np.asarray(output['upper_0_3']['center'])
