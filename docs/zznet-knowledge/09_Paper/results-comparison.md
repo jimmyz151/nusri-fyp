@@ -6,14 +6,14 @@ type: note
 status: active
 language: zh
 created: 2026-12-18
-updated: 2026-12-18
+updated: 2026-12-19
 audience: [human, agent]
 tags: [results, comparison, SPNv3-S, D2-B, zznet_v1.1, baseline, external-anchors]
 sources:
-  - docs/review.md
+  - docs/zznet-knowledge/10_Archive/review-zznet-S_261218.md
   - experiments/baseline_s/
   - results/diagnostics/d2b_confirm_261218/summary.json
-  - docs/knowledge/research-protocol.md
+  - docs/zznet-knowledge/08_Protocol/research-protocol.md
 related:
   - 03_Benchmarks/model-comparison.md
   - 05_Experiments/baseline-s.md

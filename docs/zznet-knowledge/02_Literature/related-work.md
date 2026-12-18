@@ -6,11 +6,11 @@ type: note
 status: active
 language: zh
 created: 2026-12-18
-updated: 2026-12-18
+updated: 2026-12-19
 audience: [human, agent]
 tags: [related-work, public-anchors, Church-Nikolian, PRG-GDRNet, EagerNet, DINOv3, zero-shot-segmentation]
 sources:
-  - docs/knowledge/research-protocol.md
+  - docs/zznet-knowledge/08_Protocol/research-protocol.md
   - experiments/probes/line_keypoints/seg_ap_paper_261208/notes.md
   - experiments/probes/line_keypoints/seg_ap_fullframe_261208/notes.md
 related:
@@ -22,7 +22,7 @@ evidence_level: summary
 
 # 相关论文与公开基线笔记
 
-> 数字来自 `docs/knowledge/research-protocol.md` §1 与已打开的论文；不同 backbone、数据使用与评测协议的数字只作 descriptive diff，禁止混成 ranking。
+> 数字来自 `docs/zznet-knowledge/08_Protocol/research-protocol.md` §1 与已打开的论文；不同 backbone、数据使用与评测协议的数字只作 descriptive diff，禁止混成 ranking。
 
 ## 1. 直接对照：SPNv3 家族
 

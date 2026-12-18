@@ -6,11 +6,11 @@ type: index
 status: active
 language: zh
 created: 2026-12-18
-updated: 2026-12-18
+updated: 2026-12-19
 audience: [human, agent]
 tags: [benchmark, SPEED+, SHIRT, SPEED-UE-Cube, model-comparison]
 sources:
-  - docs/knowledge/research-protocol.md
+  - docs/zznet-knowledge/08_Protocol/research-protocol.md
   - src/AGENTS.md
   - experiments/INDEX.md
 related:

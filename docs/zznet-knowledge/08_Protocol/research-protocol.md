@@ -6,11 +6,10 @@ type: protocol
 status: active
 language: zh
 created: 2026-12-18
-updated: 2026-12-18
+updated: 2026-12-19
 audience: [human, agent]
 tags: [research-protocol, claims, data-roles, protocols, metrics, statistics, goals, stages]
 sources:
-  - docs/knowledge/research-protocol.md
   - AGENTS.md
   - src/AGENTS.md
 related:
@@ -22,15 +21,15 @@ evidence_level: primary
 
 # 研究协议（中文版）
 
-> 本页是 `docs/knowledge/research-protocol.md` 的中文知识库版本；规则与英文原文一致，细节/原始英文表述可查旧路径与 `10_Archive/`。本页不是训练/测试/改协议/读 raw data 的 permission。
+> 本页是研究协议的现行版本（由旧版英文文档迁移而来，旧路径已删除）。本页不是训练/测试/改协议/读 raw data 的 permission。
 
 ## 1. 冻结对照与当前状态
 
 - 主配置：`configs/active/zznet-S-baseline.yaml`。冻结基线 `zznet-S_baseline_v1_261213`（30 epochs，报告 `model_final.pth.tar`；复现记录含 seeds 2025/2026/2027；heatmap ensemble 仅诊断）。详情：[05_Experiments/baseline-s.md](../05_Experiments/baseline-s.md)。
-- 方法线参考版本：`zznet_v1.1`（frozen baseline v1 + `noflip` + `shift`，单模型 seed 2025 定方向）。Stage 3 于 2026-12-15 结项（`docs/history/TODO-zznet-S-stage3_261215.md`）；v1.1 诊断重跑于 2026-12-15（`04_Diagnostics/README.md` §10）。seeds 2026/2027 于 2026-12-16 补测：三 seed `E_q*` 2.9423° / 3.9679°（ddof=1 std 0.1173 / 0.1719），`E_pose*` 0.06709 / 0.08982，pooled `fail30` 0.816% (165/20220) / 1.230% (103/8373)。相对冻结 baseline 均值 −4.72% / −2.31%，但逐 seed 符号不一致（lightbox 2026 +0.0909°，sunlamp 2027 +0.1536°）；仅 synthetic 三 seed 均改善（−3.92%）。Stage-1 目标未达。记录见 `docs/review.md` §阶段 5。
-- 最新臂 `D2-B`（`zznet_v1.9`，`LOCAL_EXPOSURE REGION surface`，三 seed 2025/2026/2027）于 2026-12-18 完成确认：`E_q*` 2.860 ± 0.043° / 3.425 ± 0.040°，`fail30` 0.791% / 0.896%，`E_pose*` 0.06666 / 0.07721。Sunlamp 三 seed 均改善（汇总配对 CI 不含 0）；Lightbox CI 含 0；synthetic 退化 +5.1%；synthetic stress sets 退化（仅辅助诊断）。2026-12-18 用户暂缓 lock，保留记录/权重，不推进 Stage 5。详见 `docs/review.md` §阶段 4 · D2。
+- 方法线参考版本：`zznet_v1.1`（frozen baseline v1 + `noflip` + `shift`，单模型 seed 2025 定方向）。Stage 3 于 2026-12-15 结项（`docs/zznet-knowledge/10_Archive/history/TODO-zznet-S-stage3_261215.md`）；v1.1 诊断重跑于 2026-12-15（`04_Diagnostics/README.md` §10）。seeds 2026/2027 于 2026-12-16 补测：三 seed `E_q*` 2.9423° / 3.9679°（ddof=1 std 0.1173 / 0.1719），`E_pose*` 0.06709 / 0.08982，pooled `fail30` 0.816% (165/20220) / 1.230% (103/8373)。相对冻结 baseline 均值 −4.72% / −2.31%，但逐 seed 符号不一致（lightbox 2026 +0.0909°，sunlamp 2027 +0.1536°）；仅 synthetic 三 seed 均改善（−3.92%）。Stage-1 目标未达。记录见 [00_Index/current-state.md](../00_Index/current-state.md) 与 [09_Paper/results-comparison.md](../09_Paper/results-comparison.md)。
+- 最新臂 `D2-B`（`zznet_v1.9`，`LOCAL_EXPOSURE REGION surface`，三 seed 2025/2026/2027）于 2026-12-18 完成确认：`E_q*` 2.860 ± 0.043° / 3.425 ± 0.040°，`fail30` 0.791% / 0.896%，`E_pose*` 0.06666 / 0.07721。Sunlamp 三 seed 均改善（汇总配对 CI 不含 0）；Lightbox CI 含 0；synthetic 退化 +5.1%；synthetic stress sets 退化（仅辅助诊断）。2026-12-18 用户暂缓 lock，保留记录/权重，不推进 Stage 5。详见 [00_Index/current-state.md](../00_Index/current-state.md) 与 [05_Experiments/baseline-s.md](../05_Experiments/baseline-s.md)。
 - 论文 S star values：3.044° / 4.371° rotation，0.016 / 0.020 translation，0.069 / 0.097 `E_pose*`。
-- 本复现：DeiT III ViT-S/16（IN-22K→IN-1K），22,725,003 params，448 input，AdamW，batch 32，BF16，30-epoch cosine；k4、head init、augmentation params、weight selection 为反推项（见 `docs/history/review-zznet-S-full_261213.md`）。
+- 本复现：DeiT III ViT-S/16（IN-22K→IN-1K），22,725,003 params，448 input，AdamW，batch 32，BF16，30-epoch cosine；k4、head init、augmentation params、weight selection 为反推项（见 `docs/zznet-knowledge/10_Archive/history/review-zznet-S-full_261213.md`）。
 - 解码：11 GT projected points min/max box → square → ×1.2；all-channel peaks，UDP/DARK 映射回原图，plain EPnP；no point filtering/RANSAC/rejection/TTA；external means 仅 descriptive。
 - GT RoI note：crop 由 GT pose 构造，故 object position/scale 在 crop 中被 GT 归一化；`E_t*` 仍由 EPnP 从 keypoint localization 解出，并非 crop 常数，但不是独立 full-image translation 指标；位姿结论同时报 `E_q*`、`E_t*`、`E_pose*`；全图 translation 只在 Protocol C 评价。
 - 公开锚点（lightbox / sunlamp，degree，按原作者 convention）：
@@ -172,9 +171,9 @@ Main table 要求 100% validity；invalid samples 单列，不 zero-fill/drop；
 | 6 · Generalization | Protocol B 与 SHIRT 先；再 Protocol C 与第二目标 per claim；保留 degraded domains 与 failure cases |
 | 7 · Submission | Space track：加 detection、trajectory、engineering constraints；Vision track：加 cross-target、mechanism、same-budget strong controls |
 
-**Record ownership**：`README.md` 拥有 research scope/goals/claims/frozen baseline；`docs/review.md` 拥有 current verdict/evidence boundary/numbers/risks；`closed-directions` 拥有 direction status；本协议拥有 protocol rules；`server.md` 拥有 server commands/env；`tensorboard.md` 拥有 TB tools。未记录数据写 `missing`。
+**Record ownership**：`README.md` 拥有 research scope/goals/claims/frozen baseline；`00_Index/current-state.md` 拥有 current verdict/numbers/risks；`08_Protocol/evidence-boundaries.md` 拥有 evidence boundaries；`07_Decisions/closed-directions.md` 拥有 direction status；本协议拥有 protocol rules；`08_Protocol/server-and-tensorboard.md` 拥有 server commands/env 与 TensorBoard tools。未记录数据写 `missing`。
 
-**Next-decision guide**：先确认 training supervision 是否 misaligned、正确 candidate 是否存在。若 pre-diagnosis 明显降低不确定性，先跑再 commit full training hypothesis；否则优先 informative pilot 或 complete-method experiment。用 synthetic stress sets 验证机制/解释行为，Lightbox/Sunlamp 评价真实 cross-domain，SHIRT 只在 freeze 后。当前状态与 open questions 见 `README.md`/`docs/review.md`。
+**Next-decision guide**：先确认 training supervision 是否 misaligned、正确 candidate 是否存在。若 pre-diagnosis 明显降低不确定性，先跑再 commit full training hypothesis；否则优先 informative pilot 或 complete-method experiment。用 synthetic stress sets 验证机制/解释行为，Lightbox/Sunlamp 评价真实 cross-domain，SHIRT 只在 freeze 后。当前状态与 open questions 见 `README.md`、`00_Index/current-state.md` 与 `06_Hypotheses/open-questions.md`。
 
 ## 8. Rule sync checklist
 

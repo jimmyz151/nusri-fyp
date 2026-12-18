@@ -43,7 +43,7 @@ _ERR_KNOTS = (4.0, 12.0)   # crop 像素
 # 白色描边文字：点在暗背景上也读得清（detectron2 / mmpose 同款做法）。
 _HALO = [patheffects.withStroke(linewidth=2.2, foreground='white')]
 
-# README / docs/knowledge/research-protocol.md 记录的冻结基线（三种子单模型均值）与第一阶段目标，
+# README / docs/zznet-knowledge/08_Protocol/research-protocol.md 记录的冻结基线（三种子单模型均值）与第一阶段目标，
 # 只用来在曲线上画水平参考线；参考线不参与任何判定。
 BASELINE = {
     'lightbox': {'Eq': 3.088, 'Epose': 0.07147, 'fail30': 0.00964},

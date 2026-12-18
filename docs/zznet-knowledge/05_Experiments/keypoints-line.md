@@ -6,11 +6,10 @@ type: note
 status: archived
 language: zh
 created: 2026-12-18
-updated: 2026-12-18
+updated: 2026-12-19
 audience: [human, agent]
 tags: [keypoints-line, segmentation, part-level, surface, layout, mirror, DINOv3, LoRA, negative]
 sources:
-  - docs/knowledge/keypoints-line.md
   - experiments/line_keypoints/
   - experiments/probes/line_keypoints/
   - configs/archive/line_keypoints/

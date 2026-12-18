@@ -6,13 +6,13 @@ type: index
 status: active
 language: zh
 created: 2026-12-18
-updated: 2026-12-18
+updated: 2026-12-19
 audience: [human, agent]
 tags: [hypotheses, ideas, motivation, novelty, open-questions]
 sources:
-  - docs/knowledge/research-protocol.md
-  - docs/diagnostics/README.md
-  - docs/knowledge/closed-directions.md
+  - docs/zznet-knowledge/08_Protocol/research-protocol.md
+  - docs/zznet-knowledge/10_Archive/diagnostics-full-report.md
+  - docs/zznet-knowledge/07_Decisions/closed-directions.md
 related:
   - 06_Hypotheses/candidate-innovations.md
   - 06_Hypotheses/novelty-review.md
@@ -51,7 +51,7 @@ evidence_level: hypothesis
 | 候选 | 动机来源 | 机制线索 | 当前状态 | 优先级（建议，需用户定） |
 | --- | --- | --- | --- | --- |
 | 刚体几何 / 全局姿态一致性约束 | P10 非刚体残差 35–50%、大误差刚体结构 | 在训练/推理内部加入几何一致性（不换 solver） | 仅诊断线索；无实现/无 novelty 检索 | 待讨论（高机制信号） |
-| 关键点定位/主峰缺失而非身份 | P8 身份错配 <0.1%、失败帧 J6 | 改善主峰可定位性/遮挡点定位，不做 identity disentangling | P6/P12 未闭环；novelty insufficient | 待讨论 |
+| 关键点定位/主峰缺失而非身份 | P8 身份错配 <0.1%、失败帧 J6 | 改善主峰可定位性/遮挡点定位，不做 identity disentangling | P6 已执行（浅层无互补、Oracle 增益小）；P12 线索；novelty insufficient | 待讨论 |
 | 末段 Backbone 表征稳定性 | P12 Block 10–12 在压力下退化 | 特征稳定性/抗扰动，不改变 decode | 仅相关；未验证因果 | 待讨论 |
 | Patch/spatial sensitivity（H7-B） | P7 actual DARK E_shift 0.716 px | 抗混叠/位置编码/解码器平滑等 | 现象确认；姿态影响小 | 低（当前证据不支持立项） |
 | D2 surface-aligned exposure 的保留/改进 | D2-B Sunlamp 稳健但 LB/SY/压力集不一致 | 物理表面局部曝光分布 | 3-seed confirmed；待 lock 决定；novelty search 不足 | 由用户决定 |

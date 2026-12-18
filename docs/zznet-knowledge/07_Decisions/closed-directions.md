@@ -6,15 +6,14 @@ type: note
 status: active
 language: zh
 created: 2026-12-18
-updated: 2026-12-18
+updated: 2026-12-19
 audience: [human, agent]
 tags: [closed-directions, status, negative, null, paused, falsified, reopening]
 sources:
-  - docs/knowledge/closed-directions.md
   - experiments/baseline_s/
   - experiments/line_keypoints/
   - experiments/line_preprocess/
-  - docs/review.md
+  - docs/zznet-knowledge/10_Archive/review-zznet-S_261218.md
 related:
   - 05_Experiments/ablations-and-lessons.md
   - 07_Decisions/decision-log.md
@@ -24,7 +23,7 @@ evidence_level: summary
 
 # 方向状态记录（closed directions）
 
-> 历史方向保留稳定 ID（`N2`, `N3`, `L4`, `C1/C2`, …），ID 不复用；原始记录在 `experiments/`、`results/`、`docs/history/`。本页只汇总状态、证据与教训。
+> 历史方向保留稳定 ID（`N2`, `N3`, `L4`, `C1/C2`, …），ID 不复用；原始记录在 `experiments/`、`results/`、`docs/zznet-knowledge/10_Archive/history/`。本页只汇总状态、证据与教训。
 
 ## 1. 状态定义
 
@@ -72,7 +71,7 @@ evidence_level: summary
 - C2 vs C1 paired bootstrap：LB +0.0139 [−0.1615,+0.1962]、SL +0.1087 [−0.1658,+0.3797]、SY +0.0003 [−0.0169,+0.0155]；F30 61/42/4 vs 56/31/4；sunlamp E_pose* 明显变差。C2 vs v1.1 两域也略退化且 CI 含 0。
 - 训练末轮一致性已收敛（C1 cos 0.98357 / grad cos +0.293；C2 0.98241 / +0.078）但未转化为定位/位姿收益。
 - 关闭路径与成本：`CONSISTENCY.ENABLE False` 与 baseline 逐位一致；推理仍 22,725,003 ops / 48,070,150,144 FLOPs，latency missing。
-- Records：`experiments/baseline_s/zznet-S_baseline_v1.{2_c1_uniform,3_c2_surface}_261215_seed2025/`；`docs/history/TODO-zznet-S-stage4-consistency_261216.md`。
+- Records：`experiments/baseline_s/zznet-S_baseline_v1.{2_c1_uniform,3_c2_surface}_261215_seed2025/`；`docs/zznet-knowledge/10_Archive/history/TODO-zznet-S-stage4-consistency_261216.md`。
 
 ### N2 · Multi-depth residual fusion（v1.4，2026-12-16）
 
@@ -80,7 +79,7 @@ evidence_level: summary
 - **Recipe**：`zznet_v1.1` + `MODE research` + `HEATMAP_FUSE mdfuse` + `OUT_INDICES [3,7]`；Block 4/8 经 1×1 384→128（无 bias std=0.001）+ bilinear upsample + zero-init scalar α 并入 112/56，最终 1×1 unchanged；单 seed 2025、30 epochs。
 - **Result**（vs v1.1 seed 2025）：LB 2.8151→2.9608（+0.1457）；SL 3.7980→3.9978（+0.1998）；SY 0.5787→0.5940（+0.0153）；F30 50→56 / 29→36 / 3→4；`E_pose*` 0.06441→0.06711、0.08511→0.09051。三域均退化。
 - **Cost**：Params 22,725,003→22,823,309（+98,306）；FLOPs 48.070G→48.224G（+0.32%）；latency missing。
-- Records：`experiments/baseline_s/zznet-S_baseline_v1.4_n2a_mdfuse_261216_seed2025/`；`docs/history/TODO-zznet-S-stage4-structure_261216.md`。
+- Records：`experiments/baseline_s/zznet-S_baseline_v1.4_n2a_mdfuse_261216_seed2025/`；`docs/zznet-knowledge/10_Archive/history/TODO-zznet-S-stage4-structure_261216.md`。
 - **Lesson**：冻结 ViTPose head + 30 epoch 下，zero-init residual injection 未帮助；与 keypoints 线 multi-depth/local residual negative 一致；新可证伪机制比重试 init/α 更有价值。
 
 ### N3 · MonSter-style lightweight multi-scale fusion（v1.5，2026-12-17）
@@ -89,7 +88,7 @@ evidence_level: summary
 - **Recipe**：`zznet_v1.1` + `MODE research` + `HEATMAP_FUSE msfuse2` + `OUT_INDICES [2,5,8]`；28/56/112 三级；Block 12 经 pretrained final norm 为 deep residual main，Block 3/6/9 独立 LayerNorm2d 局部修正；PixelShuffle 深层上采样；内部 conv Xavier/Kaiming；最终 1×1 64→11 保留 ViTPose std=0.001；单 seed 2025。
 - **Result**（vs v1.1 seed 2025）：LB 2.8151→3.1212（+0.3061，明显退化）；SL 3.7980→3.7296（−0.0684，略好）；SY 0.5787→0.6047（+0.0261）；F30 50→68 / 29→31 / 3→3；`E_pose*` 两域均变差（0.07253 / 0.08676）。相对 v1.1 三 seed 均值：+0.179 / −0.238 / +0.027°。
 - **Cost**：Params 21,971,467（−753,536）；FLOPs 46.172G（−3.95%）；latency missing。
-- Records：`experiments/baseline_s/zznet-S_baseline_v1.5_n3a_msfuse_261216_seed2025/`；`docs/history/TODO-zznet-S-stage4-n3a_261217.md`。
+- Records：`experiments/baseline_s/zznet-S_baseline_v1.5_n3a_msfuse_261216_seed2025/`；`docs/zznet-knowledge/10_Archive/history/TODO-zznet-S-stage4-n3a_261217.md`。
 - **Lesson**：ViT-S/16 blocks 都是 28×28 native；“multi-scale” head 只是 resampled pyramid，不能恢复 patch-embedding detail；继续在 v1.1 recipe 下堆 multi-depth head 期望值低。
 
 ### L4 / K1 · Weak-augmentation ensemble teacher heatmap distillation（v1.6 / v1.7，paused 2026-12-17）
@@ -131,7 +130,7 @@ evidence_level: summary
 
 - **D2-A / v1.8**：单 seed；两套 pressure sets 改善（辅助诊断），但 clean synthetic +0.067°、Lightbox +0.376° [0.155,0.603] 退化；edge>=85° 期望未达；无多 seed，不推进 D2-A 多 seed/不追加参数扫描。
 - **D2-B / v1.9**：2026-12-18 三 seed 完成；Sunlamp 三 seed 均改善（−0.357/−0.585/−0.688°，CI 不含 0）；Lightbox 汇总 −0.082 [−0.196,+0.030]（CI 含 0）；synthetic +0.030 [0.018,0.041]；stress sets 三 seed 均退化（辅助诊断，不否决）。2026-12-18 用户决定**暂缓锁定决定**，保留记录与权重，暂不推进 Stage 5。
-- 详见 `00_Index/current-state.md`、`04_Diagnostics/illumination-d2.md`、`docs/review.md`。
+- 详见 `00_Index/current-state.md`、`04_Diagnostics/illumination-d2.md`。
 
 ## 4. 重开要求
 

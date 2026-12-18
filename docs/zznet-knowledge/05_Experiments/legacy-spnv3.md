@@ -6,16 +6,16 @@ type: note
 status: archived
 language: zh
 created: 2026-12-18
-updated: 2026-12-18
+updated: 2026-12-19
 audience: [human, agent]
 tags: [SPNv3, ViT-B, keypoint-RoI, v3, v4, v5, ens3, historical, negative]
 sources:
   - experiments/legacy_spnv3/
   - configs/archive/legacy_spnv3/
-  - docs/history/TODO-SPNv3-S_261213.md
-  - docs/history/TODO-SPNv3-B_261213.md
-  - docs/history/README-B-line_261213.md
-  - docs/history/review-SPNv3-B.md
+  - docs/zznet-knowledge/10_Archive/history/TODO-SPNv3-S_261213.md
+  - docs/zznet-knowledge/10_Archive/history/TODO-SPNv3-B_261213.md
+  - docs/zznet-knowledge/10_Archive/history/README-B-line_261213.md
+  - docs/zznet-knowledge/10_Archive/history/review-SPNv3-B.md
 related:
   - 02_Literature/spnv-lineage.md
   - 05_Experiments/baseline-b.md
@@ -58,8 +58,8 @@ evidence_level: historical
 
 ## 3. 相关历史文档
 
-- `docs/history/TODO-SPNv3-S_261213.md`（SPNv3-S 服务器计划/预检）
-- `docs/history/TODO-SPNv3-B_261213.md`（SPNv3-B 服务器计划）
-- `docs/history/review-SPNv3-B.md`（B 线代码审查）
-- `docs/history/README-B-line_261213.md`（B 线与 SPNv2 完整成绩表）
+- `docs/zznet-knowledge/10_Archive/history/TODO-SPNv3-S_261213.md`（SPNv3-S 服务器计划/预检）
+- `docs/zznet-knowledge/10_Archive/history/TODO-SPNv3-B_261213.md`（SPNv3-B 服务器计划）
+- `docs/zznet-knowledge/10_Archive/history/review-SPNv3-B.md`（B 线代码审查）
+- `docs/zznet-knowledge/10_Archive/history/README-B-line_261213.md`（B 线与 SPNv2 完整成绩表）
 - `10_Archive/history/` 保存归档副本/索引。

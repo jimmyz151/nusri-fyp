@@ -16,4 +16,4 @@
 
 - 相对 v1.1 seed 2025（2.8151 / 3.7980 / 0.5787，F30 50/29/3）：lightbox E_q* +0.306°、sunlamp −0.068°、synthetic +0.026°；F30 68/31/3；E_pose* 0.07253 / 0.08676 两域均变差；两域方向不一致且干净合成退化。
 - 按预登记否决条件（干净合成 `E_q*`/`fail30` 无改善）**否决关闭**；不补 N3-B/C/D/E，不推进多 seed，不追加消融扫描。
-- 单模型（seed 2025）方向结果；结项记录见 `docs/history/TODO-zznet-S-stage4-n3a_261217.md`。
+- 单模型（seed 2025）方向结果；结项记录见 `docs/zznet-knowledge/10_Archive/history/TODO-zznet-S-stage4-n3a_261217.md`。

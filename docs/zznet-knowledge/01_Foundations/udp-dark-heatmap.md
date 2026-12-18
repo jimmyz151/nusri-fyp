@@ -6,13 +6,13 @@ type: note
 status: active
 language: zh
 created: 2026-12-18
-updated: 2026-12-18
+updated: 2026-12-19
 audience: [human, agent]
 tags: [UDP, DARK, heatmap, Gaussian, argmax, subpixel, quantization]
 sources:
   - src/utils/postprocess.py
   - src/dataset/target_generators/heatmap_generator.py
-  - docs/diagnostics/README.md
+  - docs/zznet-knowledge/10_Archive/diagnostics-full-report.md
   - experiments/probes/baseline_s/zznet_probe_heatmap_edge_261211/notes.md
 related:
   - 01_Foundations/epnp-solver.md

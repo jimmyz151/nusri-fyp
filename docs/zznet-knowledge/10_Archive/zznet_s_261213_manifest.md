@@ -1,3 +1,25 @@
+---
+id: KB-10-MAN-S-261213
+title: "zznet-S-baseline 工作区锁定记录（2026-12-13）"
+category: 10_Archive
+type: archive
+status: archived
+language: en
+created: 2026-12-18
+updated: 2026-12-19
+audience: [human, agent]
+tags: [history, archive, manifest, code-pin, zznet-S-baseline]
+sources:
+  - docs/zznet_s_261213_manifest.txt
+  - 10_Archive/r2_261213_manifest.md
+related:
+  - 10_Archive/README.md
+evidence_level: historical
+---
+
+> 原始位置 `docs/zznet_s_261213_manifest.txt`（非 Markdown 原始证据）。旧 `docs/` 下该文件已删除，本页为原样归档。
+
+```text
 # zznet-S-baseline workspace pin (2026-12-13)
 
 Purpose
@@ -156,3 +178,4 @@ passes for the three finished seeds. These values supersede the tree and
     0aab04341b0fca6f4f50d40a61dc8f12ee695de466d79c97c568e764cb283519  src/tools/zznet_s.py
     2543065725fc098e742ae84bc0d43b5e2d358888eabd6acf6abb81260fc9158b  src tree
     03784dd17d4245c8fd0c77f01c0cb70e22dc5986051a9680b25e37595b64a562  configs/zznet-S-baseline.yaml (unchanged)
+```

@@ -6,14 +6,14 @@ type: note
 status: active
 language: zh
 created: 2026-12-18
-updated: 2026-12-18
+updated: 2026-12-19
 audience: [human, agent]
 tags: [decision-log, timeline, stages, baseline, v1.1, D2-B, lock]
 sources:
-  - docs/history/INDEX.md
-  - docs/history/TODO-zznet-S-stage1_261214.md
-  - docs/history/TODO-zznet-S-stage3_261215.md
-  - docs/review.md
+  - docs/zznet-knowledge/10_Archive/history/INDEX.md
+  - docs/zznet-knowledge/10_Archive/history/TODO-zznet-S-stage1_261214.md
+  - docs/zznet-knowledge/10_Archive/history/TODO-zznet-S-stage3_261215.md
+  - docs/zznet-knowledge/10_Archive/review-zznet-S_261218.md
   - README.md
 related:
   - 07_Decisions/closed-directions.md
@@ -63,10 +63,11 @@ evidence_level: summary
 | 12-17/18 | D2-A/B（v1.8/v1.9）单 seed + 诊断 | 压力集 D2-A 好、D2-B 差；Sunlamp D2-B 显著；用户确认对 D2-B 补 seed 2026/2027 |
 | 12-18 | 用户取消 stress sets 否决权 | 保留为辅助诊断；研究目标为 cross-domain 而非拟合人工 highlight/shadow |
 | 12-18 | D2-B 三 seed 确认完成 | Sunlamp 稳健 −13.7%、LB CI 含 0、SY +5.1%、stress 退化；**用户暂缓锁定决定**，保留记录/权重，暂不推进 Stage 5 |
+| 12-18/19 | P6 逐层 decodability 诊断执行完成 | v1.1 seed 2025 冻结 backbone + 6 个独立 Probe×30 epochs；可解码性随深度单调上升（clean PCK@10 39.5%→99.3%），浅层无互补、逐点选层 Oracle 增益小；仅诊断，不改主表/协议 |
 
 ## 当前开放决策（截至 2026-12-18）
 
 - 锁定 D2-B 或继续 Stage 4 / 切换主假设；
 - 是否进入 Stage 5 正式确认（主表、ablation、efficiency、rescued/new failure、hard cases、negative results）；
-- 是否执行 P6 或重开/正式关闭任何方向；
+- 是否重开/正式关闭任何方向（P6 已执行，不再待定）；
 - Stage 6（Protocol B/C、SHIRT、第二目标）与投稿路线。

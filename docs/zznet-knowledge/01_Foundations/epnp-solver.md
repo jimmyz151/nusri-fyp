@@ -6,13 +6,13 @@ type: note
 status: active
 language: zh
 created: 2026-12-18
-updated: 2026-12-18
+updated: 2026-12-19
 audience: [human, agent]
 tags: [EPnP, PnP, solver, plain-EPnP, RANSAC, failure-handling]
 sources:
   - src/utils/postprocess.py
   - src/engine/inference.py
-  - docs/knowledge/research-protocol.md
+  - docs/zznet-knowledge/08_Protocol/research-protocol.md
 related:
   - 01_Foundations/udp-dark-heatmap.md
   - 08_Protocol/evaluation-and-statistics.md

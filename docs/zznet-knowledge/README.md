@@ -6,13 +6,13 @@ type: index
 status: active
 language: zh
 created: 2026-12-18
-updated: 2026-12-18
+updated: 2026-12-19
 audience: [human, agent]
 tags: [knowledge-base, index, entry]
 sources:
   - AGENTS.md
   - README.md
-  - docs/review.md
+  - docs/zznet-knowledge/10_Archive/review-zznet-S_261218.md
 related:
   - 00_Index/README.md
   - 00_Index/project-overview.md
@@ -37,7 +37,7 @@ evidence_level: summary
 | `01_Foundations/` | 相机模型与 RoI、姿态/指标、EPnP、UDP/DARK、ViT/ViTPose、增强 |
 | `02_Literature/` | SPNv2→SPNv3 演进、相关论文、方法分类、citation tracker |
 | `03_Benchmarks/` | SPEED+、SHIRT、其他数据集、模型对照/公开锚点 |
-| `04_Diagnostics/` | 对齐、S1/S2、near-side、D2 光照、P1–P5、P7、P8/P10/P12、P6 设计、K1 诊断 |
+| `04_Diagnostics/` | 对齐、S1/S2、near-side、D2 光照、P1–P5、P7、P8/P10/P12、P6、K1 诊断 |
 | `05_Experiments/` | baseline S/B、SPNv2/SPNv3、keypoints/preprocess、probes、实验全目录、消融与经验 |
 | `06_Hypotheses/` | 候选创新、研究动机、novelty review、开放问题 |
 | `07_Decisions/` | 方向状态（negative/null/paused/closed）、决策时间线 |
@@ -47,5 +47,6 @@ evidence_level: summary
 
 ## 与现行文档的关系
 
-- 现行运行规则/记录仍以 `AGENTS.md`、`docs/review.md`、`experiments/**/notes.md`、`results/` 为准；本知识库是整理后的长期知识与索引，发现冲突以原始记录/`docs/review.md` 为准并同步更新。
-- 旧 `docs/knowledge/`、`docs/diagnostics/`、`docs/history/` 保留为兼容/历史入口；原始诊断脚本统一在 `src/tools/diagnostics/`。
+- `docs/zznet-knowledge/` 是唯一的长期科研知识库；`docs/` 下的旧 `knowledge/`、`history/`、`diagnostics/`、`review.md` 与 manifest txt 已删除，历史原文集中在 `10_Archive/`。
+- 现行运行规则以 `AGENTS.md` 为准；现行状态与数字看 `00_Index/current-state.md` 与磁盘 `experiments/**/metrics.csv`；原始事实以 `experiments/` 与 `results/` 为准。发现冲突以原始记录为准并同步更新本知识库。
+- 原始诊断脚本统一在 `src/tools/diagnostics/`；完整诊断报告归档在 `10_Archive/diagnostics-full-report.md`。

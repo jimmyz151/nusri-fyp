@@ -1,3 +1,25 @@
+---
+id: KB-10-MAN-R2-261213
+title: "r2 归档代码锁定记录（2026-12-13）"
+category: 10_Archive
+type: archive
+status: archived
+language: en
+created: 2026-12-18
+updated: 2026-12-19
+audience: [human, agent]
+tags: [history, archive, manifest, code-pin, r2]
+sources:
+  - docs/history/r2_261213_manifest.txt
+related:
+  - 10_Archive/README.md
+  - 10_Archive/history/PATH-MAP_261214.md
+evidence_level: historical
+---
+
+> 原始位置 `docs/history/r2_261213_manifest.txt`（非 Markdown 原始证据）。旧 `docs/history/` 已删除，本页为原样归档。
+
+```text
 SPNv3 r2 workspace — server code pin (2026-12-13)
 ==================================================
 
@@ -187,3 +209,4 @@ Step 0 verification (independent re-run, 2026-12-13 13:10-13:25)
             inconsistency; S uses k4 so its count matches 22.7M.
   Note      The r2 merge record above is unchanged; this addendum only
             covers the post-merge direction switch.
+```

@@ -1,3 +1,25 @@
+---
+id: KB-10-REVIEW-261218
+title: "zznet-S-baseline 代码审查最终快照（2026-12-18）"
+category: 10_Archive
+type: archive
+status: archived
+language: zh
+created: 2026-12-18
+updated: 2026-12-19
+audience: [human, agent]
+tags: [review, archive, snapshot, verdict, evidence-boundary, risks]
+sources:
+  - docs/review.md
+related:
+  - 10_Archive/README.md
+  - 00_Index/current-state.md
+  - 08_Protocol/evidence-boundaries.md
+evidence_level: historical
+---
+
+> 本页是 `docs/review.md` 在旧路径删除前的最终快照（2026-12-18）。旧 `docs/review.md` 已删除；现行状态与记录以 [00_Index/current-state.md](../00_Index/current-state.md) 及磁盘 `experiments/**/metrics.csv` 为准。正文保持原样，旧相对链接沿用原布局（如需跳转请以知识库当前页面或 `10_Archive/` 为准）。
+
 # zznet-S-baseline 代码审查
 
 2026-12-18 · 一句话：架构已按论文反推完成，复现已结项，S 线冻结为改进实验的固定对照；sunlamp 优于论文，lightbox 与论文统计上不可分。当前方法线参考版本为 `zznet_v1.1`（基线 v1 + `noflip` + `shift`，三 seed 均值 2.9423° / 3.9679°）；阶段 4 最新臂 `D2-B`（v1.9）三 seed 确认完成（E_q* 2.860° / 3.425°，Sunlamp 稳定改善，Lightbox CI 含 0，干净合成退化），2026-12-18 用户决定暂缓方法锁定，保留记录与权重，暂不推进阶段 5。历史“否决关闭”按当时规则记录；按现行权限规则，正式关闭、方法锁定与进入下一阶段均需用户确认，方向状态见 [closed-directions.md](knowledge/closed-directions.md)。完整证据和推导在 [history/review-zznet-S-full_261213.md](history/review-zznet-S-full_261213.md)，本页只列结论、证据边界与待你确认项。

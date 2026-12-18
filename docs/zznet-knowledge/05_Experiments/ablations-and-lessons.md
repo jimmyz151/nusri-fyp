@@ -6,15 +6,15 @@ type: note
 status: active
 language: zh
 created: 2026-12-18
-updated: 2026-12-18
+updated: 2026-12-19
 audience: [human, agent]
 tags: [ablations, controls, lessons, negative-results, reproduction-experience]
 sources:
-  - docs/knowledge/closed-directions.md
-  - docs/knowledge/keypoints-line.md
-  - docs/knowledge/baseline-s.md
-  - docs/knowledge/baseline-b.md
-  - docs/review.md
+  - docs/zznet-knowledge/07_Decisions/closed-directions.md
+  - docs/zznet-knowledge/05_Experiments/keypoints-line.md
+  - docs/zznet-knowledge/05_Experiments/baseline-s.md
+  - docs/zznet-knowledge/05_Experiments/baseline-b.md
+  - docs/zznet-knowledge/10_Archive/review-zznet-S_261218.md
 related:
   - 05_Experiments/baseline-s.md
   - 07_Decisions/closed-directions.md

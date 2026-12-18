@@ -6,7 +6,7 @@
 
 Before editing training, inference, RoI, or loss code, read `README.md`, the main config `configs/active/zznet-S-baseline.yaml`, and the file you are about to edit.
 
-Experiment paths come from `src/utils/experiment_paths.py` (`category_of`, `table_dir`, `tensorboard_dir`, `record_dir`, `probe_dir`, `config_path`). Use those helpers instead of joining `results/tables/<EXP>` by hand; the categories are listed in `experiments/INDEX.md`. The historical B snapshot `zznet_baseline.yaml` is archived under `configs/archive/`; do not retune it. After the edit, import that module from the repository root. Environment setup and the canonical import check are in [server.md](../docs/knowledge/server.md) §1–§2; do not copy the export block here.
+Experiment paths come from `src/utils/experiment_paths.py` (`category_of`, `table_dir`, `tensorboard_dir`, `record_dir`, `probe_dir`, `config_path`). Use those helpers instead of joining `results/tables/<EXP>` by hand; the categories are listed in `experiments/INDEX.md`. The historical B snapshot `zznet_baseline.yaml` is archived under `configs/archive/`; do not retune it. After the edit, import that module from the repository root. Environment setup and the canonical import check are in [server-and-tensorboard.md](../docs/zznet-knowledge/08_Protocol/server-and-tensorboard.md) §1–§2; do not copy the export block here.
 
 Import the package you edited when the check does not cover it: `config`, `nets`, or `dataset`. Run `import torch, yacs, cv2, albumentations` only when the failure is `GLIBCXX` or a missing package.
 
@@ -41,7 +41,7 @@ Reported runs use `TEST.POSE_PROTOCOL: 'spnv3'`. The yacs fallback in `config/de
 - `MODE=research` is the only place model design opens: generic `vitpose_vit` backbone (architecture in `VIT_MODEL_NAME`), `NECK.NAME`, extra heads from `nets.heads.HEADS`, registry losses from `nets.loss.LOSSES`, inference-internal predicted region features through the shared `context`. It does not relax the evaluation protocol: `spnv3`, `TEST.HEAD ['heatmap']`, single model, no probe, no ensemble, UDP, 11 points, RoI x1.2 and the SPEED+ thresholds are still required. Only the 11 heatmaps reach the solver. `tools/test.py` always writes `cost.json` with Params and FLOPs; `TEST.REPORT_COST True` adds latency, and `src/tools/cost_report.py` is the standalone measurement.
 - `DATASET.ROI.BOX_SOURCE` stays `'keypoints'`. The check is in `config/default.py` and `dataset/ROISPEEDPLUSDataset.py`. The test RoI is the min/max box of the 11 keypoints, made square, then scaled by 1.2.
 - Mask RoI, annotation-box RoI, and two-stage crop inference stay removed unless the current message reopens that direction. Record the reopen in the `default.py` comment and in `notes.md`.
-- TensorBoard writer rules, scalar tags, panel designs, image gating, and backfill/annotation details are in [tensorboard.md](../docs/knowledge/tensorboard.md). Keep `TB_KEY_TAGS` identical to `tools/export_tensorboard.py:KEY_TAGS`; a write failure warns and must not stop training; `ref/*` are annotations, never measurements. The server command and environment are in [server.md](../docs/knowledge/server.md).
+- TensorBoard writer rules, scalar tags, panel designs, image gating, and backfill/annotation details are in [server-and-tensorboard.md](../docs/zznet-knowledge/08_Protocol/server-and-tensorboard.md) §6. Keep `TB_KEY_TAGS` identical to `tools/export_tensorboard.py:KEY_TAGS`; a write failure warns and must not stop training; `ref/*` are annotations, never measurements. The server command and environment are in the same file §1 and §5.
 - The online probe defaults to on (`TEST.PROBE_ENABLE`). A zznet-S run sets it False and must stay False. Overrides are `TEST.PROBE_CSV` (`sunlamp/labels/sunlamp_probe400.csv`), `TEST.PROBE_FREQ` (4), and `TEST.PROBE_MIN_FREE_MB` (1024). Every N epochs, rank 0 runs it at batch 1, `no_grad`, `num_workers` 0. It writes scalar metrics to `experiments/probes/<category>/<EXP>/online_probe.csv` and TensorBoard `probe/*`. It does not save weights, predictions, or per-sample mats. Low memory or any other probe error warns and must not stop training.
 
 ### 3.1 · What a reported number means
@@ -53,7 +53,7 @@ Reported runs use `TEST.POSE_PROTOCOL: 'spnv3'`. The yacs fallback in `config/de
 
 ## 4. Method-line changes
 
-The research protocol is `docs/knowledge/research-protocol.md`; current evidence and status are in `docs/review.md`. A method-line experiment records its hypothesis, design, controls/ablation plan, and expected side effects in its experiment record. Exploration may design and validate a complete method with coupled changes; single-variable controls mainly serve attribution and ablation. Pre-diagnosis runs only when it clearly reduces uncertainty. A negative result is a status-tagged record, not an automatic closure; formal closing, method lock, stage advance, and launching jobs need user confirmation.
+The research protocol is `docs/zznet-knowledge/08_Protocol/research-protocol.md`; current evidence and status are in `docs/zznet-knowledge/00_Index/current-state.md`. A method-line experiment records its hypothesis, design, controls/ablation plan, and expected side effects in its experiment record. Exploration may design and validate a complete method with coupled changes; single-variable controls mainly serve attribution and ablation. Pre-diagnosis runs only when it clearly reduces uncertainty. A negative result is a status-tagged record, not an automatic closure; formal closing, method lock, stage advance, and launching jobs need user confirmation.
 
 - `MODE=research` opens model design: backbone (generic `vitpose_vit`), optional `MODEL.NECK`, extra heads (`heatmap_ds`, `segmentation`, `geometry` or a registered head), registered losses and inference-internal predicted region features. A new head/loss/neck/backbone is added by registering it in `nets.heads`, `nets.loss`, `nets.necks` or `nets.backbones`; the factory checks the registry name.
 - `MODE=baseline` is appropriate for data, augmentation, or optimizer changes that keep the single heatmap model (D2-A/B `LOCAL_EXPOSURE` is an example); it still enforces the strict single-model baseline checks.
@@ -79,7 +79,7 @@ $PY src/tools/reviewer.py --run <EXP>
 $PY src/tools/reviewer.py --run <EXP> --domains sunlamp
 ```
 
-Set the environment from [server.md](../docs/knowledge/server.md) §1 first.
+Set the environment from [server-and-tensorboard.md](../docs/zznet-knowledge/08_Protocol/server-and-tensorboard.md) §1 first.
 
 ## 7. SPEED+ categories
 
@@ -117,4 +117,4 @@ Root `/opt/data/private/SHIRT/shirtv1`, separate from SPEED+. Each `roeN/` holds
 
 - Labels are `<traj>/<domain>/labels/<domain>.csv`, written by `preprocess.py --jsonfile roeN/roeN.json --labels-only`; the loader resolves the image folder as the parent of `labels/`. Never train on SHIRT.
 - The adapter is `configs/active/zznet-S-shirt-eval.yaml` plus `src/tools/shirt_eval.py prepare|check|run`. `run --execute` requires `--frozen`; SHIRT stays sealed until the method is frozen.
-- SHIRT reports raw `E_q`, `E_t`, `E_pose` (SPEED+ star thresholds do not apply) per trajectory. `synthetic` is not HIL evidence. Its scores never enter the main table and support only same-target trajectory transfer, never cross-target or on-orbit claims. Manifest: `docs/shirtv1_261214_manifest.md`.
+- SHIRT reports raw `E_q`, `E_t`, `E_pose` (SPEED+ star thresholds do not apply) per trajectory. `synthetic` is not HIL evidence. Its scores never enter the main table and support only same-target trajectory transfer, never cross-target or on-orbit claims. Details: `docs/zznet-knowledge/03_Benchmarks/shirt-and-other-datasets.md`.

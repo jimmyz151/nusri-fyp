@@ -6,14 +6,14 @@ type: note
 status: active
 language: zh
 created: 2026-12-18
-updated: 2026-12-18
+updated: 2026-12-19
 audience: [human, agent]
 tags: [overview, spacecraft-pose, SPEED+, heatmap, EPnP, cross-domain]
 sources:
   - README.md
-  - docs/review.md
-  - docs/knowledge/baseline-s.md
-  - docs/knowledge/research-protocol.md
+  - docs/zznet-knowledge/10_Archive/review-zznet-S_261218.md
+  - docs/zznet-knowledge/05_Experiments/baseline-s.md
+  - docs/zznet-knowledge/08_Protocol/research-protocol.md
 related:
   - 00_Index/current-state.md
   - 05_Experiments/baseline-s.md
@@ -70,18 +70,16 @@ flowchart LR
 | `zznet_v1.1`（3-seed mean, ddof=1） | 2.9423 ± 0.1173° | 3.9679 ± 0.1719° | 0.816% | 1.230% | 方法线参考 |
 | D2-B / v1.9（3-seed mean, ddof=1） | 2.860 ± 0.043° | 3.425 ± 0.040° | 0.791% | 0.896% | 待 lock 决定 |
 
-> 完整数字、CI、逐 seed 与证据边界见 [current-state.md](current-state.md) 与 `docs/review.md`；实验原始 CSV 在 `experiments/baseline_s/`。
+> 完整数字、CI、逐 seed 与证据边界见 [current-state.md](current-state.md) 与 [evidence-boundaries.md](../08_Protocol/evidence-boundaries.md)；实验原始 CSV 在 `experiments/baseline_s/`。
 
 ## 仓库地图
 
 ```text
 AGENTS.md                    当前研究目标、安全边界与文档导航
 README.md                    对外目标、当前状态、快速使用（更新需用户明确要求）
-docs/zznet-knowledge/        本知识库（长期科研资产）
-docs/review.md               当前审查、数字、风险与证据边界（现行）
-docs/knowledge/              旧版英文 agent knowledge（保留为历史/兼容）
-docs/diagnostics/            完整诊断报告原文（历史入口）
-docs/history/                旧计划、审查、路径对照（原始历史）
+docs/zznet-knowledge/        本知识库（长期科研资产，唯一 docs 目录）
+docs/zznet-knowledge/00_Index/current-state.md  当前状态、数字、风险与证据边界（现行）
+docs/zznet-knowledge/10_Archive/  旧计划、审查、清单、路径对照与完整诊断报告（归档，只读）
 experiments/                 按线路分类的实验记录：config.yaml + metrics.csv + notes.md
 experiments/probes/          探针记录
 configs/active/              当前主线、诊断、外部评测配置

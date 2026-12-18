@@ -6,13 +6,13 @@ type: index
 status: active
 language: zh
 created: 2026-12-18
-updated: 2026-12-18
+updated: 2026-12-19
 audience: [human, agent]
 tags: [paper, contributions, claims, figures, missing-evidence]
 sources:
   - README.md
-  - docs/review.md
-  - docs/knowledge/research-protocol.md
+  - docs/zznet-knowledge/10_Archive/review-zznet-S_261218.md
+  - docs/zznet-knowledge/08_Protocol/research-protocol.md
 related:
   - 09_Paper/contributions-and-claims.md
   - 09_Paper/results-comparison.md

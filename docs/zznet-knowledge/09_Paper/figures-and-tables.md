@@ -6,12 +6,12 @@ type: note
 status: draft
 language: zh
 created: 2026-12-18
-updated: 2026-12-18
+updated: 2026-12-19
 audience: [human, agent]
 tags: [figures, tables, visualization, tensorboard, plots, assets]
 sources:
-  - docs/knowledge/tensorboard.md
-  - docs/diagnostics/README.md
+  - docs/zznet-knowledge/08_Protocol/server-and-tensorboard.md
+  - docs/zznet-knowledge/10_Archive/diagnostics-full-report.md
   - results/diagnostics/p7_patch_phase/
 related:
   - 09_Paper/results-comparison.md

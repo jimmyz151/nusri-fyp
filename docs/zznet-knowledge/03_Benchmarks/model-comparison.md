@@ -6,12 +6,12 @@ type: note
 status: active
 language: zh
 created: 2026-12-18
-updated: 2026-12-18
+updated: 2026-12-19
 audience: [human, agent]
 tags: [model-comparison, SPNv3-S, SPNv3-M, SPNv3-B, Church-Nikolian, PRG-GDRNet, comparable-protocol]
 sources:
-  - docs/knowledge/research-protocol.md
-  - docs/review.md
+  - docs/zznet-knowledge/08_Protocol/research-protocol.md
+  - docs/zznet-knowledge/10_Archive/review-zznet-S_261218.md
   - experiments/baseline_s/zznet-S_baseline_v1.9_d2b_261217_seed2025/metrics.csv
   - experiments/baseline_s/zznet-S_baseline_v1.9_d2b_261217_seed2026/metrics.csv
   - experiments/baseline_s/zznet-S_baseline_v1.9_d2b_261217_seed2027/metrics.csv

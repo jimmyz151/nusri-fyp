@@ -6,13 +6,12 @@ type: index
 status: active
 language: zh
 created: 2026-12-18
-updated: 2026-12-18
+updated: 2026-12-19
 audience: [human, agent]
 tags: [protocol, evaluation, statistics, evidence-boundary, server, tensorboard]
 sources:
-  - docs/knowledge/research-protocol.md
-  - docs/knowledge/server.md
-  - docs/knowledge/tensorboard.md
+  - docs/zznet-knowledge/08_Protocol/research-protocol.md
+  - docs/zznet-knowledge/08_Protocol/server-and-tensorboard.md
   - src/AGENTS.md
 related:
   - 08_Protocol/research-protocol.md
@@ -34,7 +33,7 @@ evidence_level: summary
 ## 优先级
 
 当前用户消息 > `AGENTS.md` 四条安全不变量 > 目录 `AGENTS.md` > 角色 `.cursor/agents/` > `README.md` quick start。
-本知识库用于解释和检索；若与 `docs/review.md`、`experiments/` 数字或 `README.md` 冲突，按协议与原始记录执行并同步更新。
+本知识库用于解释和检索；现行状态以 `00_Index/current-state.md` 为准，若与 `experiments/` 数字或 `README.md` 冲突，按协议与原始记录执行并同步更新。
 
 ## 四条安全不变量（提醒）
 

@@ -6,11 +6,11 @@ type: note
 status: active
 language: zh
 created: 2026-12-18
-updated: 2026-12-18
+updated: 2026-12-19
 audience: [human, agent]
 tags: [pose, quaternion, rotation-error, translation-error, E_q, E_pose, fail30, HIL]
 sources:
-  - docs/knowledge/research-protocol.md
+  - docs/zznet-knowledge/08_Protocol/research-protocol.md
   - src/utils/metrics.py
   - src/engine/inference.py
 related:
@@ -81,4 +81,4 @@ Synthetic validation 与 SHIRT 使用 raw values（无星号，不套 HIL 阈值
 | `zznet_v1.1`（3-seed mean, ddof=1） | 2.9423 ± 0.1173° | 3.9679 ± 0.1719° | 0.816% / 1.230% |
 | D2-B / v1.9（3-seed mean, ddof=1） | 2.860 ± 0.043° | 3.425 ± 0.040° | 0.791% / 0.896% |
 
-> 数字来源：`docs/review.md`、`experiments/baseline_s/*/metrics.csv`；详见 `05_Experiments/baseline-s.md` 与 `09_Paper/results-comparison.md`。
+> 数字来源：`docs/zznet-knowledge/00_Index/current-state.md`、`experiments/baseline_s/*/metrics.csv`；详见 `05_Experiments/baseline-s.md` 与 `09_Paper/results-comparison.md`。

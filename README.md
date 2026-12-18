@@ -1,6 +1,6 @@
 # 基于热图的航天器位姿估计网络
 
-本项目以 SPEED+ 为 benchmark，用热图做航天器位姿估计。主线是 **zznet**：当前已根据 SPNv3 论文复现其 SPNv3-S 模型架构，指标追平论文报告数字，现冻结为改进实验的固定对照。当前证据边界与风险见 [review.md](docs/review.md)，完整研究口径见 [research-protocol.md](docs/knowledge/research-protocol.md)，知识索引与方向状态见 [docs/knowledge/INDEX.md](docs/knowledge/INDEX.md)。
+本项目以 SPEED+ 为 benchmark，用热图做航天器位姿估计。主线是 **zznet**：当前已根据 SPNv3 论文复现其 SPNv3-S 模型架构，指标追平论文报告数字，现冻结为改进实验的固定对照。当前证据边界与风险见 [current-state.md](docs/zznet-knowledge/00_Index/current-state.md) 与 [evidence-boundaries.md](docs/zznet-knowledge/08_Protocol/evidence-boundaries.md)，完整研究口径见 [research-protocol.md](docs/zznet-knowledge/08_Protocol/research-protocol.md)，知识索引与方向状态见 [docs/zznet-knowledge/README.md](docs/zznet-knowledge/README.md)。
 
 **研究问题**　给定已知三维结构和单张 RGB 图像，只用合成位姿数据训练，在单次前向、11 点热图解码与 plain EPnP 的推理契约下（Params / FLOPs / 时延如实报告），能否改善关键点定位，从而同时降低 Lightbox / Sunlamp 的平均旋转误差与严重失效率？
 
@@ -32,13 +32,13 @@
 | 可迁移到另一轨迹 | 冻结模型逐帧测 SHIRT ROE1/ROE2 | 只支持同目标迁移，不能称跨目标或在轨 |
 | 推理更高效 | 同设备、同时延边界，含同预算替代 | 参数少只说明参数少，有取舍要写出代价 |
 
-**数据职责与验证策略**　合成验证集用于方法开发、超参/收敛与合成机制诊断；合成压力集用于验证特定失效机制、解释模型行为，仅作辅助诊断，不具否决权；Lightbox / Sunlamp 用于评价实际跨域效果；SHIRT 是方法冻结后的独立外部验证。方法探索期每个 arm 用单模型（seed 2025）判方向；方法锁定后再统一做多 seed 确认（正式确认用相同 3 个种子，核心结论预排 5 个）。HIL 已用于探针，不是盲测；HIL 标签、图像与统计不进入训练，任何由 HIL 驱动的开发决定须披露。详见 [research-protocol.md](docs/knowledge/research-protocol.md) §3。
+**数据职责与验证策略**　合成验证集用于方法开发、超参/收敛与合成机制诊断；合成压力集用于验证特定失效机制、解释模型行为，仅作辅助诊断，不具否决权；Lightbox / Sunlamp 用于评价实际跨域效果；SHIRT 是方法冻结后的独立外部验证。方法探索期每个 arm 用单模型（seed 2025）判方向；方法锁定后再统一做多 seed 确认（正式确认用相同 3 个种子，核心结论预排 5 个）。HIL 已用于探针，不是盲测；HIL 标签、图像与统计不进入训练，任何由 HIL 驱动的开发决定须披露。详见 [research-protocol.md](docs/zznet-knowledge/08_Protocol/research-protocol.md) §3。
 
 ## 当前状态
 
 SPNv3-S 基线复现已结项（`model_final.pth.tar`，三域零拒识，种子 2025/2026/2027），记录见 [experiments/baseline_s/zznet-S_baseline_v1_261213/](experiments/baseline_s/zznet-S_baseline_v1_261213/)。当前方法线参考版本为 **zznet_v1.1**（冻结基线 v1 + `noflip` + `shift`），三 seed（2025/2026/2027）均值 E_q* 2.9423°/3.9679°、fail30 0.816%/1.230%，相对冻结基线 −4.7%/−2.3%，但逐 seed 方向不一致且两域仍高于第一阶段目标。
 
-阶段 4 最新实验臂为 **D2-B**（v1.9，训练期表面局部曝光增强，三 seed 确认完成）：E_q* 2.860 ± 0.043° / 3.425 ± 0.040°，fail30 0.791% / 0.896%，E_pose* 0.06666 / 0.07721；相对 v1.1 三 seed，Sunlamp 三 seed 均改善（−13.7%，汇总配对 CI 不含 0），Lightbox 小幅改善但 CI 含 0（−2.8%），干净合成退化 +5.1%，合成压力集退化（仅作辅助诊断，不否决）。2026-12-18 用户决定暂缓方法锁定决定，保留记录与权重，暂不推进阶段 5；C1/C2、N2/N3 为 `negative` 记录，K1 为 `paused` 记录，见 [docs/knowledge/closed-directions.md](docs/knowledge/closed-directions.md)。
+阶段 4 最新实验臂为 **D2-B**（v1.9，训练期表面局部曝光增强，三 seed 确认完成）：E_q* 2.860 ± 0.043° / 3.425 ± 0.040°，fail30 0.791% / 0.896%，E_pose* 0.06666 / 0.07721；相对 v1.1 三 seed，Sunlamp 三 seed 均改善（−13.7%，汇总配对 CI 不含 0），Lightbox 小幅改善但 CI 含 0（−2.8%），干净合成退化 +5.1%，合成压力集退化（仅作辅助诊断，不否决）。2026-12-18 用户决定暂缓方法锁定决定，保留记录与权重，暂不推进阶段 5；C1/C2、N2/N3 为 `negative` 记录，K1 为 `paused` 记录，见 [docs/zznet-knowledge/07_Decisions/closed-directions.md](docs/zznet-knowledge/07_Decisions/closed-directions.md)。
 
 | 域 | 样本数 | E_q* ↓（主） | E_t* ↓ | E_pose* ↓ | >30° 占比 | >10° 占比 | 中位数 |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -50,8 +50,8 @@ SPNv3-S 基线复现已结项（`model_final.pth.tar`，三域零拒识，种子
 - sunlamp 的 E_q 与 E_pose 均优于论文（−7.1%，t=−6.0）；lightbox 与论文统计上不可分（t=+0.72），点估计高 1.44%，记为「复现达成，lightbox 略高」。
 - 均值几乎由尾部撑起：`>10°` 帧占 3.86% / 3.75%，却贡献 42.1% / 40.9% 的 E_q；严重失效事件 `>30°` 占 0.964% / 1.433%。
 - 热图集成（仅诊断，不进主表）：lightbox 2.816 / sunlamp 3.725，相对单模型均值各降 8.8% / 8.3%。
-- 方法线 `zznet_v1.1` 三 seed（2025/2026/2027，std 用 ddof=1）：lightbox 2.9423 ± 0.1173、sunlamp 3.9679 ± 0.1719、synthetic 0.5775 ± 0.0015；E_pose* 0.06709 / 0.08982。记录见 [review.md](docs/review.md) 阶段 5 及各 seed 的 `experiments/baseline_s/zznet-S_baseline_v1_noflip_shift_261213_seed*/notes.md`。
-- 各版本成绩与关闭方向见 [docs/knowledge/](docs/knowledge/INDEX.md)。
+- 方法线 `zznet_v1.1` 三 seed（2025/2026/2027，std 用 ddof=1）：lightbox 2.9423 ± 0.1173、sunlamp 3.9679 ± 0.1719、synthetic 0.5775 ± 0.0015；E_pose* 0.06709 / 0.08982。记录见 [current-state.md](docs/zznet-knowledge/00_Index/current-state.md)、[results-comparison.md](docs/zznet-knowledge/09_Paper/results-comparison.md) 及各 seed 的 `experiments/baseline_s/zznet-S_baseline_v1_noflip_shift_261213_seed*/notes.md`。
+- 各版本成绩与关闭方向见 [docs/zznet-knowledge/](docs/zznet-knowledge/README.md)。
 
 ## 评测口径
 
@@ -61,15 +61,15 @@ SPNv3-S 基线复现已结项（`model_final.pth.tar`，三域零拒识，种子
 
 ## 架构与环境
 
-DeiT III ViT-S/16（IN-22K→IN-1K），448 输入，11×112×112 热图（σ=2），22,725,003 参数；AdamW 1e-3 / wd 1e-4，30 轮，batch 32，BF16；增强为 RC_mix → DeepAugment CAE → 风格化 → 十选五。细节见 [baseline-s.md](docs/knowledge/baseline-s.md)。
+DeiT III ViT-S/16（IN-22K→IN-1K），448 输入，11×112×112 热图（σ=2），22,725,003 参数；AdamW 1e-3 / wd 1e-4，30 轮，batch 32，BF16；增强为 RC_mix → DeepAugment CAE → 风格化 → 十选五。细节见 [baseline-s.md](docs/zznet-knowledge/05_Experiments/baseline-s.md)。
 
-环境变量、依赖检查、训练/测试/后台命令与 TensorBoard 服务器启动统一维护在 [docs/knowledge/server.md](docs/knowledge/server.md)；此处不再重复 export 块。
+环境变量、依赖检查、训练/测试/后台命令与 TensorBoard 服务器启动统一维护在 [docs/zznet-knowledge/08_Protocol/server-and-tensorboard.md](docs/zznet-knowledge/08_Protocol/server-and-tensorboard.md)；此处不再重复 export 块。
 
 依赖见 `requirements.txt`。SPEED+ 在仓库外 `/opt/data/private/SPEED+`，只允许训练/测试进程加载；agent 不直接打开图像、mask 和标签。
 
 ## 训练、测试与查看
 
-先按 [server.md](docs/knowledge/server.md) §1 设置环境并以 §2 做导入检查。编排脚本默认只打印命令，加 `--execute` 才执行并写 `single_model.json`；不要直接复制打印出的子命令。
+先按 [server-and-tensorboard.md](docs/zznet-knowledge/08_Protocol/server-and-tensorboard.md) §1 设置环境并以 §2 做导入检查。编排脚本默认只打印命令，加 `--execute` 才执行并写 `single_model.json`；不要直接复制打印出的子命令。
 
 ```bash
 run_s train --seeds 2025            # 预览命令
@@ -79,11 +79,11 @@ run_s report                        # 只读汇总
 run_s ensemble --execute            # 仅诊断，不进 report
 ```
 
-直接训练/测试命令、后台包装、续训与 TensorBoard 命令见 [server.md](docs/knowledge/server.md) §3–§5。
+直接训练/测试命令、后台包装、续训与 TensorBoard 命令见 [server-and-tensorboard.md](docs/zznet-knowledge/08_Protocol/server-and-tensorboard.md) §3–§5。
 
 - 单卡训练，`DIST.MULTIPROCESSING_DISTRIBUTED` 保持 `False`；续训保留原 `EXP_NAME` 并去掉 `AUTO_RESUME False`。
 - zznet-S 权重固定末轮 `model_final.pth.tar`；历史 B 线用 `model_best.pth.tar`。
-- 结果目录：`results/tensorboard/<category>/<EXP>/`、`results/tables/<category>/<EXP>/<域>/`；全量标量加 `TRAIN.TENSORBOARD_ALL True`。TensorBoard 标签与面板说明见 [docs/knowledge/tensorboard.md](docs/knowledge/tensorboard.md)。
+- 结果目录：`results/tensorboard/<category>/<EXP>/`、`results/tables/<category>/<EXP>/<域>/`；全量标量加 `TRAIN.TENSORBOARD_ALL True`。TensorBoard 标签与面板说明见 [docs/zznet-knowledge/08_Protocol/server-and-tensorboard.md](docs/zznet-knowledge/08_Protocol/server-and-tensorboard.md)。
 
 ## 目录
 
@@ -94,13 +94,13 @@ src/                模型、数据、训练、测试与工具
 src/utils/experiment_paths.py   EXP_NAME → 实验/配置/结果目录的映射
 experiments/        每次运行的 config.yaml、metrics.csv、notes.md
 results/            逐帧结果（tables）、训练标量（tensorboard）、抽查（reference）
-docs/knowledge/     各线路经验、方向状态、研究协议、服务器与工具文档（英文，agent 用）
-docs/history/       旧计划、审查、路径对照，只读
-docs/review.md      当前审查、状态、数字与证据边界
+docs/zznet-knowledge/            长期知识库（中文正文 + metadata；00_Index … 10_Archive）
+docs/zznet-knowledge/00_Index/current-state.md  当前状态、数字与证据边界
+docs/zznet-knowledge/10_Archive/ 旧计划、审查、清单、路径对照与完整诊断报告，只读
 ```
 
-`experiments/`、`configs/`、`results/` 的类别见各自 `INDEX.md`；旧→新路径见 [PATH-MAP_261214.md](docs/history/PATH-MAP_261214.md)。`checkpoints/`、`logs/`、`results/` 不入库；阶段封存副本在 `/opt/data/private/zznet-baseline/`，不再修改。
+`experiments/`、`configs/`、`results/` 的类别见各自 `INDEX.md`；旧→新路径见 [PATH-MAP_261214.md](docs/zznet-knowledge/10_Archive/history/PATH-MAP_261214.md)。`checkpoints/`、`logs/`、`results/` 不入库；阶段封存副本在 `/opt/data/private/zznet-baseline/`，不再修改。
 
 ## 历史
 
-B 线（ViT-B/16）、SPNv2 与两条并入分支的成绩和结论见 [README-B-line_261213.md](docs/history/README-B-line_261213.md) 与 [docs/knowledge/](docs/knowledge/INDEX.md)，只作经验参考。旧配置在 `configs/archive/`；B 线权重已删除，无法重放。分割辅助关键点线与前景锁定增强线均为负或持平，原 worktree 已于 2026-12-14 删除。
+B 线（ViT-B/16）、SPNv2 与两条并入分支的成绩和结论见 [README-B-line_261213.md](docs/zznet-knowledge/10_Archive/history/README-B-line_261213.md) 与 [docs/zznet-knowledge/](docs/zznet-knowledge/README.md)，只作经验参考。旧配置在 `configs/archive/`；B 线权重已删除，无法重放。分割辅助关键点线与前景锁定增强线均为负或持平，原 worktree 已于 2026-12-14 删除。

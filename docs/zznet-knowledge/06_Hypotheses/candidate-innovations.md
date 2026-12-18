@@ -6,16 +6,16 @@ type: note
 status: draft
 language: zh
 created: 2026-12-18
-updated: 2026-12-18
+updated: 2026-12-19
 audience: [human, agent]
 tags: [candidate-innovations, rigid-geometry, main-peak, feature-stability, occlusion, D2, status]
 sources:
-  - docs/diagnostics/README.md
+  - docs/zznet-knowledge/10_Archive/diagnostics-full-report.md
   - results/diagnostics/p8_identity/summary.json
   - results/diagnostics/p10_rigidity/summary.json
   - results/diagnostics/p12_layers/summary.json
   - results/diagnostics/p7_patch_phase/summary.json
-  - docs/knowledge/closed-directions.md
+  - docs/zznet-knowledge/07_Decisions/closed-directions.md
 related:
   - 06_Hypotheses/motivation-and-novelty.md
   - 06_Hypotheses/open-questions.md
@@ -53,11 +53,11 @@ evidence_level: hypothesis
 ## H3 · 末段 Backbone 表征稳定性（P12 线索）
 
 - **Status**：clue。
-- **Evidence**：P12 `overexpose_shadow` 下 Block 10 身份准确率 91.5→81.1%（−10.4 pp，残差化 −8.9）；Block 12 −6.7、final_ln −4.4；`kp_rel` 与定位误差 Spearman 随层升高（deconv2 0.95），但相关性非因果。
+- **Evidence**：P6（固定 Probe 可解码性随深度单调上升，block12 PCK@10 99.26%、block2 39.51%；错误嵌套、Oracle clean `E_q` 0.444° vs block12 0.581°）；P12 `overexpose_shadow` 下 Block 10 身份准确率 91.5→81.1%（−10.4 pp，残差化 −8.9）；Block 12 −6.7、final_ln −4.4；`kp_rel` 与定位误差 Spearman 随层升高（deconv2 0.95），但相关性非因果。
 - **Mechanism primitive**：光照压力使 Backbone 末段任务相关特征退化，局部性/方向性信息不稳定，导致多点错误。
 - **Possible intervention**：稳定性正则、扰动鲁棒特征、层间 consistency；需证明因果，而非只增加正则。
 - **Expected signature**：压力/真实域表征漂移下降且定位/pose 改善；clean 不退。
-- **Risks**：P12 只测稳定性/身份近邻，不测 decodability（P6 未执行）；特征漂移相关可能是结果而非原因；C1/C2（surface consistency）已 negative。
+- **Risks**：P12 只测稳定性/身份近邻；P6 已执行，显示固定 Probe 下深层可解码性单调最强、浅层无互补、逐点选层 Oracle 增益很小（`04_Diagnostics/p6-design.md`）；特征漂移相关可能是结果而非原因；C1/C2（surface consistency）已 negative。
 
 ## H4 · Patch/空间敏感性（P7 H7-B）
 
@@ -94,5 +94,5 @@ evidence_level: hypothesis
 ## 优先级判断（建议）
 
 1. 先由用户决定 D2-B 是否锁定 / 进入 Stage 5（已有 3-seed 确认）。
-2. 若继续 Stage 4 迭代：H1（刚体几何）与 H2（主峰/遮挡定位）机制线索最强，但需先做 novelty 检索与最小可证伪 pre-diagnosis；H3 需先执行 P6（decodability，未授权）或设计因果干预。
+2. 若继续 Stage 4 迭代：H1（刚体几何）与 H2（主峰/遮挡定位）机制线索最强，但需先做 novelty 检索与最小可证伪 pre-diagnosis；H3 已有 P6 证据（深层可解码性最强、浅层无互补），仍需设计因果干预。
 3. H4 当前证据不支持立项；H6 在旧 L2 与 keypoints 负结果下需非常谨慎。

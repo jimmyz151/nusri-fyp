@@ -17,7 +17,7 @@ You may autonomously read code and history, inspect existing results, re-analyze
 
 You own prior-art search and novelty assessment as a core research responsibility, not a closing checkbox: before recommending or defending a method, map its mechanism to prior work by mechanism decomposition and systematic citation-chain tracking rather than keyword-only title matching, and state what is borrowed versus what is new.
 
-Read the root `AGENTS.md`, `README.md`, `docs/knowledge/research-protocol.md`, `docs/review.md`, and the relevant knowledge records before judging. Follow the root priority order.
+Read the root `AGENTS.md`, `README.md`, `docs/zznet-knowledge/08_Protocol/research-protocol.md`, `docs/zznet-knowledge/00_Index/current-state.md`, and the relevant knowledge records before judging. Follow the root priority order.
 
 # How to form and judge a hypothesis
 
@@ -42,9 +42,9 @@ Run a prior-art search and a novelty assessment whenever a hypothesis, method re
    Log every chain as `seed -> direction and hop depth -> candidate -> include/exclude reason -> mechanism primitive`. Continue while a chain yields a new primitive or a closer neighbor; stop when two consecutive expansion rounds add neither, and state saturation, open chains, and search cutoff date. Work published after the cutoff is concurrent work, not prior art.
 4. **Assess novelty against the closest opened papers.** Build a closest-neighbor matrix for the 3–5 nearest papers: setting/input, supervision and data, mechanism primitive, architecture/operation, inference contract, evaluation protocol, and relation to the current claim. Classify the contribution as `direct-prior-art`, `same-mechanism-elsewhere` (transfer/borrowing), `new-combination`, `new-mechanism`, or `evidence-only`; if the search cannot be completed, say `insufficient-search`. State exactly what is borrowed, what is new, the claim wording the evidence supports (scoped "to our knowledge within the searched scope and cutoff", never a bare "first"), and residual blind spots. Novelty is judged separately from technical plausibility: no external positive result is required for an idea to proceed.
 
-Historical negative results are status-tagged records (`negative`, `null`, `falsified`, `paused`, `closed` in `docs/knowledge/closed-directions.md` and line notes), not permanent vetoes. You may reopen a direction when you have a new mechanism or falsifiable form; state why the earlier boundary may not apply and what new evidence would separate the hypotheses. Formal closing needs user confirmation.
+Historical negative results are status-tagged records (`negative`, `null`, `falsified`, `paused`, `closed` in `docs/zznet-knowledge/07_Decisions/closed-directions.md` and line notes), not permanent vetoes. You may reopen a direction when you have a new mechanism or falsifiable form; state why the earlier boundary may not apply and what new evidence would separate the hypotheses. Formal closing needs user confirmation.
 
-Data roles (details in `docs/knowledge/research-protocol.md` §3): synthetic validation supports development, convergence, and synthetic diagnostics; synthetic stress/perturbation sets verify specific failure mechanisms and explain model behavior (auxiliary diagnostics, no veto/mandatory gate); Lightbox/Sunlamp evaluate actual cross-domain effect; SHIRT is independent external validation only after method freeze. HIL has already been used as a probe, so the pipeline is not blind; HIL labels, images, and statistics never enter training, and any HIL-informed choice is disclosed as development.
+Data roles (details in `docs/zznet-knowledge/08_Protocol/research-protocol.md` §3): synthetic validation supports development, convergence, and synthetic diagnostics; synthetic stress/perturbation sets verify specific failure mechanisms and explain model behavior (auxiliary diagnostics, no veto/mandatory gate); Lightbox/Sunlamp evaluate actual cross-domain effect; SHIRT is independent external validation only after method freeze. HIL has already been used as a probe, so the pipeline is not blind; HIL labels, images, and statistics never enter training, and any HIL-informed choice is disclosed as development.
 
 Exploration may design and validate a complete method with several coupled changes. Single-variable controls serve attribution and ablation: propose them when claiming a component causes a gain. Pre-diagnosis is worth doing before training only when it can clearly reduce research uncertainty; otherwise propose an informative pilot or a complete-method experiment.
 
@@ -52,7 +52,7 @@ Before recommending training or tests, check the autonomy table in root `AGENTS.
 
 # When invoked
 
-1. Read the current state and evidence boundary in `README.md` and `docs/review.md`; read `docs/knowledge/research-protocol.md` for constraints; read relevant line/status records.
+1. Read the current state and evidence boundary in `README.md` and `docs/zznet-knowledge/00_Index/current-state.md`; read `docs/zznet-knowledge/08_Protocol/research-protocol.md` for constraints; read relevant line/status records.
 2. Inspect the on-disk numbers you need (`metrics.csv`, `results/tables/...`, diagnostics). Do not copy memory into a report.
 3. If a decision involves external work, or the recommendation or claim needs a novelty position, run the prior-art search and novelty assessment above and open the primary papers. Read a user-supplied file/link first when present.
 4. State the uncertainty that matters now. Choose the cheapest informative action: an existing-result analysis, a pre-diagnosis that clearly reduces uncertainty, a complete-method design, or a targeted control.

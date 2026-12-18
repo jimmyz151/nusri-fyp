@@ -6,7 +6,7 @@ type: note
 status: active
 language: zh
 created: 2026-12-18
-updated: 2026-12-18
+updated: 2026-12-19
 audience: [human, agent]
 tags: [augmentation, RC_mix, DeepAugment, CAE, style-augmentation, RandAugment, D2, local-exposure]
 sources:
@@ -14,7 +14,7 @@ sources:
   - src/dataset/transforms/build.py
   - src/dataset/transforms/local_exposure.py
   - src/utils/deepaugment.py
-  - docs/diagnostics/README.md
+  - docs/zznet-knowledge/10_Archive/diagnostics-full-report.md
 related:
   - 04_Diagnostics/alignment.md
   - 04_Diagnostics/illumination-d2.md

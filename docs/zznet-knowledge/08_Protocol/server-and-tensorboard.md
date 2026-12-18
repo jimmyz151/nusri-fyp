@@ -6,13 +6,13 @@ type: protocol
 status: active
 language: zh
 created: 2026-12-18
-updated: 2026-12-18
+updated: 2026-12-19
 audience: [human, agent]
 tags: [server, environment, commands, logs, tensorboard, backfill, annotation]
 sources:
-  - docs/knowledge/server.md
-  - docs/knowledge/tensorboard.md
   - src/AGENTS.md
+  - src/train.py
+  - src/tools/export_tensorboard.py
 related:
   - 04_Diagnostics/README.md
   - 08_Protocol/research-protocol.md
@@ -22,7 +22,7 @@ evidence_level: summary
 
 # 服务器环境、运行命令与 TensorBoard 指南
 
-> 本页合并旧 `docs/knowledge/server.md` 与 `tensorboard.md`。训练/test 命令仅展示；**启动前需用户确认并说明 EXP_NAME/config/GPU/command**（AGENTS 安全不变量 3）。
+> 本页合并旧版 server 与 tensorboard 两篇文档（旧路径已删除）。训练/test 命令仅展示；**启动前需用户确认并说明 EXP_NAME/config/GPU/command**（AGENTS 安全不变量 3）。
 
 ## 1. 环境
 

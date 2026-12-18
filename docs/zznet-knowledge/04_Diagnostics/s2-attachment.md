@@ -6,11 +6,11 @@ type: report
 status: active
 language: zh
 created: 2026-12-18
-updated: 2026-12-18
+updated: 2026-12-19
 audience: [human, agent]
 tags: [S2, attachment, occlusion, identity-confusion, competition, mirror-partner, F30]
 sources:
-  - docs/diagnostics/README.md
+  - docs/zznet-knowledge/10_Archive/diagnostics-full-report.md
   - results/diagnostics/s2/summary.json
   - results/diagnostics/s2_v11/summary.json
   - src/tools/diagnostics/diag_s2.py

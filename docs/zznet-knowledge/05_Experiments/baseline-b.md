@@ -6,13 +6,12 @@ type: note
 status: archived
 language: zh
 created: 2026-12-18
-updated: 2026-12-18
+updated: 2026-12-19
 audience: [human, agent]
 tags: [baseline-B, ViT-B/16, zznet_baseline, historical, single-variable-controls]
 sources:
-  - docs/knowledge/baseline-b.md
-  - docs/history/README-B-line_261213.md
-  - docs/history/review-SPNv3-B.md
+  - docs/zznet-knowledge/10_Archive/history/README-B-line_261213.md
+  - docs/zznet-knowledge/10_Archive/history/review-SPNv3-B.md
   - experiments/baseline_b/zznet_baseline/
 related:
   - 05_Experiments/baseline-s.md
@@ -55,7 +54,7 @@ B 线于 2026-12-13 被 `zznet-S-baseline`（ViT-S/16）取代。完整成绩表
 | Upstream float RandConv（v4_rcfloat） | negative |
 | SPNv2 UDP / ConvNeXt / SegROI / GTBBox | 已关闭/放弃；见 `legacy-spnv2.md` |
 
-其他 B 线单变量记录（来自 `configs/archive/baseline_b/` 与历史）：`align_k2`、`align_k4`、`adameps`、`border0`、`debias`、`jitter02`、`krnj02`、`krnwarp`、`noreflect`、`posaa`、`rcfirst`、`rckernel`、`rcpaper` 等；多数为小效应或未形成两域一致收益，具体数字见 `docs/history/` 与 `experiments/baseline_b/`/旧 review。不要把旧 probe 子集（如 sunlamp_probe400）与全量横向比较。
+其他 B 线单变量记录（来自 `configs/archive/baseline_b/` 与历史）：`align_k2`、`align_k4`、`adameps`、`border0`、`debias`、`jitter02`、`krnj02`、`krnwarp`、`noreflect`、`posaa`、`rcfirst`、`rckernel`、`rcpaper` 等；多数为小效应或未形成两域一致收益，具体数字见 `docs/zznet-knowledge/10_Archive/history/` 与 `experiments/baseline_b/`/旧 review。不要把旧 probe 子集（如 sunlamp_probe400）与全量横向比较。
 
 ## 4. 对 S 线的教训
 

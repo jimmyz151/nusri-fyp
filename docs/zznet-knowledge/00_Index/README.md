@@ -6,12 +6,12 @@ type: index
 status: active
 language: zh
 created: 2026-12-18
-updated: 2026-12-18
+updated: 2026-12-19
 audience: [human, agent]
 tags: [knowledge-base, navigation, metadata, markdown]
 sources:
   - AGENTS.md
-  - docs/review.md
+  - docs/zznet-knowledge/10_Archive/review-zznet-S_261218.md
   - experiments/INDEX.md
   - docs/zznet-knowledge/README.md
 related:
@@ -73,21 +73,19 @@ evidence_level: summary
 
 ## 维护规则
 
-1. **单一事实源**：当前判定看 [current-state.md](current-state.md) 与 `docs/review.md`；协议规则看 [08_Protocol/research-protocol.md](../08_Protocol/research-protocol.md)；方向状态看 [07_Decisions/closed-directions.md](../07_Decisions/closed-directions.md)；实验数字看 `experiments/`。
+1. **单一事实源**：当前判定看 [current-state.md](current-state.md) 与磁盘 `experiments/**/metrics.csv`；协议规则看 [08_Protocol/research-protocol.md](../08_Protocol/research-protocol.md)；方向状态看 [07_Decisions/closed-directions.md](../07_Decisions/closed-directions.md)；实验数字看 `experiments/`。
 2. **结论先行**：每篇先写结论/用途，再写证据；一条事实一行，优先短表格。大段推导放 `10_Archive/` 或原始 `experiments/`。
 3. **中文正文 + 英文术语**：概念首现写英文并保留原文，例如 `E_q*`（mean rotation error, degrees）、`fail30`（raw angular error >30° share）。
 4. **不改变证据边界**：不得把单 seed 写成多 seed 确认，不得把合成压力集写成真实域证据，不得把 HIL 写成盲测；详见 [08_Protocol/evidence-boundaries.md](../08_Protocol/evidence-boundaries.md)。
 5. **代码与知识分离**：可复现诊断脚本统一在 `src/tools/diagnostics/`，映射见 [04_Diagnostics/README.md](../04_Diagnostics/README.md)；知识库不存放运行产物。
-6. **旧文档**：原有 `docs/knowledge/`、`docs/diagnostics/`、`docs/history/` 保留为历史入口/兼容路径；本知识库的 `10_Archive/` 汇集原始历史文档与旧快照。
+6. **旧文档已归档**：旧 `docs/knowledge/`、`docs/diagnostics/`、`docs/history/`、`docs/review.md` 与 manifest txt 已删除；原始历史文档、完整诊断报告、manifest 与旧 review 快照集中在本知识库的 `10_Archive/`（只读）。
 
 ## 与其他目录的关系
 
 ```text
 docs/zznet-knowledge/   长期知识（中文正文 + metadata + English terms）
-docs/review.md          当前审查与证据边界（现行）
-docs/knowledge/         旧版 agent-facing English knowledge（保留/历史入口）
-docs/history/           旧计划、审查、路径对照（原始历史）
-docs/diagnostics/       完整诊断报告原文（历史入口）
+docs/zznet-knowledge/00_Index/current-state.md  当前状态、数字、风险与证据边界（现行记录）
+docs/zznet-knowledge/10_Archive/  旧计划、审查、清单、路径对照与完整诊断报告（归档，只读）
 experiments/            每次运行的 config.yaml / metrics.csv / notes.md（事实源）
 results/                逐帧结果与诊断 JSON（不入库，磁盘事实源）
 src/tools/diagnostics/  统一诊断/探针/审计代码

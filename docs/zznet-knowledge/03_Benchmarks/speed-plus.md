@@ -6,13 +6,13 @@ type: note
 status: active
 language: zh
 created: 2026-12-18
-updated: 2026-12-18
+updated: 2026-12-19
 audience: [human, agent]
 tags: [SPEED+, synthetic, lightbox, sunlamp, HIL, masks, protocol-A, protocol-B, protocol-C]
 sources:
   - src/AGENTS.md
-  - docs/knowledge/research-protocol.md
-  - docs/diagnostics/README.md
+  - docs/zznet-knowledge/08_Protocol/research-protocol.md
+  - docs/zznet-knowledge/10_Archive/diagnostics-full-report.md
   - experiments/AGENTS.md
 related:
   - 03_Benchmarks/model-comparison.md
@@ -83,7 +83,7 @@ evidence_level: summary
 
 9 个核心条件：`clean`、`overexpose`（半径 0.22×448，推向 250）、`shadow`（0.26×448, factor 0.25, offset (0.14,0.08)）、`blur`（σ=8 px）、`occlude`（0.18×448 填 128）、`box_shift_x10`、`box_scale09`、`overexpose_shadow`、`blur_box_shift`。完整参数见 `src/tools/diagnostics/diag_lib.py:STRESS` 与 `results/diagnostics/stress/manifest.json`。
 
-> 2026-12-18 用户决定：强度压力集不再作为强制否决门槛；用于验证机制/解释模型，不用于选权重、种子或阈值，也不向优化人工高光/阴影分布方向发展（见 `docs/review.md` 与 `04_Diagnostics/illumination-d2.md`）。
+> 2026-12-18 用户决定：强度压力集不再作为强制否决门槛；用于验证机制/解释模型，不用于选权重、种子或阈值，也不向优化人工高光/阴影分布方向发展（见 `docs/zznet-knowledge/00_Index/current-state.md` 与 `04_Diagnostics/illumination-d2.md`）。
 
 ## 6. 数据职责速查
 

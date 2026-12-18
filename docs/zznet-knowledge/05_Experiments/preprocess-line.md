@@ -6,11 +6,10 @@ type: note
 status: archived
 language: zh
 created: 2026-12-18
-updated: 2026-12-18
+updated: 2026-12-19
 audience: [human, agent]
 tags: [preprocess-line, FG_LOCK, foreground-mask, augmentation, negative, collapse]
 sources:
-  - docs/knowledge/preprocess-line.md
   - experiments/line_preprocess/zznet_preprocess_v1_fgstyle_261203/
   - configs/archive/line_preprocess/
 related:

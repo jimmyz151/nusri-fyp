@@ -6,14 +6,14 @@ type: note
 status: active
 language: zh
 created: 2026-12-18
-updated: 2026-12-18
+updated: 2026-12-19
 audience: [human, agent]
 tags: [ViT, DeiT-III, ViT-S/16, ViTPose, deconv, LayerNorm2d, Params, FLOPs]
 sources:
   - src/nets/backbones/vitpose.py
   - src/nets/heads/vitpose.py
   - configs/active/zznet-S-baseline.yaml
-  - docs/knowledge/baseline-s.md
+  - docs/zznet-knowledge/05_Experiments/baseline-s.md
 related:
   - 01_Foundations/udp-dark-heatmap.md
   - 05_Experiments/baseline-s.md
@@ -64,7 +64,7 @@ evidence_level: summary
   - 身份错配不是主瓶颈（clean PCK@10 ~99.24%，Hungarian/匹配提升 <0.01 pp）。
   - 误差有较强刚体结构（非刚体残差 ~35–50%），大误差更像整体错误刚体位姿。
   - 末段 backbone（Block 10–12）表征在 `overexpose_shadow` 下退化最明显；特征漂移与误差相关（deconv2 ρ≈0.95），但只作机制线索，不能反推因果。
-- P6 逐层 decodability 诊断只完成设计，未执行；不要把它当作已有结果。
+- P6 逐层 decodability 诊断（v1.1 seed 2025，固定 lightweight Probe，30 epochs）：clean 全量 PCK@10 随深度单调上升 block2 39.5% → block6 76.5% → block8 88.0% → block10 97.3% → block12 99.3%；Block 12 Probe `E_q` 0.581°、fail30 0.033%。逐层错误嵌套，GT 逐点选层 Oracle 仅把 `E_q` 降到 0.444°。
 
 ## 4. 代码地图
 

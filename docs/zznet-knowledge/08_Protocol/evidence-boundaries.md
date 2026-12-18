@@ -6,12 +6,12 @@ type: protocol
 status: active
 language: zh
 created: 2026-12-18
-updated: 2026-12-18
+updated: 2026-12-19
 audience: [human, agent]
 tags: [evidence-boundary, data-roles, HIL, GT-RoI, SHIRT, disclosure, provenance]
 sources:
-  - docs/review.md
-  - docs/knowledge/research-protocol.md
+  - docs/zznet-knowledge/10_Archive/review-zznet-S_261218.md
+  - docs/zznet-knowledge/08_Protocol/research-protocol.md
   - README.md
   - src/AGENTS.md
 related:

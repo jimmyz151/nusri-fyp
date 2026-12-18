@@ -1,6 +1,6 @@
 """Inference cost: parameters, FLOPs and latency.
 
-Reported separately from the accuracy table.  `docs/knowledge/research-protocol.md` §6 fixes the
+Reported separately from the accuracy table.  `docs/zznet-knowledge/08_Protocol/research-protocol.md` §6 fixes the
 protocol: one 448x448 RGB frame, batch 1, same device / dtype / software stack,
 warm-up, then at least 500 timed frames over 3 repeats; report median and P95
 latency, peak memory, and the forward-pass counts.  A model that keeps an

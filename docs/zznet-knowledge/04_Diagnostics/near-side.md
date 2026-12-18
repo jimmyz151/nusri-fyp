@@ -6,11 +6,11 @@ type: report
 status: active
 language: zh
 created: 2026-12-18
-updated: 2026-12-18
+updated: 2026-12-19
 audience: [human, agent]
 tags: [near-side, grazing, depth-gap, edge-angle, fail30, J6, stress, overexpose-shadow]
 sources:
-  - docs/diagnostics/README.md
+  - docs/zznet-knowledge/10_Archive/diagnostics-full-report.md
   - results/diagnostics/nearside/clean_summary.json
   - results/diagnostics/nearside_stress/stress_summary_overexpose_shadow.json
   - results/diagnostics/nearside_v11/

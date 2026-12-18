@@ -6,13 +6,13 @@ type: index
 status: active
 language: zh
 created: 2026-12-18
-updated: 2026-12-18
+updated: 2026-12-19
 audience: [human, agent]
 tags: [decisions, direction-status, paused, closed, negative, decision-log]
 sources:
-  - docs/knowledge/closed-directions.md
-  - docs/review.md
-  - docs/history/
+  - docs/zznet-knowledge/07_Decisions/closed-directions.md
+  - docs/zznet-knowledge/10_Archive/review-zznet-S_261218.md
+  - docs/zznet-knowledge/10_Archive/history/
 related:
   - 07_Decisions/closed-directions.md
   - 07_Decisions/decision-log.md
@@ -32,4 +32,4 @@ evidence_level: summary
 - 方向状态定义与证据边界见 [closed-directions.md](closed-directions.md)。旧规则曾把 negative 自动记为 “closed”；按现行权限规则，**formal closing / method lock / stage advance / launching job 均需用户确认**。
 - 一个 negative result 是有边界的记录，不是永久禁令；重开需要有新机制或不同可证伪前提，并记录原因。
 - 2026-12-18 起 synthetic stress sets 仅辅助诊断，无否决权；不得为优化人工高亮/阴影分布而开发。
-- 所有方向状态与决策应在同一轮更新到 `docs/review.md` 与实验记录/本知识库。
+- 所有方向状态与决策应在同一轮更新到 `00_Index/current-state.md`、`decision-log.md`、`closed-directions.md` 与实验记录。

@@ -6,7 +6,7 @@ type: report
 status: archived
 language: zh
 created: 2026-12-18
-updated: 2026-12-18
+updated: 2026-12-19
 audience: [human, agent]
 tags: [K1, distillation, teacher-student, lambda, precheck, gradient-probe, paused]
 sources:

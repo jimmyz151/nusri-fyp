@@ -6,11 +6,10 @@ type: note
 status: archived
 language: zh
 created: 2026-12-18
-updated: 2026-12-18
+updated: 2026-12-19
 audience: [human, agent]
 tags: [SPNv2, EfficientDet, BiFPN, ConvNeXt, UDP, SegROI, GTBBox, historical]
 sources:
-  - docs/knowledge/legacy-spnv2.md
   - experiments/legacy_spnv2/
   - configs/archive/legacy_spnv2/
 related:

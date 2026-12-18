@@ -6,13 +6,13 @@ type: note
 status: active
 language: zh
 created: 2026-12-18
-updated: 2026-12-18
+updated: 2026-12-19
 audience: [human, agent]
 tags: [SPNv2, SPNv3, SPN_v3-S, heatmap, ViT, UDP, DARK, technical-evolution]
 sources:
-  - docs/knowledge/legacy-spnv2.md
-  - docs/knowledge/baseline-s.md
-  - docs/knowledge/research-protocol.md
+  - docs/zznet-knowledge/05_Experiments/legacy-spnv2.md
+  - docs/zznet-knowledge/05_Experiments/baseline-s.md
+  - docs/zznet-knowledge/08_Protocol/research-protocol.md
   - experiments/legacy_spnv2/
   - experiments/legacy_spnv3/
 related:

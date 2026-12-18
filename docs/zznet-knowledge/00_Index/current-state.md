@@ -6,11 +6,11 @@ type: note
 status: active
 language: zh
 created: 2026-12-18
-updated: 2026-12-18
+updated: 2026-12-19
 audience: [human, agent]
 tags: [status, zznet_v1.1, D2-B, fail30, E_q, evidence-boundary]
 sources:
-  - docs/review.md
+  - docs/zznet-knowledge/10_Archive/review-zznet-S_261218.md
   - README.md
   - experiments/baseline_s/zznet-S_baseline_v1.9_d2b_261217_seed2025/metrics.csv
   - experiments/baseline_s/zznet-S_baseline_v1.9_d2b_261217_seed2026/metrics.csv
@@ -26,7 +26,7 @@ evidence_level: primary
 
 # 当前状态与待决策事项（2026-12-18）
 
-> 本页是知识库入口摘要。判定以 `docs/review.md` 和磁盘上的 `experiments/<EXP>/metrics.csv` 为准；本页与 `docs/review.md` 冲突时以 review 与原始记录为准。
+> 本页是知识库的现行状态记录，由 `independent-reviewer` 在每次训练/测试/评估结束后在同一轮刷新。判定以本页与磁盘 `experiments/<EXP>/metrics.csv` 为准；与原始记录冲突时以磁盘记录为准并同步更新本页。
 
 ## 结论
 
@@ -80,6 +80,13 @@ evidence_level: primary
 - **压力集（辅助诊断，不否决）**：旧 2048 `overexpose_shadow` 3.948 ± 0.229° vs v1.1 3.469 ± 0.200°；新独立 2048 sets 3.528 ± 0.198° vs 2.722 ± 0.177°。
 - **结论边界**：D2-B 是单域稳健收益 + 其他条件不一致；若锁定，主表必须同时披露 Lightbox 不确定、干净合成退化、压力集退化与 HIL 已作为开发域。
 
+## 诊断补充：P6 逐层可解码性（2026-12-19）
+
+- 对象：冻结 `zznet_v1.1` seed 2025 Backbone；6 个独立 lightweight Probe（1.05M 参数，30 epochs，synthetic v1.1 增强），固定 epoch 30；仅诊断，不改主表/协议。
+- clean 全量 11,994：PCK@10 随深度单调上升 block2 39.51% / block4 59.60% / block6 76.50% / block8 87.99% / block10 97.25% / block12 99.26%；Block 12 Probe `E_q` 0.581°、`E_pose` 0.0140、fail30 4（0.033%）。
+- 逐层错误嵌套（Block 12 坏点 80.6% 也被 Block 10 判坏）；GT 逐点最佳层 Oracle clean `E_q` 0.444°、fail30 2，仅比 block12 低 0.137°；9 个固定 512 压力条件下逐层排序不变。
+- 判读：固定 Probe 下浅层无互补定位信息，多深度融合/逐点动态选层缺乏可解码性依据（N2/N3 negative 一致）；不等同于该层全部信息量。详见 `04_Diagnostics/p6-design.md`。
+
 ## 关键风险与证据边界
 
 1. **HIL 不是盲测**：Lightbox / Sunlamp 已被用于探针与 D2-B 触发确认，任何 HIL-informed 选择均属 target-domain development；HIL labels/images/statistics 从未进入训练。
@@ -98,7 +105,7 @@ evidence_level: primary
 
 ## 相关文件
 
-- 现行完整审查：`docs/review.md`
+- 完整审查快照（2026-12-18）：[10_Archive/review-zznet-S_261218.md](../10_Archive/review-zznet-S_261218.md)
 - 实验记录：[05_Experiments/baseline-s.md](../05_Experiments/baseline-s.md)、[05_Experiments/experiment-catalog.md](../05_Experiments/experiment-catalog.md)
 - 方向状态：[07_Decisions/closed-directions.md](../07_Decisions/closed-directions.md)
 - 证据边界：[08_Protocol/evidence-boundaries.md](../08_Protocol/evidence-boundaries.md)

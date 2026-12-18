@@ -6,11 +6,11 @@ type: protocol
 status: active
 language: zh
 created: 2026-12-18
-updated: 2026-12-18
+updated: 2026-12-19
 audience: [human, agent]
 tags: [evaluation, protocol-A, statistics, bootstrap, McNemar, Holm, fail30, coverage]
 sources:
-  - docs/knowledge/research-protocol.md
+  - docs/zznet-knowledge/08_Protocol/research-protocol.md
   - src/AGENTS.md
   - src/utils/metrics.py
   - src/engine/inference.py

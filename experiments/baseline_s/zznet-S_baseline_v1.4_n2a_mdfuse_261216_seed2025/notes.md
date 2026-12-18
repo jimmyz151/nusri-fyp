@@ -16,4 +16,4 @@
 
 - 相对 v1.1 seed 2025（2.8151 / 3.7980 / 0.5787，F30 50/29/3）：三域 E_q* 均变差（+0.146 / +0.200 / +0.015°），F30 56/36/4 均变差，E_pose* 0.06711 / 0.09051 均变差；无任何域改善。
 - 按预登记否决条件（干净合成 `E_q*`/`fail30` 无改善）**否决关闭**，不补 N2-C/N2-D，不推进多 seed；固定压力集未跑（干净合成与两域已明确退化）。
-- 单模型（seed 2025）方向结果；理由记录见 `docs/review.md` 与 `docs/history/TODO-zznet-S-stage4-structure_261216.md`。
+- 单模型（seed 2025）方向结果；理由记录见 `docs/zznet-knowledge/00_Index/current-state.md` 与 `docs/zznet-knowledge/10_Archive/history/TODO-zznet-S-stage4-structure_261216.md`。

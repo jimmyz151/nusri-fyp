@@ -6,15 +6,15 @@ type: index
 status: active
 language: zh
 created: 2026-12-18
-updated: 2026-12-18
+updated: 2026-12-19
 audience: [human, agent]
 tags: [experiments, ablations, probes, lessons, catalog, SPNv2, SPNv3, zznet-S]
 sources:
   - experiments/INDEX.md
   - experiments/AGENTS.md
-  - docs/knowledge/INDEX.md
-  - docs/knowledge/baseline-s.md
-  - docs/knowledge/keypoints-line.md
+  - docs/zznet-knowledge/README.md
+  - docs/zznet-knowledge/05_Experiments/baseline-s.md
+  - docs/zznet-knowledge/05_Experiments/keypoints-line.md
 related:
   - 05_Experiments/baseline-s.md
   - 05_Experiments/experiment-catalog.md
@@ -64,5 +64,5 @@ evidence_level: summary
 - 模型实验记录三域全量指标（lightbox / sunlamp / synthetic），含 `E_q*`、`E_t*`、`E_pose*`、`fail30`、`reject`、`n`；未跑域保留 `missing` 行。
 - 方法臂另报 Params、FLOPs、同条件 latency（`cost.json`；缺失 `missing`）；辅助头保留在 forward 则计入推理成本。
 - S 线权重固定 `model_final`；B 线历史 `model_best`；主表/历史表不混用。
-- 每个 run 完成后由 `independent-reviewer` 在同一轮刷新 `notes.md`、`metrics.csv` 与 `docs/review.md`。
+- 每个 run 完成后由 `independent-reviewer` 在同一轮刷新 `notes.md`、`metrics.csv` 与 `docs/zznet-knowledge/00_Index/current-state.md`。
 - 完整规则见 `08_Protocol/research-protocol.md` 与 `experiments/AGENTS.md`。

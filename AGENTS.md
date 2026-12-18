@@ -4,7 +4,7 @@ This file is the quick entry point. Detailed rules live in the owning docs linke
 
 ## Current research goal
 
-Make a paper-ready method on top of the frozen `zznet-S-baseline` control for cross-domain spacecraft pose estimation on SPEED+. The target is lower Lightbox / Sunlamp `E_q*` and `fail30` under the same single-forward, 11-point heatmap decode and plain EPnP path, with `E_t*`, `E_pose*`, Params, FLOPs, and latency reported truthfully. The goal is cross-domain generalization, not fitting synthetic stress or artificial highlight/shadow distributions. Goals, claims, and current numbers: `README.md`; evidence boundary: `docs/review.md`; research protocol: `docs/knowledge/research-protocol.md`.
+Make a paper-ready method on top of the frozen `zznet-S-baseline` control for cross-domain spacecraft pose estimation on SPEED+. The target is lower Lightbox / Sunlamp `E_q*` and `fail30` under the same single-forward, 11-point heatmap decode and plain EPnP path, with `E_t*`, `E_pose*`, Params, FLOPs, and latency reported truthfully. The goal is cross-domain generalization, not fitting synthetic stress or artificial highlight/shadow distributions. Goals, claims, and current numbers: `README.md`; evidence boundary: `docs/zznet-knowledge/08_Protocol/evidence-boundaries.md`; research protocol: `docs/zznet-knowledge/08_Protocol/research-protocol.md`.
 
 ## Current experiment comparison
 
@@ -12,7 +12,7 @@ Make a paper-ready method on top of the frozen `zznet-S-baseline` control for cr
 - Current method-line reference: `zznet_v1.1` = frozen baseline + `noflip` + `shift` (three seeds 2025/2026/2027; `E_q*` 2.9423° / 3.9679°, `fail30` 0.816% / 1.230%).
 - Latest tested method arm: `D2-B` (`zznet_v1.9`, three seeds; `E_q*` 2.860° / 3.425°, `fail30` 0.791% / 0.896%, Sunlamp improvement confirmed across three seeds, Lightbox CI includes 0, synthetic degraded; pending user lock decision).
 - Stage: 4 (core method). Whether to continue, switch hypothesis, lock a method, or enter the next stage is confirmed by the user; agents recommend and may not advance on their own.
-- Experiment naming: see `experiments/AGENTS.md`. Historical B line: `docs/knowledge/baseline-b.md`. Path migration: `docs/history/PATH-MAP_261214.md`.
+- Experiment naming: see `experiments/AGENTS.md`. Historical B line: `docs/zznet-knowledge/05_Experiments/baseline-b.md`. Path migration: `docs/zznet-knowledge/10_Archive/history/PATH-MAP_261214.md`.
 
 ## Four safety invariants
 
@@ -40,33 +40,33 @@ Priority: current user message > these four safety invariants > directory `AGENT
 | Lock the final method or enter the next stage | User confirmation |
 
 - No-training analysis or diagnostic scripts may run autonomously; `src/train.py` and `src/tools/test.py` (including one epoch, subset eval, resume, and full-domain test) always need the job confirmation in safety invariant 3 above.
-- Research rules (hypothesis origins, prior-art search and novelty assessment, data roles, inference contract, seeds/statistics, external validation, ablation and stage rules) are owned by `docs/knowledge/research-protocol.md`. They are not permission to start a job, change the protocol, or read raw data.
-- `README.md` is updated only when the current message asks. Records (`docs/review.md` and experiment notes) are refreshed automatically after runs.
+- Research rules (hypothesis origins, prior-art search and novelty assessment, data roles, inference contract, seeds/statistics, external validation, ablation and stage rules) are owned by `docs/zznet-knowledge/08_Protocol/research-protocol.md`. They are not permission to start a job, change the protocol, or read raw data.
+- `README.md` is updated only when the current message asks. Records (`docs/zznet-knowledge/00_Index/current-state.md` and experiment notes) are refreshed automatically after runs.
 
 ## Document navigation
+
+`docs/zznet-knowledge/` is the single documentation tree; old `docs/knowledge/`, `docs/history/`, `docs/diagnostics/`, and `docs/review.md` paths are retired (their contents are in the knowledge base, with historical originals under `10_Archive/`).
 
 | File | Owns |
 | --- | --- |
 | `README.md` | User-facing goal, claims, current state, quick start |
-| `docs/zznet-knowledge/README.md` | Long-term Markdown knowledge base (Chinese body + YAML metadata + English terms): 00_Index … 10_Archive; start at `00_Index/current-state.md` and `04_Diagnostics/README.md` |
-| `docs/knowledge/research-protocol.md` | Research protocol: prior-art search and novelty, claims, data roles, protocols, metrics, statistics, goals, cost, stages |
-| `docs/knowledge/INDEX.md` | Knowledge base index and line summaries |
-| `docs/knowledge/closed-directions.md` | Direction records by status (negative / null / paused / closed), not permanent vetoes |
-| `docs/knowledge/server.md` | Single source for environment variables, launch commands, GPU/server facts, TensorBoard command |
-| `docs/knowledge/tensorboard.md` | TensorBoard tags, panels, backfill/annotation |
-| `docs/review.md` | Current verdict, evidence boundary, numbers, risks |
-| `docs/diagnostics/README.md` | Synthetic diagnostics and mechanism reports (full original report; topic notes in `docs/zznet-knowledge/04_Diagnostics/`) |
+| `docs/zznet-knowledge/README.md` | Knowledge base entry; full navigation in `00_Index/README.md` |
+| `docs/zznet-knowledge/00_Index/current-state.md` | Current verdict, numbers, risks, pending decisions (live record) |
+| `docs/zznet-knowledge/08_Protocol/research-protocol.md` | Research protocol: prior-art search and novelty, claims, data roles, protocols, metrics, statistics, goals, cost, stages |
+| `docs/zznet-knowledge/07_Decisions/closed-directions.md` | Direction records by status (negative / null / paused / closed), not permanent vetoes |
+| `docs/zznet-knowledge/08_Protocol/server-and-tensorboard.md` | Single source for environment variables, launch commands, GPU/server facts, TensorBoard tags/panels/backfill |
+| `docs/zznet-knowledge/04_Diagnostics/README.md` | Diagnostic summaries and code map; full original report at `10_Archive/diagnostics-full-report.md` |
+| `docs/zznet-knowledge/10_Archive/` | Archived plans, reviews, manifests, path map, diagnostics full report (read-only) |
 | `src/tools/diagnostics/` | All diagnostic, probe, and audit scripts (unified location; `_init_paths.py` shim adds `src/`) |
-| `docs/history/` | Archived plans, reviews, path map (read-only; archive copy in `docs/zznet-knowledge/10_Archive/history/`) |
 | `src/AGENTS.md`, `configs/AGENTS.md`, `experiments/AGENTS.md` | Code, YAML, and experiment-record rules |
 | `experiments/INDEX.md`, `configs/INDEX.md`, `results/INDEX.md` | Directory categories and mappings |
 | `.cursor/agents/` | Merged roles: `research-scientist.md`, `research-engineer.md`, `independent-reviewer.md` |
 
-Before editing a file, read the nearest `AGENTS.md` above it. Language/audience conventions are in `docs/knowledge/INDEX.md`; experiment naming examples are in `experiments/AGENTS.md`.
+Before editing a file, read the nearest `AGENTS.md` above it. Language/audience conventions are in `docs/zznet-knowledge/00_Index/README.md`; experiment naming examples are in `experiments/AGENTS.md`.
 
 ## Experiment record principles
 
-- A training, test, or eval run is not finished until its records are refreshed in the same turn, without waiting for a request: `experiments/<category>/<EXP_NAME>/notes.md` and `metrics.csv` from on-disk results, and `docs/review.md` verdict/current numbers/risks. `independent-reviewer` owns this refresh.
+- A training, test, or eval run is not finished until its records are refreshed in the same turn, without waiting for a request: `experiments/<category>/<EXP_NAME>/notes.md` and `metrics.csv` from on-disk results, and `docs/zznet-knowledge/00_Index/current-state.md` verdict/current numbers/risks (plus `08_Protocol/evidence-boundaries.md` / `07_Decisions/decision-log.md` when they change). `independent-reviewer` owns this refresh.
 - A method-line record carries `fail30` (raw angular error >30° share) beside `E_q*` (degrees), `E_t*` (normalized), and `E_pose*` (dimensionless). Write `missing` for any number not on disk; never estimate or invent one. Rejections, failed solves, and non-finite outputs stay in `n`.
-- Write to be skimmed: conclusion first, one fact per line, short tables, cite the evidence path once, replace stale numbers rather than appending a changelog. Full detail goes to `docs/history/`.
+- Write to be skimmed: conclusion first, one fact per line, short tables, cite the evidence path once, replace stale numbers rather than appending a changelog. Full detail goes to `docs/zznet-knowledge/10_Archive/`.
 - Diagnostic code with reproducibility value is kept (prefer `src/tools/diagnostics/`; record its path in the probe note). Temporary logs, caches, and large per-sample scratch may be cleaned; do not force-delete reproducible diagnostic scripts.

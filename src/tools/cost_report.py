@@ -1,6 +1,6 @@
 """Report inference cost: Params, FLOPs and latency (read-only).
 
-This is the standalone measurement tool for `docs/knowledge/research-protocol.md` §6.  It builds the
+This is the standalone measurement tool for `docs/zznet-knowledge/08_Protocol/research-protocol.md` §6.  It builds the
 configured network, optionally loads a trained state dict, and measures one
 448x448 RGB frame at batch 1 on the requested device.  It never reads SPEED+
 images or labels, never trains, and never writes into an accuracy table.

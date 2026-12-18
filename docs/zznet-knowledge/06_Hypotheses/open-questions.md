@@ -6,11 +6,11 @@ type: note
 status: active
 language: zh
 created: 2026-12-18
-updated: 2026-12-18
+updated: 2026-12-19
 audience: [human, agent]
 tags: [open-questions, decisions, stage4, protocol, evidence]
 sources:
-  - docs/review.md
+  - docs/zznet-knowledge/10_Archive/review-zznet-S_261218.md
   - README.md
   - 07_Decisions/closed-directions.md
 related:
@@ -26,7 +26,7 @@ evidence_level: summary
 
 1. **是否锁定 D2-B 为最终方法？** 证据：3-seed confirmed，Sunlamp 稳健（−13.7%，CI 不含 0），Lightbox CI 含 0，clean synthetic +5.1%，stress sets 退化（辅助诊断，无否决权），HIL 为开发域。若锁定：进入 Stage 5 的正式主表/ablation/efficiency/rescued-new failure/hard cases/negative results。
 2. **若继续 Stage 4，选哪个主假设？** 候选：H1 刚体几何（P10）、H2 主峰/遮挡定位（P8/S1）、H3 末段表征稳定性（P12）；均需先补 novelty 检索与最小可证伪 pre-diagnosis。H4 当前不支持立项；K1 已 paused；C1/C2、N2、N3 已 negative。
-3. **是否执行 P6 逐层 decodability？** 目前只有设计与代码入口；若作为 H3 依据需用户确认训练类 job（30 epochs × 6 probes）；不执行则记录 `missing`。
+3. **P6 逐层 decodability 已执行（2026-12-19）**：固定 Probe 可解码性随深度单调上升，Block 10/12 近完全可解码，逐层错误嵌套且 GT 逐点选层 Oracle 增益很小（`04_Diagnostics/p6-design.md`）。是否据此调整 H3 / 关闭多深度融合类方向，待用户确认。
 4. **是否正式关闭/重开某些方向？** C1/C2→negative，N2/N3→negative，K1→paused；正式 closed 需用户确认；重开需新机制。
 5. **D2-A 是否需要多 seed？** 目前只单 seed + 压力集改善；clean/HIL 未兑现，暂不推进；需用户明确。
 
@@ -51,6 +51,6 @@ evidence_level: summary
 ## D. 记录/工程问题
 
 - 部分历史 experiment 缺 `single_model.json`（如 noflip/keep/shift、attw/attw12）或 notes/metrics 格式旧；引用时以 `mean_performance.txt` / metrics.csv 为准并注明。
-- 旧文档路径 `docs/knowledge/`、`docs/history/`、`docs/diagnostics/` 保留为历史入口；新工作以 `docs/zznet-knowledge/` 为准。
+- 旧 `docs/knowledge/`、`docs/history/`、`docs/diagnostics/`、`docs/review.md` 已删除；历史原文归档在 `docs/zznet-knowledge/10_Archive/`，新工作以 `docs/zznet-knowledge/` 为准。
 - 诊断代码已统一到 `src/tools/diagnostics/`；旧脚本路径需按 `04_Diagnostics/README.md` 更新。
 - HIL 已接触与披露：任何后续开发必须继续记录 HIL-informed choice；HIL labels/images/statistics 不入训练。

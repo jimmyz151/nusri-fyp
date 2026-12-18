@@ -6,7 +6,7 @@ errors that `engine/inference.py` already records (`peak_error_px`,
 `E_t*`, `E_pose*` or `F30`.  They answer a different question: how well the 11
 keypoints are localised, independent of the pose solve.
 
-Definitions follow `docs/knowledge/research-protocol.md` §5:
+Definitions follow `docs/zznet-knowledge/08_Protocol/research-protocol.md` §5:
 
 - PCK@t px      : share of all 11N points with error <= t crop pixels.
 - PCK@t         : share of points with ``d_ij / L_i <= t``, where ``L_i`` is the

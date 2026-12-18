@@ -6,7 +6,7 @@ type: index
 status: active
 language: zh
 created: 2026-12-18
-updated: 2026-12-18
+updated: 2026-12-19
 audience: [human, agent]
 tags: [foundations, camera, pose, EPnP, UDP, DARK, ViT, augmentation]
 sources:

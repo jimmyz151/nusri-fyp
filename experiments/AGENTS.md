@@ -19,7 +19,7 @@ Each model experiment lives in `experiments/<category>/<EXP_NAME>/` and keeps on
 
 1. `config.yaml`: snapshot of the training config.
 2. `metrics.csv`: at least synthetic, lightbox, and sunlamp.
-3. `notes.md`: at most 20 lines. Record the config path, date, checkpoint path, protocol, seeds, the three domain metrics with `fail30`, and 1–3 conclusions. Record a negative result too, including the change relative to the stage target in `README.md` and its status (`negative` / `null` / `paused` / `closed`; formal closing requires user confirmation). Project-level history is summarized in the `README.md` history section and `docs/history/`. Do not add `experiments/SUMMARY.md`.
+3. `notes.md`: at most 20 lines. Record the config path, date, checkpoint path, protocol, seeds, the three domain metrics with `fail30`, and 1–3 conclusions. Record a negative result too, including the change relative to the stage target in `README.md` and its status (`negative` / `null` / `paused` / `closed`; formal closing requires user confirmation). Project-level history is summarized in the `README.md` history section and `docs/zznet-knowledge/10_Archive/history/`. Do not add `experiments/SUMMARY.md`.
 
 `epoch_ladder.csv` may also be tracked. Large CSVs, images, logs, and per-sample artifacts stay untracked.
 
@@ -50,7 +50,7 @@ Once a run has on-disk results, refresh `notes.md` and `metrics.csv` in the same
 - 收益或退化、相对 README 主线目标的变化、方向状态（negative / null / paused / closed；正式关闭需用户确认）。
 ```
 
-`E_q*` is degrees, `E_t*` normalized, `E_pose*` dimensionless. `fail30` is the share of raw angular error above 30 degrees and is the severe-failure figure; the above-10 and above-150 counts stay in the full detail, not in this table. A domain that was not run keeps the row with `missing`, never an omitted row and never a zero. Under GT RoI, `E_t*` is measured from EPnP but is not an independent full-image translation measure; see `docs/knowledge/research-protocol.md` §1.
+`E_q*` is degrees, `E_t*` normalized, `E_pose*` dimensionless. `fail30` is the share of raw angular error above 30 degrees and is the severe-failure figure; the above-10 and above-150 counts stay in the full detail, not in this table. A domain that was not run keeps the row with `missing`, never an omitted row and never a zero. Under GT RoI, `E_t*` is measured from EPnP but is not an independent full-image translation measure; see `docs/zznet-knowledge/08_Protocol/research-protocol.md` §1.
 
 ## 2. Put probes in the probe tree
 

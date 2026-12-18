@@ -6,14 +6,14 @@ type: note
 status: active
 language: zh
 created: 2026-12-18
-updated: 2026-12-18
+updated: 2026-12-19
 audience: [human, agent]
 tags: [camera-model, intrinsics, distortion, RoI, affine, crop_resize, SPEED+]
 sources:
   - src/utils/roi.py
   - src/dataset/ROISPEEDPLUSDataset.py
   - src/utils/postprocess.py
-  - docs/diagnostics/README.md
+  - docs/zznet-knowledge/10_Archive/diagnostics-full-report.md
 related:
   - 01_Foundations/pose-and-metrics.md
   - 03_Benchmarks/speed-plus.md

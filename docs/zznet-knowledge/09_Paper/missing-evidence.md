@@ -6,13 +6,13 @@ type: note
 status: active
 language: zh
 created: 2026-12-18
-updated: 2026-12-18
+updated: 2026-12-19
 audience: [human, agent]
 tags: [missing-evidence, gaps, stage5, stage6, protocol-B, protocol-C, SHIRT, latency]
 sources:
   - README.md
-  - docs/review.md
-  - docs/knowledge/research-protocol.md
+  - docs/zznet-knowledge/10_Archive/review-zznet-S_261218.md
+  - docs/zznet-knowledge/08_Protocol/research-protocol.md
 related:
   - 09_Paper/contributions-and-claims.md
   - 06_Hypotheses/open-questions.md
@@ -52,7 +52,7 @@ evidence_level: summary
 
 | 缺口 | 当前状态 | 需要 |
 | --- | --- | --- |
-| P6 逐层 decodability | 仅设计与代码入口，未执行/无结果 | 用户确认训练 job（6 probes × 30 epochs）；否则写 missing |
+| P6 逐层 decodability | 已执行（2026-12-19，v1.1 seed 2025，clean 全量 + 固定 512 压力集；`results/diagnostics/p6_probe/`） | 仅诊断、非主表数字；参考 final LN + Head 同脚本对照未落盘 |
 | P12 漂移因果 | 相关线索，未验证因果 | 干预/消融；P12 不测 decodability |
 | P10 刚体误差因果/方法 | 分解线索，无实现 | 假设登记 + matched controls + novelty search |
 | 近侧视 F30 因果 | 压力集相关性；与尺度/遮挡/距离混杂 | 分层/干预；压力集无否决权 |
@@ -71,7 +71,7 @@ evidence_level: summary
 | 缺口 | 说明 |
 | --- | --- |
 | 部分历史实验缺 `single_model.json` | noflip/keep/shift、attw/attw12 等由直接 test 启动；以 `mean_performance.txt`/`metrics.csv` 为准 |
-| 旧文档路径引用 | `docs/knowledge/`、`docs/diagnostics/`、`docs/history/` 保留历史；新知识库在 `docs/zznet-knowledge/` |
+| 旧文档路径引用 | 旧 `docs/knowledge/`、`docs/history/`、`docs/diagnostics/`、`docs/review.md` 与 manifest txt 已删除；历史原文归档在 `docs/zznet-knowledge/10_Archive/`，现行知识在 `docs/zznet-knowledge/` |
 | 诊断脚本路径迁移 | 已统一至 `src/tools/diagnostics/`；旧文档命令需更新路径（见 `04_Diagnostics/README.md`） |
 | `results/` 不入库 | 逐帧/图表磁盘资产会随环境变化；关键数字已入 `experiments/` metrics 与 KB |
 | 旧实验 notes 格式不统一 | legacy/line_keypoints 部分旧 notes ≤20 行规范不适用；不重写历史，引用 metrics/notes 标注来源 |
@@ -80,5 +80,5 @@ evidence_level: summary
 
 1. 先决定 D2-B lock / Stage 4 continuation（否则后续计算方向不明）。
 2. 若 lock：按 Stage 5 执行正式主表/ablation/efficiency/rescued-new-failure/hard cases/negative results；补 latency；补 novelty 检索。
-3. 若继续 Stage 4：先对 H1/H2/H3 做 novelty 检索与最小 pre-diagnosis（含 P6 决策），再谈训练。
+3. 若继续 Stage 4：先对 H1/H2/H3 做 novelty 检索与最小 pre-diagnosis（P6 已执行），再谈训练。
 4. Stage 6：Protocol B/C、SHIRT（freeze 后）、第二目标按 claim 顺序。

@@ -6,11 +6,11 @@ type: note
 status: draft
 language: zh
 created: 2026-12-18
-updated: 2026-12-18
+updated: 2026-12-19
 audience: [human, agent]
 tags: [novelty, prior-art, citation-chain, search-cutoff, literature-gaps]
 sources:
-  - docs/knowledge/research-protocol.md
+  - docs/zznet-knowledge/08_Protocol/research-protocol.md
   - 02_Literature/citation-tracker.md
   - 06_Hypotheses/motivation-and-novelty.md
 related:

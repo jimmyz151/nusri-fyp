@@ -6,11 +6,11 @@ type: report
 status: active
 language: zh
 created: 2026-12-18
-updated: 2026-12-18
+updated: 2026-12-19
 audience: [human, agent]
 tags: [P7, patch-phase, heatmap-phase, DARK, quantization, spatial-sensitivity, H7]
 sources:
-  - docs/diagnostics/README.md
+  - docs/zznet-knowledge/10_Archive/diagnostics-full-report.md
   - results/diagnostics/p7_patch_phase/
   - results/diagnostics/p7_patch_phase_smoke/smoke_report.json
   - src/tools/diagnostics/diag_p7_patch_phase.py

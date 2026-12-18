@@ -6,7 +6,7 @@ type: note
 status: active
 language: zh
 created: 2026-12-18
-updated: 2026-12-18
+updated: 2026-12-19
 audience: [human, agent]
 tags: [zznet-S, baseline, zznet_v1.1, noflip, shift, D2-B, C1, C2, N2, N3, K1, attw]
 sources:
@@ -17,7 +17,7 @@ sources:
   - experiments/baseline_s/zznet-S_baseline_v1.9_d2b_261217_seed2025/metrics.csv
   - experiments/baseline_s/zznet-S_baseline_v1.9_d2b_261217_seed2026/metrics.csv
   - experiments/baseline_s/zznet-S_baseline_v1.9_d2b_261217_seed2027/metrics.csv
-  - docs/review.md
+  - docs/zznet-knowledge/10_Archive/review-zznet-S_261218.md
   - configs/active/zznet-S-baseline.yaml
 related:
   - 00_Index/current-state.md
@@ -114,12 +114,12 @@ evidence_level: primary
 - **N3-A**：Params 21,971,467（−753,536），FLOPs 46.172G（−3.95%）；LB +0.306° 退化、SL −0.068° 略好、SY +0.026°；`E_pose*`/`E_t*` 两域均变差。
 - **K1-A/B**：三教师 v1.1 ensemble（clean view）→ v1.1 学生（full aug）；HIL 两域 `E_pose*`/`E_t*`/F30 均变差；synthetic 仅微幅（~−2%）；λ 未扫描；2026-12-17 用户暂停。
 - **D2-A**：两套压力集改善（辅助诊断），但干净合成/Lightbox 退化、`edge_angle>=85°` 期望未达；无多 seed。
-- **D2-B**：三 seed 确认见 `00_Index/current-state.md` 与 `docs/review.md`；Sunlamp 逐 seed 配对 CI 均不含 0，Lightbox CI 含 0，synthetic 退化 +5.1%，压力集退化；HIL 已成为开发域；2026-12-18 用户暂缓锁定。
+- **D2-B**：三 seed 确认见 `00_Index/current-state.md`；Sunlamp 逐 seed 配对 CI 均不含 0，Lightbox CI 含 0，synthetic 退化 +5.1%，压力集退化；HIL 已成为开发域；2026-12-18 用户暂缓锁定。
 
 ## 5. 证据路径
 
 - 每个实验的原始配置/数字/结论：`experiments/baseline_s/<EXP_NAME>/{config.yaml,metrics.csv,notes.md}`。
 - 逐帧结果：`results/tables/baseline_s/<EXP_NAME>/<domain>/`。
-- 当前审查：`docs/review.md`。
+- 当前状态：`00_Index/current-state.md`；完整审查快照：`10_Archive/review-zznet-S_261218.md`。
 - 方向状态：`07_Decisions/closed-directions.md`。
 - 成本：各实验 `cost.json`（latency 未测记 `missing`）。

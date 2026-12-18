@@ -6,11 +6,11 @@ type: report
 status: active
 language: zh
 created: 2026-12-18
-updated: 2026-12-18
+updated: 2026-12-19
 audience: [human, agent]
 tags: [alignment, geometry, crop, keypoint, UDP, heatmap, CAE, segmentation-mask, face-topology]
 sources:
-  - docs/diagnostics/README.md
+  - docs/zznet-knowledge/10_Archive/diagnostics-full-report.md
   - results/diagnostics/alignment/audit.json
   - results/diagnostics/alignment_v11/audit.json
   - src/tools/diagnostics/diag_align.py

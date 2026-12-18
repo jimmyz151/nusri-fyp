@@ -15,7 +15,7 @@
 | `probes/line_keypoints/` | `zznet_keypoints_`、`seg_ap_` | 分割线探针 | 8 |
 | `probes/legacy_spnv3/` | 其它 | SPNv2/SPNv3 时期探针 | 13 |
 
-规范与写入规则见 [AGENTS.md](AGENTS.md)。每条线路的经验归纳见 [../docs/zznet-knowledge/05_Experiments/README.md](../docs/zznet-knowledge/05_Experiments/README.md)（旧版英文入口：[../docs/knowledge/INDEX.md](../docs/knowledge/INDEX.md)），旧→新路径对照见 [../docs/history/PATH-MAP_261214.md](../docs/history/PATH-MAP_261214.md)。
+规范与写入规则见 [AGENTS.md](AGENTS.md)。每条线路的经验归纳见 [../docs/zznet-knowledge/05_Experiments/README.md](../docs/zznet-knowledge/05_Experiments/README.md)，旧→新路径对照见 [../docs/zznet-knowledge/10_Archive/history/PATH-MAP_261214.md](../docs/zznet-knowledge/10_Archive/history/PATH-MAP_261214.md)。
 
 ## 注意
 

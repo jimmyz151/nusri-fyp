@@ -6,11 +6,11 @@ type: report
 status: active
 language: zh
 created: 2026-12-18
-updated: 2026-12-18
+updated: 2026-12-19
 audience: [human, agent]
 tags: [illumination, D2-A, D2-B, P5, local-exposure, stress, surface-aligned, highlight, shadow]
 sources:
-  - docs/diagnostics/README.md
+  - docs/zznet-knowledge/10_Archive/diagnostics-full-report.md
   - results/diagnostics/d2_audit/audit.json
   - results/diagnostics/p5_illumination/summary.json
   - results/diagnostics/d2_independent_stress/manifest.json

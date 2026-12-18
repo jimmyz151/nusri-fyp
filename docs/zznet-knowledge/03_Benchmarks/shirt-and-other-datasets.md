@@ -6,12 +6,12 @@ type: note
 status: active
 language: zh
 created: 2026-12-18
-updated: 2026-12-18
+updated: 2026-12-19
 audience: [human, agent]
 tags: [SHIRT, ROE1, ROE2, SPEED-UE-Cube, SPE3R, PRISMA25, external-validation]
 sources:
   - src/AGENTS.md
-  - docs/knowledge/research-protocol.md
+  - docs/zznet-knowledge/08_Protocol/research-protocol.md
   - configs/active/zznet-S-shirt-eval.yaml
   - src/tools/shirt_eval.py
 related:

@@ -6,11 +6,11 @@ type: report
 status: active
 language: zh
 created: 2026-12-18
-updated: 2026-12-18
+updated: 2026-12-19
 audience: [human, agent]
 tags: [S1, occlusion, ray-casting, visibility, label-bug, recheck, attw]
 sources:
-  - docs/diagnostics/README.md
+  - docs/zznet-knowledge/10_Archive/diagnostics-full-report.md
   - results/diagnostics/s1_recheck/analysis.json
   - results/diagnostics/s1_recheck_v11/analysis.json
   - results/diagnostics/s1_clean/summary.json
@@ -59,4 +59,4 @@ evidence_level: primary
 
 - **撤回“L2 优先转向附件”** 与“背面点结构性退化”解释；`attw` 3.0 退化、`attw12` 1.2 在 lightbox 显著退化且附件无改善，均否决关闭。
 - 实际遮挡角点误差显著更高（均值约 2 倍、`>10 px` 高数倍），如果重新定义 L2（从可见面推断被遮挡点），诊断目标应是**射线遮挡点**而不是深度命名的“背面”。
-- 修改/使用该诊断时：必须区分 depth grouping 与 ray occlusion；压力点表必须用 per-frame labels（已修复）；v1.1 压力复核见 `docs/diagnostics/README.md` §10。
+- 修改/使用该诊断时：必须区分 depth grouping 与 ray occlusion；压力点表必须用 per-frame labels（已修复）；v1.1 压力复核见 `docs/zznet-knowledge/10_Archive/diagnostics-full-report.md` §10。

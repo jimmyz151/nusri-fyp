@@ -21,7 +21,7 @@ The experiment YAML sets a key that `src/config/default.py` already defines: its
 
 ## 3. Template protocol keys
 
-The baseline template keeps `TEST.POSE_PROTOCOL: 'spnv3'`, `DATASET.ROI.BOX_SOURCE: 'keypoints'`, `MODEL.BACKBONE.NAME: 'vitpose_vits16'`, and `MODEL.HEAD.HEATMAP_ARCH: 'vitpose'`. Active research configs may use the generic `vitpose_vit` backbone with `VIT_MODEL_NAME` (or another registered backbone) under `MODE=research`; they still keep `TEST.POSE_PROTOCOL: 'spnv3'`, `TEST.HEAD ['heatmap']`, 11-point decode, GT RoI source, and the reported evaluation path. There is no requirement that every active config keep ViT-S/16. The protocol and direction records are in `src/AGENTS.md` and `docs/knowledge/research-protocol.md`.
+The baseline template keeps `TEST.POSE_PROTOCOL: 'spnv3'`, `DATASET.ROI.BOX_SOURCE: 'keypoints'`, `MODEL.BACKBONE.NAME: 'vitpose_vits16'`, and `MODEL.HEAD.HEATMAP_ARCH: 'vitpose'`. Active research configs may use the generic `vitpose_vit` backbone with `VIT_MODEL_NAME` (or another registered backbone) under `MODE=research`; they still keep `TEST.POSE_PROTOCOL: 'spnv3'`, `TEST.HEAD ['heatmap']`, 11-point decode, GT RoI source, and the reported evaluation path. There is no requirement that every active config keep ViT-S/16. The protocol and direction records are in `src/AGENTS.md` and `docs/zznet-knowledge/08_Protocol/research-protocol.md`.
 
 Copy `active/zznet-S-baseline.yaml` for a new recipe or complete-method design. Legacy keys (`EFFICIENTDET_PHI`, `USE_GROUPNORM_*`, `ODR.*`, anchor and EfficientPose keys) exist only so archived YAML still merges; they are no-ops.
 
