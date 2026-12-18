@@ -24,7 +24,7 @@ from nets import build_spnv2, HeadEnsemble
 from solver import adjust_learning_rate, get_optimizer
 from tools.test import resolve_weights, csv_domain
 from tools import preprocess
-from tools.audit_spnv3 import check_split, pose_breakdown, summary
+from tools.diagnostics.audit_spnv3 import check_split, pose_breakdown, summary
 from tools.plan_spnv3 import make_jobs
 from tools import zznet_s
 from utils.deepaugment import _channel_mix_matrix, _distort_latent, CAE, OnlineDeepAugmentor
@@ -932,7 +932,7 @@ class Checks(unittest.TestCase):
             self.assertGreater(speed_score(t2,q,t,q,applyThreshold=False)[2],0.)
 
     def test_shirt_preprocessing(self):
-        from tools.audit_spnv3 import check_shirt
+        from tools.diagnostics.audit_spnv3 import check_shirt
         with tempfile.TemporaryDirectory() as tmp:
             xyz_file = Path('src/utils/models/tangoPoints.mat').resolve()
             root = Path(tmp)/'shirtv1'

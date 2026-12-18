@@ -1,0 +1,72 @@
+---
+id: KB-07-002
+title: 决策与阶段时间线
+category: 07_Decisions
+type: note
+status: active
+language: zh
+created: 2026-12-18
+updated: 2026-12-18
+audience: [human, agent]
+tags: [decision-log, timeline, stages, baseline, v1.1, D2-B, lock]
+sources:
+  - docs/history/INDEX.md
+  - docs/history/TODO-zznet-S-stage1_261214.md
+  - docs/history/TODO-zznet-S-stage3_261215.md
+  - docs/review.md
+  - README.md
+related:
+  - 07_Decisions/closed-directions.md
+  - 00_Index/current-state.md
+  - 08_Protocol/research-protocol.md
+evidence_level: summary
+---
+
+# 决策与阶段时间线
+
+> 只记录已发生/已确认的决策与关键里程碑；待用户确认见 `00_Index/current-state.md` 与 `06_Hypotheses/open-questions.md`。阶段推进/锁定/正式关闭均需用户确认。
+
+## 2026-11 · SPNv2 / SPNv3 复现阶段
+
+| 日期 | 事件 | 结果 / 决策 |
+| --- | --- | --- |
+| 2026-11-12 | 官方 SPNv2 离线权重参照 | final_pose 0.14148 / 0.22673，弱于自训 SPNv3；仅参照 |
+| 2026-11-13 | SPNv2 baseline v1 | final_pose 0.153 / 0.270；建立全帧基线 |
+| 2026-11-18 | SPNv2 GTBBox v1 | 0.069 / 0.158；确认 box quality 是主瓶颈 |
+| 2026-11-19→24 | SPNv2 UDP / ConvNeXt / SegROI | UDP clean negative；ConvNeXt negative；SegROI 放弃；SPNv2 方向收缩 |
+| 2026-11-26→28 | SPNv3 v1→v3 | keypoint-RoI + σ=2 + per-sample aug 组合使 LB 0.120→0.0618、SL 0.141→0.0848 |
+| 2026-11-29→12-01 | SPNv3 v4/v5/v4.1/v4.2/v4.4 | 单变量多为 mixed/negative；ens2/ens3 仅诊断 |
+| 2026-12-01 | `zznet_baseline`（原 v4.5，GELU） | LB 0.06139 / SL 0.08228；B 线默认，后续被 S 线取代 |
+
+## 2026-12-03→12-10 · 两条并入支线
+
+| 日期 | 事件 | 决策 / 结果 |
+| --- | --- | --- |
+| 12-03/04 | preprocess line FG_LOCK | lightbox `E_q*` 28.89° collapse；negative；不并入默认 |
+| 12-03→12-10 | keypoints line v1–v9.2（22 experiments + 8 probes） | 全部 negative/flat；DINOv3 仅 B-line level；LoRA/frozen base 崩坏；不并入默认 |
+| 12-14 | 两 worktree 并入主仓后删除 | 只保留记录/配置/结果；权重未保留 |
+
+## 2026-12-13→12-16 · S 线 baseline、Stage 1、Stage 3
+
+| 日期 | 事件 | 决策 / 结果 |
+| --- | --- | --- |
+| 12-13/14 | `zznet-S-baseline` 三 seed 复现结项 | `E_q*` 3.088°/4.062°；LB 与论文统计不可分、SL 优于论文；冻结为固定对照 |
+| 12-14 | Stage 1 协议登记 | 固定 Protocol A、strict spnv3、指标/统计、B0–B3、预算、stress sets；Phase 1 结项 |
+| 12-14/15 | Stage 2 诊断 v1 三 seed | 对齐、S1、S2、near-side；后续 S1 复核更正 |
+| 12-15 | S1 复核 + `zznet_v1.1` 诊断重跑 | 撤回“背面点退化/附件优先”；attw 关闭；v1.1 诊断方向同 v1 |
+| 12-15 | Stage 3 简单对照结项 | `noflip_shift` 定为 `zznet_v1.1`；B2 keep 方向相反、B3 未训练关闭；attw/attw12 negative；阶段 3 结项 |
+| 12-16 | `zznet_v1.1` seed 2026/2027 补齐测试 | 三 seed 均值 2.9423/3.9679°，逐 seed 方向不一致；保持 v1.1，不关闭阶段 4/5 |
+| 12-16 | Stage 4 C1/C2（v1.2/v1.3）结项 | negative；不补 C3/λ扫描/多 seed |
+| 12-16 | Stage 4 N2-A（v1.4）结项 | negative；三域退化 |
+| 12-17 | Stage 4 N3-A（v1.5）结项 | negative；LB 退化、SL 略好、SY 退化 |
+| 12-17 | Stage 4 K1-A/B（v1.6/v1.7）测试 | 用户暂停 K1 与后续蒸馏变体；paused；保留权重/记录 |
+| 12-17/18 | D2-A/B（v1.8/v1.9）单 seed + 诊断 | 压力集 D2-A 好、D2-B 差；Sunlamp D2-B 显著；用户确认对 D2-B 补 seed 2026/2027 |
+| 12-18 | 用户取消 stress sets 否决权 | 保留为辅助诊断；研究目标为 cross-domain 而非拟合人工 highlight/shadow |
+| 12-18 | D2-B 三 seed 确认完成 | Sunlamp 稳健 −13.7%、LB CI 含 0、SY +5.1%、stress 退化；**用户暂缓锁定决定**，保留记录/权重，暂不推进 Stage 5 |
+
+## 当前开放决策（截至 2026-12-18）
+
+- 锁定 D2-B 或继续 Stage 4 / 切换主假设；
+- 是否进入 Stage 5 正式确认（主表、ablation、efficiency、rescued/new failure、hard cases、negative results）；
+- 是否执行 P6 或重开/正式关闭任何方向；
+- Stage 6（Protocol B/C、SHIRT、第二目标）与投稿路线。

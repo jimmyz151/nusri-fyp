@@ -4,7 +4,7 @@ Reads only the synthetic *training* split (fixed random subset) and writes
 aggregate statistics; no HIL domain, no model, no training and no raw-mask
 output.  Mirrors the ROISPEEDPLUSDataset training crop distribution.
 
-    $PY src/tools/audit_consistency.py \
+    $PY src/tools/diagnostics/audit_consistency.py \
         --cfg configs/active/zznet-S-consist-surface.yaml --frames 512
 """
 

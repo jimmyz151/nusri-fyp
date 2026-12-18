@@ -12,8 +12,8 @@
 - `archive/legacy_spnv3/SPNv3_S_baseline_v1_261213.yaml` is the earlier S-reproduction snapshot. It is kept for history and is not the main line; do not retune it or mix its scores with zznet-S.
 - `active/zznet-S-ens3diag.yaml` is test-only: the three-seed heatmap ensemble (paper †) for diagnostics. It changes `EXP_NAME`, `SEED` and three `TEST` keys, keeps every training field byte-equal to the main config, and its results never feed `report`. Do not copy its numbers into the reported table.
 - `active/zznet-S-shirt-eval.yaml` is SHIRT external-trajectory evaluation only: fixed weights, ROE1/ROE2, raw metrics, no SPEED+ star thresholds, and no row in the standard main table. Run it only after the method is frozen; `src/tools/shirt_eval.py` owns prepare/check/run.
-- `configs/archive/` holds archived YAML: the old B template, `zznet_baseline`, SPNv2/SPNv3 experiment snapshots, the merged `zznet_keypoints_*` and `zznet_preprocess_*` configs, and probe configs. Read-only. Do not retune a closed negative result or delete an archived file.
-- If one edit touches more than one of dataset, augmentation, optimizer, and architecture, stop and ask which one to land.
+- `configs/archive/` holds archived YAML: the old B template, `zznet_baseline`, SPNv2/SPNv3 experiment snapshots, the merged `zznet_keypoints_*` and `zznet_preprocess_*` configs, and probe configs. Read-only. Do not retune an archived negative experiment or delete an archived file.
+- Single-variable changes are for attribution and ablation. Exploratory method design may bundle coupled changes (for example a complete architecture plus its loss) in one experiment; record the design and plan ablation controls for causal claims. Split or ask only when unrelated dataset, augmentation, optimizer, or architecture changes were mixed accidentally.
 
 ## 2. Point a new key at default.py
 
@@ -21,15 +21,15 @@ The experiment YAML sets a key that `src/config/default.py` already defines: its
 
 ## 3. Template protocol keys
 
-The main config keeps `TEST.POSE_PROTOCOL: 'spnv3'`, `DATASET.ROI.BOX_SOURCE: 'keypoints'`, `MODEL.BACKBONE.NAME: 'vitpose_vits16'`, and `MODEL.HEAD.HEATMAP_ARCH: 'vitpose'`. The protocol and the closed directions are in `src/AGENTS.md`.
+The baseline template keeps `TEST.POSE_PROTOCOL: 'spnv3'`, `DATASET.ROI.BOX_SOURCE: 'keypoints'`, `MODEL.BACKBONE.NAME: 'vitpose_vits16'`, and `MODEL.HEAD.HEATMAP_ARCH: 'vitpose'`. Active research configs may use the generic `vitpose_vit` backbone with `VIT_MODEL_NAME` (or another registered backbone) under `MODE=research`; they still keep `TEST.POSE_PROTOCOL: 'spnv3'`, `TEST.HEAD ['heatmap']`, 11-point decode, GT RoI source, and the reported evaluation path. There is no requirement that every active config keep ViT-S/16. The protocol and direction records are in `src/AGENTS.md` and `docs/knowledge/research-protocol.md`.
 
-Copy `active/zznet-S-baseline.yaml` and change one field. Legacy keys (`EFFICIENTDET_PHI`, `USE_GROUPNORM_*`, `ODR.*`, anchor and EfficientPose keys) exist only so archived YAML still merges; they are no-ops.
+Copy `active/zznet-S-baseline.yaml` for a new recipe or complete-method design. Legacy keys (`EFFICIENTDET_PHI`, `USE_GROUPNORM_*`, `ODR.*`, anchor and EfficientPose keys) exist only so archived YAML still merges; they are no-ops.
 
 ## 4. What the main config means
 
 The main config is protocol A (GT RoI) plus the standard solver: 11 points, `112×112` heatmap, UDP/DARK, plain EPnP, single model, one forward pass, full coverage. Do not read it as a template for B or C.
 
-- A method-line run sets `MODE: 'research'`. It may change the backbone (generic `vitpose_vit` with `VIT_MODEL_NAME`), add a `MODEL.NECK`, build extra heads, and select a registered loss. The reported evaluation path is unchanged: `spnv3`, `TEST.HEAD ['heatmap']`, single model, 11 points and the SPEED+ thresholds.
+- `MODE: 'research'` is required when changing model structure: backbone (generic `vitpose_vit` with `VIT_MODEL_NAME`), `MODEL.NECK`, extra heads, registry losses, or inference-internal predicted region features. Data/augmentation/optimizer changes that keep the single heatmap model can stay `MODE: 'baseline'` (D2-A/B `LOCAL_EXPOSURE` are examples). The reported evaluation path is unchanged either way: `spnv3`, `TEST.HEAD ['heatmap']`, single model, 11 points and the SPEED+ thresholds.
 - A research run reports Params, FLOPs and latency. `tools/test.py` always writes Params/FLOPs to `cost.json`; `TEST.REPORT_COST True` adds latency, and `src/tools/cost_report.py` is the standalone measurement. `≤25M` is a small-model target, not a hard gate.
 - The baseline is 22,725,003 parameters. Protocol B (perturbed RoI), protocol C (predicted RoI), and the expanded solver have no keys in the main config. Add them only for a registered experiment, as their own config, and keep their numbers out of the standard main table.
 - A budget change (epochs, batch, resolution, views) is a new variable: it needs an equal-cost control and its own config, not an edit to the template.

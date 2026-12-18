@@ -2,7 +2,7 @@
 # part of the SPEED+ table. Fixed weights, frame by frame, no finetune and no
 # filtering; E_q, E_t and E_pose are reported raw (no SPEED+ HIL star rule).
 # SHIRT stays sealed until the method is frozen. Adapter and audit:
-# src/tools/shirt_eval.py and src/tools/audit_spnv3.py --labels shirt.
+# src/tools/shirt_eval.py and src/tools/diagnostics/audit_spnv3.py --labels shirt.
 # The lightbox images are the hardware-in-the-loop sub-domain; synthetic is the
 # renderer companion on the same trajectory and is diagnostic only.
 OUTPUT_DIR: 'checkpoints'

@@ -1,0 +1,67 @@
+---
+id: KB-06-000
+title: 06_Hypotheses 候选创新与研究动机索引
+category: 06_Hypotheses
+type: index
+status: active
+language: zh
+created: 2026-12-18
+updated: 2026-12-18
+audience: [human, agent]
+tags: [hypotheses, ideas, motivation, novelty, open-questions]
+sources:
+  - docs/knowledge/research-protocol.md
+  - docs/diagnostics/README.md
+  - docs/knowledge/closed-directions.md
+related:
+  - 06_Hypotheses/candidate-innovations.md
+  - 06_Hypotheses/novelty-review.md
+  - 06_Hypotheses/open-questions.md
+evidence_level: hypothesis
+---
+
+# 06_Hypotheses 候选创新与研究动机索引
+
+> 本目录只记录候选、动机与审查状态；**不是立项、不是启动训练授权**。任何新实验/训练需用户确认，并遵守 `08_Protocol/research-protocol.md`（先登记假设、对照/消融计划、证据边界）与 `AGENTS.md` 安全不变量。
+
+| 文件 | 内容 |
+| --- | --- |
+| [candidate-innovations.md](candidate-innovations.md) | 当前候选创新（含 evidence、falsifiable form、状态、风险） |
+| [motivation-and-novelty.md](motivation-and-novelty.md) | 各候选的研究动机、prior-art 检索与 novelty 评估状态 |
+| [novelty-review.md](novelty-review.md) | Prior-art 检索协议、当前搜索记录与缺口（Citation tracker 对应页） |
+| [open-questions.md](open-questions.md) | 尚未解决的诊断/方法/协议问题 |
+
+## 假设来源与准入
+
+1. **Published mechanism**：已打开论文验证的机制（如 UDP/DARK、surface consistency）。
+2. **Project anomaly**：项目内反复出现、尚未解释的现象（如 tail-driven mean、near-side F30、D2-B Sunlamp vs 压力集不一致）。
+3. **Physics / geometry / optimization**：由成像物理、几何或优化原理推导（如局部曝光、刚体几何约束）。
+
+每个候选需写清：
+- **Setting & inference contract**：是否仍遵守 448 input / 11 points / UDP/DARK / plain EPnP / single-forward？
+- **Failure mode / measurable signature**：预期改善哪个指标/哪些帧（`E_q*`、`fail30`、J6、PCK 等）。
+- **Mechanism primitive & intervention**：具体改什么，为什么能影响 signature。
+- **Competing mechanisms**：哪些其他机制可能产生同效（capacity、data augmentation、test-time adaptation 等）。
+- **Falsifiable controls**：同容量对照、broken correspondence、random structure、普通 difficulty weighting 等。
+- **Evidence level**：theory only / opened-paper external / repo recorded。
+- **Novelty 分类**：`insufficient-search` 必须先补 citation chain，不能写 first。
+
+## 当前候选总览（摘要）
+
+| 候选 | 动机来源 | 机制线索 | 当前状态 | 优先级（建议，需用户定） |
+| --- | --- | --- | --- | --- |
+| 刚体几何 / 全局姿态一致性约束 | P10 非刚体残差 35–50%、大误差刚体结构 | 在训练/推理内部加入几何一致性（不换 solver） | 仅诊断线索；无实现/无 novelty 检索 | 待讨论（高机制信号） |
+| 关键点定位/主峰缺失而非身份 | P8 身份错配 <0.1%、失败帧 J6 | 改善主峰可定位性/遮挡点定位，不做 identity disentangling | P6/P12 未闭环；novelty insufficient | 待讨论 |
+| 末段 Backbone 表征稳定性 | P12 Block 10–12 在压力下退化 | 特征稳定性/抗扰动，不改变 decode | 仅相关；未验证因果 | 待讨论 |
+| Patch/spatial sensitivity（H7-B） | P7 actual DARK E_shift 0.716 px | 抗混叠/位置编码/解码器平滑等 | 现象确认；姿态影响小 | 低（当前证据不支持立项） |
+| D2 surface-aligned exposure 的保留/改进 | D2-B Sunlamp 稳健但 LB/SY/压力集不一致 | 物理表面局部曝光分布 | 3-seed confirmed；待 lock 决定；novelty search 不足 | 由用户决定 |
+| 遮挡感知监督 / 可见面推断遮挡点 | S1 ray occlusion 占 >10px 51.7% | 遮挡点定位/几何监督 | L2 旧定义被撤回；需新可证伪形式 | 待讨论 |
+| 多深度头融合（N2/N3） | 中间层局部线索 | 多深度融合 | negative（S line）；不优先 | 低 |
+| 弱教师蒸馏（K1） | P4 teacher under full aug 变差 | 弱教师/强学生 | paused by user | 暂停 |
+
+## 规则提醒
+
+- 历史 negative 只是 status，不是永久禁令；但重开需新机制或可证伪形式，正式关闭需用户确认。
+- 合成压力集自 2026-12-18 起仅辅助诊断、无否决权；不得为优化 artificial highlight/shadow 而开发。
+- SHIRT 在 method freeze 前 sealed；不得用它选方法/权重/阈值。
+- 任何候选进入实验前，必须写明与当前 `zznet_v1.1` / D2-B 的状态关系，以及是否触发 HIL development 披露。

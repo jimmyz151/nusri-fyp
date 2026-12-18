@@ -37,7 +37,7 @@
 
 ## 规则
 
-- 改配置前先读 [AGENTS.md](AGENTS.md)。一次只改一个变量，跨数据/增强/优化器/结构的打包改动要先停。
-- `active/` 里的配置保持 `TEST.POSE_PROTOCOL: 'spnv3'`、`MODEL.BACKBONE.NAME: 'vitpose_vits16'`、`MODEL.HEAD.HEATMAP_ARCH: 'vitpose'`。
+- 改配置前先读 [AGENTS.md](AGENTS.md)。单变量对照主要服务于归因和消融；探索阶段允许在已授权方法内提交完整设计（可含耦合改动），相关消融另配对照。
+- `active/` 里的配置保持报告用评测路径：`TEST.POSE_PROTOCOL: 'spnv3'`、`TEST.HEAD ['heatmap']`、`DATASET.ROI.BOX_SOURCE: 'keypoints'`、11 点解码和标准解算。基线模板保持 `MODEL.BACKBONE.NAME: 'vitpose_vits16'`、`MODEL.HEAD.HEATMAP_ARCH: 'vitpose'`；`MODE=research` 的配置可换通用 `vitpose_vit` 或已注册骨干，不要求所有 active 配置都是 ViT-S/16。
 - 历史 YAML 里的 `EFFICIENTDET_PHI`、`USE_GROUPNORM_*`、`ODR.*`、anchor、EfficientPose 键只为兼容合并，已是 no-op。
 - 代码取配置用 `configs/active/`；历史配置由 `utils.experiment_paths.config_path()` 回落到 `configs/archive/<category>/`。

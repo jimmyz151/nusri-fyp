@@ -6,23 +6,17 @@
 
 Before editing training, inference, RoI, or loss code, read `README.md`, the main config `configs/active/zznet-S-baseline.yaml`, and the file you are about to edit.
 
-Experiment paths come from `src/utils/experiment_paths.py` (`category_of`, `table_dir`, `tensorboard_dir`, `record_dir`, `probe_dir`, `config_path`). Use those helpers instead of joining `results/tables/<EXP>` by hand; the categories are listed in `experiments/INDEX.md`. The historical B snapshot `zznet_baseline.yaml` is archived under `configs/archive/`; do not retune it. After the edit, import that module from the repository root.
+Experiment paths come from `src/utils/experiment_paths.py` (`category_of`, `table_dir`, `tensorboard_dir`, `record_dir`, `probe_dir`, `config_path`). Use those helpers instead of joining `results/tables/<EXP>` by hand; the categories are listed in `experiments/INDEX.md`. The historical B snapshot `zznet_baseline.yaml` is archived under `configs/archive/`; do not retune it. After the edit, import that module from the repository root. Environment setup and the canonical import check are in [server.md](../docs/knowledge/server.md) §1–§2; do not copy the export block here.
 
-```bash
-export PY=/opt/data/private/venvs/zz_fyp/bin/python
-unset LD_LIBRARY_PATH
-cd /opt/data/private/zznet
-PYTHONPATH=src $PY -c "from config import cfg; from nets import build_spnv2; from dataset import get_dataloader"
-```
-
-Import the package you edited when that line does not cover it: `config`, `nets`, or `dataset`. Run `import torch, yacs, cv2, albumentations` only when the failure is `GLIBCXX` or a missing package.
+Import the package you edited when the check does not cover it: `config`, `nets`, or `dataset`. Run `import torch, yacs, cv2, albumentations` only when the failure is `GLIBCXX` or a missing package.
 
 ## 2. Put new code in the package that already owns it
 
 | Path | Owns |
 | --- | --- |
 | `train.py` | Training entry, TensorBoard scalars, online probe CSV |
-| `tools/test.py` | Test entry. Other one-off tools also live in `tools/` |
+| `tools/test.py` | Test entry. Other one-off operating tools also live in `tools/` |
+| `tools/diagnostics/` | All diagnostic, probe and audit scripts (`diag_*`, `probe_*`, `audit_consistency`, `audit_d2`); unified location, see its `README.md` and `docs/zznet-knowledge/04_Diagnostics/README.md` |
 | `tools/tb_annotate.py` | Read-only backfill of TensorBoard panels for a finished run: pipeline diagram, augmentation stages, final predictions |
 | `tools/shirt_eval.py` | SHIRT external adapter: label prepare, geometry check, fixed-weight ROE1/ROE2 run |
 | `config/default.py` | yacs defaults, validity checks, and the short comment on each key |
@@ -47,11 +41,7 @@ Reported runs use `TEST.POSE_PROTOCOL: 'spnv3'`. The yacs fallback in `config/de
 - `MODE=research` is the only place model design opens: generic `vitpose_vit` backbone (architecture in `VIT_MODEL_NAME`), `NECK.NAME`, extra heads from `nets.heads.HEADS`, registry losses from `nets.loss.LOSSES`, inference-internal predicted region features through the shared `context`. It does not relax the evaluation protocol: `spnv3`, `TEST.HEAD ['heatmap']`, single model, no probe, no ensemble, UDP, 11 points, RoI x1.2 and the SPEED+ thresholds are still required. Only the 11 heatmaps reach the solver. `tools/test.py` always writes `cost.json` with Params and FLOPs; `TEST.REPORT_COST True` adds latency, and `src/tools/cost_report.py` is the standalone measurement.
 - `DATASET.ROI.BOX_SOURCE` stays `'keypoints'`. The check is in `config/default.py` and `dataset/ROISPEEDPLUSDataset.py`. The test RoI is the min/max box of the 11 keypoints, made square, then scaled by 1.2.
 - Mask RoI, annotation-box RoI, and two-stage crop inference stay removed unless the current message reopens that direction. Record the reopen in the `default.py` comment and in `notes.md`.
-- TensorBoard writes in `train.py` must not raise. Rank 0 writes `results/tensorboard/<category>/<EXP>/`. A write failure warns and training continues (use `utils.tb_figures.safe_write`). `TB_KEY_TAGS` is the default scalar set: the two reported endpoints (`val/heat_eR` = `E_q*`, `val/final_pose` = `E_pose*`), `val/heat_eT*`, reliability (`val/heat_fail30`, `val/heat_median_eR`, `val/reject`), optimization and data counters (`train/hmap`, `train/grad_norm`, `train/clip_fraction`, `train/roi_outside`, `augment/*`), `probe/*`, and `perf/*`. `TRAIN.TENSORBOARD_ALL True` restores every scalar. Keep `TB_KEY_TAGS` identical to `tools/export_tensorboard.py:KEY_TAGS`.
-- One-time panels are written at startup: `add_custom_scalars` groups (Accuracy / Reliability / Optimization / Data / Performance / Reference), `panel/metrics_guide`, HPARAMS (written through the hparams plugin protos into the run's own event file, not a nested sub-run), and constant `ref/*` lines for the frozen baseline and the stage-1 target. `ref/*` are annotations, never measurements.
-- Image panels are gated by `TRAIN.TB_IMAGES` (default `False`; the active configs keep it off) and `TRAIN.TB_IMAGE_SAMPLES`. Only enable them explicitly when figures are needed; they never affect the reported metric or weight selection. When enabled, `viz/augment_stages` is written once at startup from the first validation crop. `pipeline/stages` and `pipeline/inference` are written at the first validation epoch from that same sample: `pipeline/stages` draws 原图 → GT RoI crop → 448 input → 11 heatmaps → UDP peaks + EPnP on the real image (not a box-and-arrow diagram); `pipeline/inference` zooms in on decoding with 11 per-channel heatmap patches, argmax / after-DARK / EPnP-reprojection markers and a per-point error bar chart. Follow the common pose-repo conventions: filled circles with index labels for GT, error-coloured marks (green <= 4 px, amber <= 12 px, red beyond) for predictions, colourbar on heatmaps. `viz/val/sampleNN` is rewritten on every validation epoch with the same fixed crops, so the step axis is the training evolution. Images come from the synthetic validation split only; never read HIL images for the panel, and never let the panel change the reported metric or pick a weight.
-- `TRAIN.TB_IMAGE_SAMPLES` must not exceed `TEST.IMAGES_PER_GPU` (the panel reuses one validation batch). Turning images off must never disable the scalar path.
-- Tag meanings are in `.cursor/agents/result-analyst.md`. The server command is in `README.md`.
+- TensorBoard writer rules, scalar tags, panel designs, image gating, and backfill/annotation details are in [tensorboard.md](../docs/knowledge/tensorboard.md). Keep `TB_KEY_TAGS` identical to `tools/export_tensorboard.py:KEY_TAGS`; a write failure warns and must not stop training; `ref/*` are annotations, never measurements. The server command and environment are in [server.md](../docs/knowledge/server.md).
 - The online probe defaults to on (`TEST.PROBE_ENABLE`). A zznet-S run sets it False and must stay False. Overrides are `TEST.PROBE_CSV` (`sunlamp/labels/sunlamp_probe400.csv`), `TEST.PROBE_FREQ` (4), and `TEST.PROBE_MIN_FREE_MB` (1024). Every N epochs, rank 0 runs it at batch 1, `no_grad`, `num_workers` 0. It writes scalar metrics to `experiments/probes/<category>/<EXP>/online_probe.csv` and TensorBoard `probe/*`. It does not save weights, predictions, or per-sample mats. Low memory or any other probe error warns and must not stop training.
 
 ### 3.1 · What a reported number means
@@ -63,16 +53,17 @@ Reported runs use `TEST.POSE_PROTOCOL: 'spnv3'`. The yacs fallback in `config/de
 
 ## 4. Method-line changes
 
-The research protocol is `docs/knowledge/research-protocol.md`; the hypothesis pool is `IDEAS.md`. A method-line change is allowed only when the task list registers the baseline, the single main variable, the expected side effect, and the veto condition.
+The research protocol is `docs/knowledge/research-protocol.md`; current evidence and status are in `docs/review.md`. A method-line experiment records its hypothesis, design, controls/ablation plan, and expected side effects in its experiment record. Exploration may design and validate a complete method with coupled changes; single-variable controls mainly serve attribution and ablation. Pre-diagnosis runs only when it clearly reduces uncertainty. A negative result is a status-tagged record, not an automatic closure; formal closing, method lock, stage advance, and launching jobs need user confirmation.
 
 - `MODE=research` opens model design: backbone (generic `vitpose_vit`), optional `MODEL.NECK`, extra heads (`heatmap_ds`, `segmentation`, `geometry` or a registered head), registered losses and inference-internal predicted region features. A new head/loss/neck/backbone is added by registering it in `nets.heads`, `nets.loss`, `nets.necks` or `nets.backbones`; the factory checks the registry name.
+- `MODE=baseline` is appropriate for data, augmentation, or optimizer changes that keep the single heatmap model (D2-A/B `LOCAL_EXPOSURE` is an example); it still enforces the strict single-model baseline checks.
 - Keep the reported evaluation path. All 11 points, the `112×112` heatmap, UDP/DARK, and plain EPnP stay; the solver receives only `TEST.HEAD ['heatmap']`. Parameter count and FLOPs may change, but Params / FLOPs / latency must be reported (`TEST.REPORT_COST` or `src/tools/cost_report.py`). `≤25M` is a target for a small-model claim, not a gate.
 - An auxiliary head may be removable at inference or may stay inside the forward pass (predicted region features). If it stays, its cost is part of the reported inference cost; say which in `notes.md`.
 - Changing the point set or the solver needs a comparable row under the original decode, or a separate row. Do not swap them inside the standard main table.
 - Changing the training budget (epochs, batch, resolution, views) needs an equal-cost control before the change is credited.
 - Protocols B (perturbed RoI) and C (predicted RoI) and the expanded solver do not exist in this tree yet. Implement one only after it is registered, and keep its numbers out of the standard main table.
 - Only synthetic ground truth may derive training-side auxiliary supervision. HIL labels, images, and statistics never enter training; test-time ground truth only scores or diagnoses offline.
-- A new protocol or a reopened direction needs its own experiment and a `notes.md` note. Existing experiments, weights, and history stay.
+- A new protocol or a reopened direction needs its own experiment and a `notes.md` note. Existing experiments, weights, and history stay; a reopened direction records why the earlier negative result may not apply.
 - Mechanism metrics (PCK@5/10/20 px and @0.02/@0.05, per-frame RMSE, J6, J6×F30) are additive diagnostics derived from `peak_error_px` / `dark_error_px`; they never change `E_q*`, `E_t*`, `E_pose*` or `F30`.
 
 ## 5. Vendored style augmentor
@@ -84,10 +75,11 @@ The research protocol is `docs/knowledge/research-protocol.md`; the hypothesis p
 `src/tools/reviewer.py` picks one frame per rotation-error band (30–60°, 60–90°, 90–150°, ≥150°) in each domain. It copies those frames unchanged into `results/reference/<EXP>/<domain>/<band>/` and writes their metrics to `results/reference/<EXP>/samples.csv`. The frames stay as stored; the tool does not draw on them.
 
 ```bash
-export PY=/opt/data/private/venvs/zz_fyp/bin/python
 $PY src/tools/reviewer.py --run <EXP>
 $PY src/tools/reviewer.py --run <EXP> --domains sunlamp
 ```
+
+Set the environment from [server.md](../docs/knowledge/server.md) §1 first.
 
 ## 7. SPEED+ categories
 

@@ -1,0 +1,105 @@
+---
+id: KB-00-003
+title: 当前状态与待决策事项（2026-12-18）
+category: 00_Index
+type: note
+status: active
+language: zh
+created: 2026-12-18
+updated: 2026-12-18
+audience: [human, agent]
+tags: [status, zznet_v1.1, D2-B, fail30, E_q, evidence-boundary]
+sources:
+  - docs/review.md
+  - README.md
+  - experiments/baseline_s/zznet-S_baseline_v1.9_d2b_261217_seed2025/metrics.csv
+  - experiments/baseline_s/zznet-S_baseline_v1.9_d2b_261217_seed2026/metrics.csv
+  - experiments/baseline_s/zznet-S_baseline_v1.9_d2b_261217_seed2027/metrics.csv
+  - results/diagnostics/d2b_confirm_261218/summary.json
+related:
+  - 00_Index/project-overview.md
+  - 05_Experiments/baseline-s.md
+  - 07_Decisions/decision-log.md
+  - 09_Paper/missing-evidence.md
+evidence_level: primary
+---
+
+# 当前状态与待决策事项（2026-12-18）
+
+> 本页是知识库入口摘要。判定以 `docs/review.md` 和磁盘上的 `experiments/<EXP>/metrics.csv` 为准；本页与 `docs/review.md` 冲突时以 review 与原始记录为准。
+
+## 结论
+
+1. **冻结基线已结项**：`zznet-S-baseline` = `zznet-S_baseline_v1_261213`（seeds 2025/2026/2027），`E_q*` 3.088° / 4.062°、`fail30` 0.964% / 1.433%；相对 Paper SPNv3-S，sunlamp 优于论文（−7.1%），lightbox 略高但统计不可分（+1.44%，t=+0.72）。
+2. **当前方法线参考版本 `zznet_v1.1`** = baseline + `noflip` + `shift`，三 seed 均值 `E_q*` 2.9423 ± 0.1173° / 3.9679 ± 0.1719°、`fail30` 0.816% / 1.230%；相对冻结基线均值 −4.7% / −2.3%，但逐 seed 方向不一致，两域仍高于 Stage-1 目标。
+3. **最新臂 D2-B（v1.9）三 seed 确认完成**：`E_q*` 2.860 ± 0.043° / 3.425 ± 0.040°、`fail30` 0.791% / 0.896%、`E_pose*` 0.06666 / 0.07721。Sunlamp 三 seed 均改善（汇总 −13.7%，CI 不含 0）；Lightbox 小幅改善但 CI 含 0（−2.8%）；干净合成退化 +5.1%；两套合成压力集三 seed 均退化（仅辅助诊断，不否决）。
+4. **2026-12-18 用户决定暂缓锁定**：保留 D2-B 记录与权重，暂不推进 Stage 5；是否锁定、切换假设、正式关闭方向均由用户确认。
+5. **方向状态**：C1/C2、N2、N3、attw/attw12、FG_LOCK、keypoints 多数路线为 `negative` / `null`；K1 为 `paused`；历史 B 线/SPNv2/SPNv3 为经验参考。
+
+## 冻结基线（3-seed reproduction）
+
+来源：`results/tables/baseline_s/zznet-S_baseline_v1_261213_seed{2025,2026,2027}/`（`model_final`，strict spnv3，reject 0）。
+
+| 域 | n | `E_q*` [deg] ↓ | `E_t*` ↓ | `E_pose*` ↓ | `fail30` ↓ | median |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| lightbox | 6,740 | **3.088 ± 0.106** | 0.01758 | 0.0715 ± 0.0029 | 0.964% | 1.39° |
+| sunlamp | 2,791 | **4.062 ± 0.090** | 0.02070 | 0.0916 ± 0.0003 | 1.433% | 2.06° |
+| synthetic（诊断） | 11,994 | 0.601 ± 0.005 | 0.00405 | 0.0145 | — | — |
+
+- Per-seed `E_q*`（2025/2026/2027）：lightbox 3.0934 / 2.9553 / 3.2151；sunlamp 4.1879 / 4.0089 / 3.9881；synthetic 0.6083 / 0.5963 / 0.5985。
+- 尾部主导均值：`>10°` 帧 3.86% / 3.75% 却贡献 42.1% / 40.9% 的 `E_q`；`>30°` 严重失效率 0.964% / 1.433%。
+- 热图集成仅诊断（不进主表）：lightbox 2.816 / sunlamp 3.725。
+
+## 方法线参考 `zznet_v1.1`（3 seeds）
+
+配置：`noflip`（`AUGMENT.DEEPAUGMENT.SKIP_GLOBAL_FLIP=True`）+ `shift`（`AUGMENT.DEEPAUGMENT.SHIFT_ONLY=False`）；记录：`experiments/baseline_s/zznet-S_baseline_v1_noflip_shift_261213_seed{2025,2026,2027}/`。
+
+| 域 | `E_q*` mean ± std (ddof=1) | `E_t*` | `E_pose*` | `fail30` pooled |
+| --- | ---: | ---: | ---: | ---: |
+| lightbox | 2.9423 ± 0.1173° | 0.01573 | 0.06709 ± 0.00246 | 0.816% (165/20220) |
+| sunlamp | 3.9679 ± 0.1719° | 0.02057 | 0.08982 ± 0.00478 | 1.230% (103/8373) |
+| synthetic | 0.5775 ± 0.0015° | 0.00388 | 0.01396 ± 0.00004 | 0.031% (11/35982) |
+
+- 逐 seed 差值 vs 同 seed 基线方向不一致：lightbox −0.2784 / +0.0909 / −0.2495°；sunlamp −0.3899 / −0.0447 / +0.1536°；synthetic 三 seed 均改善。
+- Stage-1 目标 2.80° / 3.70°、`E_pose*` 0.065 / 0.085、`fail30` 0.772% / 1.147% 均未达线。
+
+## D2-B / v1.9（3-seed confirmation）
+
+配置：`configs/active/zznet-S-d2b-surface-exposure.yaml`；训练期 Legrand surface mask 对齐 local exposure；其余同 v1.1。记录：`experiments/baseline_s/zznet-S_baseline_v1.9_d2b_261217_seed{2025,2026,2027}/`。
+
+| 臂（seed） | lightbox `E_q*` | sunlamp `E_q*` | synthetic `E_q*` | `fail30`（LB/SL/SY） | `E_pose*`（LB/SL） |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| D2-B 2025 | 2.8822° | 3.4411° | 0.6226° | 52 / 23 / 4 | 0.06571 / 0.07809 |
+| D2-B 2026 | 2.8873° | 3.3788° | 0.6039° | 55 / 25 / 5 | 0.06884 / 0.07613 |
+| D2-B 2027 | 2.8112° | 3.4540° | 0.5943° | 53 / 27 / 4 | 0.06544 / 0.07740 |
+| 3-seed mean ± std | 2.860 ± 0.043° | 3.425 ± 0.040° | 0.607 ± 0.014° | 160 / 75 / 13 pooled | 0.06666 / 0.07721 |
+
+- **Sunlamp**：三 seed 逐 seed 配对差均 <0 且 CI 不含 0（−0.357 [−0.685,−0.040] / −0.585 [−0.974,−0.232] / −0.688 [−1.100,−0.314]）；汇总 −0.543° [−0.835,−0.285]。
+- **Lightbox**：汇总 −0.082° [−0.196,+0.030]，逐 seed CI 均含 0；不可称稳定改善。
+- **Synthetic**：干净合成退化 +5.1%（+0.030° [0.018,0.041]）。
+- **压力集（辅助诊断，不否决）**：旧 2048 `overexpose_shadow` 3.948 ± 0.229° vs v1.1 3.469 ± 0.200°；新独立 2048 sets 3.528 ± 0.198° vs 2.722 ± 0.177°。
+- **结论边界**：D2-B 是单域稳健收益 + 其他条件不一致；若锁定，主表必须同时披露 Lightbox 不确定、干净合成退化、压力集退化与 HIL 已作为开发域。
+
+## 关键风险与证据边界
+
+1. **HIL 不是盲测**：Lightbox / Sunlamp 已被用于探针与 D2-B 触发确认，任何 HIL-informed 选择均属 target-domain development；HIL labels/images/statistics 从未进入训练。
+2. **GT RoI 不是全图评测**：`E_t*` 由 EPnP 从定位点解出，不是 crop 常数，但不是独立 full-image translation 指标；全图平移只在 Protocol C 评价。
+3. **均值由尾部撑起**：不能用去掉失败帧的方式倒推目标；`fail30` 是预登记严重失效事件。
+4. **单 seed 探索 vs 多 seed 确认**：方法探索用 seed 2025 判方向；正式确认才统一多 seed；`ddof=1` 用于新统计，旧表 `ddof=0` 在对比前需重算。
+5. **SHIRT 仍 sealed**：方法冻结前不推理；其结果仅支持 same-target trajectory transfer。
+6. **当前未做**：Protocol B / C、expanded solver、SHIRT 外部评测、SPEED-UE-Cube 第二目标、D2-A 多 seed、方法锁定后正式多 seed 确认（按协议统一）。
+
+## 待用户确认
+
+- 是否锁定 D2-B 为最终方法，或继续 Stage 4 迭代 / 切换主假设；
+- 若锁定，是否按协议进入 Stage 5（主表、ablation、efficiency、rescued/new failure、hard cases、negative results）；
+- 是否正式关闭/重开某些 `negative` / `paused` 方向（C1/C2、N2、N3、K1、attw、FG_LOCK、keypoints 路线等）；
+- Stage 6（Protocol B/C、SHIRT、第二目标）与论文投稿路线选择。
+
+## 相关文件
+
+- 现行完整审查：`docs/review.md`
+- 实验记录：[05_Experiments/baseline-s.md](../05_Experiments/baseline-s.md)、[05_Experiments/experiment-catalog.md](../05_Experiments/experiment-catalog.md)
+- 方向状态：[07_Decisions/closed-directions.md](../07_Decisions/closed-directions.md)
+- 证据边界：[08_Protocol/evidence-boundaries.md](../08_Protocol/evidence-boundaries.md)
+- 尚缺证据：[09_Paper/missing-evidence.md](../09_Paper/missing-evidence.md)

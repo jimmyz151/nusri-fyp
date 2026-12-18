@@ -91,7 +91,7 @@ IMAGENET_STD = np.array([0.229, 0.224, 0.225], dtype=np.float32)
 # Paths and frozen inputs
 # ---------------------------------------------------------------------------
 def repo_root():
-    return Path(__file__).resolve().parents[2]
+    return Path(__file__).resolve().parents[3]
 
 
 def part_mask_dir():

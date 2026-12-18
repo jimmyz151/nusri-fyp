@@ -1,6 +1,6 @@
 # B 线历史成绩与结论（归档）
 
-2026-12-13 归档。B 线（`zznet_baseline`，ViT-B/16）已被 zznet-S-baseline 主线取代，本文只作经验参考，不再执行。现行状态见 [README.md](../../README.md)，计划见 [TODO.md](../../TODO.md)。
+2026-12-13 归档。B 线（`zznet_baseline`，ViT-B/16）已被 zznet-S-baseline 主线取代，本文只作经验参考，不再执行。现行状态见 [README.md](../../README.md)，现行状态见 [review.md](../../docs/review.md)。
 
 ## 成绩表
 
@@ -40,7 +40,7 @@ synthetic 列是全量独立测试的 `final_pose`；SPNv2 行的 synthetic 来�
 - **以下方向为负结果，不并入默认**：v4.1（384 预训练 @448）、v4.2（GELU + eps 1e-8 + CAE p=0.05 打包）、v4.4（仅 eps 1e-8；无三域表）、v4.6_mask（出界通道 mask；训练日志只到启动，无可用指标）、v4.6_da（官方 DeepAugment 口径）、v4_rcfloat（上游 float RandConv）。
 - **v4.6_da 没有实验目录和权重**。lightbox 数字只出现在旧 B 模板注释：seed 2025 epoch 30 为 0.06616，seed 2026 epoch 28 为 0.06311，对照 baseline 的 0.06139。sunlamp 与 synthetic 为 missing。
 - **SPNv2 的 UDP、ConvNeXt、SegROI 方向均已结项/废案**。SPNv2 结果仅作历史记录。
-- **主要剩余问题**：lightbox 近 180° 翻转集中在 heatmap 到 2D keypoint 这一步，正确峰存在，argmax 选到镜像对侧峰。与弱光强相关，因果性尚未验证，事后选峰不可修复。S 线仍保留为待验证假设，对应 [TODO.md](../../TODO.md) 的 `noflip` / `keep` 对照组。
+- **主要剩余问题**：lightbox 近 180° 翻转集中在 heatmap 到 2D keypoint 这一步，正确峰存在，argmax 选到镜像对侧峰。与弱光强相关，因果性尚未验证，事后选峰不可修复。S 线仍保留为待验证假设，对应 [TODO-zznet-S-stage3_261215.md](TODO-zznet-S-stage3_261215.md) 的 `noflip` / `keep` 对照组。
 
 ## 历史分支
 

@@ -1,7 +1,7 @@
 # zznet_probe_consistency_purity_261215
 
 - 日期：2026-12-15
-- 工具：`src/tools/audit_consistency.py`；对象：合成训练集固定 512 帧（seed 20261215），只读 `synthetic/labels/train.csv` 与 Legrand 表面图，不读 HIL、不训练。
+- 工具：`src/tools/diagnostics/audit_consistency.py`；对象：合成训练集固定 512 帧（seed 20261215），只读 `synthetic/labels/train.csv` 与 Legrand 表面图，不读 HIL、不训练。
 - 原始输出：`results/diagnostics/consistency_purity_261215.json`（不入库）。
 - 定义：有效 token = 16×16 patch 内单一表面像素占比 ≥ 阈值；小面 = 全图表面积 <5% 的可见面。
 

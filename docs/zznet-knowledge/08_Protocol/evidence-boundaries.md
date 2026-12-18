@@ -1,0 +1,80 @@
+---
+id: KB-08-003
+title: 证据边界、数据职责与披露
+category: 08_Protocol
+type: protocol
+status: active
+language: zh
+created: 2026-12-18
+updated: 2026-12-18
+audience: [human, agent]
+tags: [evidence-boundary, data-roles, HIL, GT-RoI, SHIRT, disclosure, provenance]
+sources:
+  - docs/review.md
+  - docs/knowledge/research-protocol.md
+  - README.md
+  - src/AGENTS.md
+related:
+  - 09_Paper/contributions-and-claims.md
+  - 09_Paper/missing-evidence.md
+  - 03_Benchmarks/speed-plus.md
+evidence_level: primary
+---
+
+# 证据边界、数据职责与披露
+
+## 1. 六条核心边界
+
+1. **HIL 不是盲测**：原计划三次训练结束前不看 HIL，实际 1 seed 后即测 lightbox/sunlamp；此后按尾部/光照/镜像的归因属看过目标域后的探索性方向；D2-B 的 Sunlamp 结果触发 seed 2026/2027 确认，使 HIL 成为开发域。**必须持续披露**；HIL labels/images/statistics 永不进入训练。
+2. **GT RoI 不是盲的全图评测**：crop 由 11 GT keypoint 框 ×1.2 得到；target position/scale 已被 GT 归一化；`E_t*` 由 EPnP 从定位点解出，不是 crop 常数，但不是独立 full-image translation 指标；全图 translation 只在 Protocol C 评价。位姿结论同报 `E_q*`、`E_t*`、`E_pose*`。
+3. **旧稿数字/单 seed 边界**：历史附录的逐帧统计（如 30–150° 的 20.8%/19.2%、热图间距 −0.0855）是 seed 2025 单模型结论，不能当复现汇总证据；方法线探索 arm 仍以 seed 2025 筛方向；`zznet_v1.1` 已补三 seed 测试但正式确认仍待 lock 后按协议做。
+4. **反推项**：k4、head init std、augmentation params、选权规则论文未写；bias/eps B 线单变量效应 ≤1σ，解释不了与论文 1.4% 残差；这些属 assumption，不是论文事实。
+5. **均值由尾部撑起**：`>10°` 帧占 3.86%/3.75%，贡献 42.1%/40.9% `E_q`；`>30°` 是预注册 severe event（0.964%/1.433%）；不得用去掉若干帧倒推成功标准；中位数仅 1.39°/2.06°。
+6. **诊断版本与复核边界**：2026-12-14 诊断基于 v1 三 seed 基线；2026-12-15 S1 复核（`04_Diagnostics/s1-visibility.md`）更正可见性混杂与压力表 batch 标签 bug，并撤回“附件最弱→L2 转向附件”；同日 v1.1 seed 2025 重跑诊断，方向与 v1 一致但数值为单 seed；`attw/attw12` negative（历史记关闭，正式关闭需用户确认）。
+
+## 2. 数据职责（不能越界）
+
+| Data | 允许 | 禁止 |
+| --- | --- | --- |
+| Synthetic Train | 训练、synthetic auxiliary labels | HIL labels/images/stats 进入训练 |
+| Synthetic Validation | 方法开发、hyperparams、收敛、合成机制诊断 | 用训练期 1,184 切片替代全量；单靠它决定 real cross-domain |
+| Synthetic stress sets | 验证特定机制、解释模型行为 | 作为主门槛/否决权；选权重/种子/阈值；单独支持 transfer claim；为人工 highlight/shadow 优化 |
+| Lightbox/Sunlamp | 评价实际 cross-domain；披露 HIL contact | 声称 blind；进入训练；不披露 HIL-informed choices |
+| SHIRT | 方法 freeze 后独立 external validation | freeze 前推理/选择方法；训练/finetune/filter frames；跨目标/on-orbit claim |
+| SPEED-UE-Cube | 第二目标 retrain（重定义点集、baseline+method） | 当作直接迁移或与 HIL 主表混 |
+| SPE3R/PRISMA25 | 可选扩展；合法 labels 时单列 | 外推、混主表 |
+
+## 3. 已知风险清单（2026-12-18）
+
+1. **尾部主导均值**：`>10°` 3.9% 帧贡献 ~42% `E_q`；均值不稳；`zznet_v1.1` seed 2026/2027 高均值主要来自少数 `fail30`/翻转帧。
+2. **验证切片偏易**：训练期 1,184 帧比全量乐观 19–23%，验收必须全量测试。
+3. **HIL 已被看过**：见上；D2-B 已使 HIL 成为开发域。
+4. **30 轮未收敛**：ep25→30 synthetic 仍降 12.6%；论文 S/B 同预算，只影响离极限多远，不影响与论文口径对比。
+5. **D2-B 三 seed 三项不一致**：Sunlamp 稳定（−13.7%，汇总配对 CI 不含 0）；Lightbox 不显著（CI 含 0）；clean synthetic 退化 +5.1%；synthetic stress sets 退化（辅助诊断，不否决）。若锁定，主表/结论必须披露这些边界，不能把 Sunlamp 单域改善当整体收益。
+6. **Latency 未测**：多个 cost.json latency `missing`；Stage-1 latency 目标未验证；efficiency/系统级 claim 需补齐。
+7. **外部验证未做**：SHIRT sealed；第二目标未开始；full-image system（Protocol C）未实现。
+8. **Novelty 未系统检索**：所有候选 `insufficient-search`；投稿前必须补 citation chain。
+
+## 4. 披露模板（记录/论文用）
+
+```text
+- Protocol: A (GT RoI ×1.2, 448 input, 11-point heatmap, UDP/DARK, plain EPnP, single model single forward, no filtering/RANSAC/TTA; strict spnv3).
+- Training data: SPEED+ synthetic only; HIL labels/images/statistics never used in training.
+- HIL contact: Lightbox/Sunlamp were used as probes / triggered confirmation [具体 decision/date]; therefore HIL is a development domain, not a blind test.
+- Weight: model_final (30 epochs), seed(s) [list]; per-seed raw values + ddof.
+- Evidence: [experiments/.../metrics.csv or results/tables/...]; fail30 = raw angular error >30° share.
+- Missing/not done: [Protocol B/C, SHIRT, latency, second target, ...].
+- Novelty: [insufficient-search / classification with cutoff & citation chain].
+```
+
+## 5. 当前 cannot-claim 清单
+
+- ❌ “两域同时优于论文” / “beats both domains”。
+- ❌ `zznet_v1.1` 稳定两域共同改善（逐 seed 方向不一致）。
+- ❌ D2-B 整体跨域收益（仅 Sunlamp 稳健；Lightbox CI 含 0；合成/压力集退化）。
+- ❌ “研究全程未接触目标域/盲测”。
+- ❌ 附件是 competitive peak / identity cue（S2 关闭）。
+- ❌ “背面点退化/优先附件”（S1 复核已撤回）。
+- ❌ 任何 first/novel/SOTA claim（未系统检索）。
+- ❌ 全图系统/on-orbit/跨目标（Protocol C/SHIRT/第二目标未完成）。
+- ❌ `E_t*` 是独立 full-image translation 指标。

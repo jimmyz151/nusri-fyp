@@ -2,7 +2,7 @@
 
 Merged from the `keypoints` worktree, original branch `keypoints` (commit `d6cc05a`). 22 model experiments + 8 probes. Records: [experiments/line_keypoints/](../../experiments/line_keypoints/); configs: [configs/archive/line_keypoints/](../../configs/archive/line_keypoints/); per-frame results: [results/tables/line_keypoints/](../../results/tables/line_keypoints/). Weights and source were not copied; the original worktree was deleted on 2026-12-14 (including a 121M snapshot zip). Only records, configs, and results remain; rerunning this line means rewriting the code from archived configs and retraining.
 
-**Premise**: the whole line uses ViT-B/16 (~86M), above the method-line ≤25M budget. Its scores only answer "does this mechanism have signal" and cannot enter the S main table. All experiments use a single seed, train on synthetic only, and evaluate under strict spnv3.
+**Premise**: the whole line uses ViT-B/16 (~86M), above the 25M small-model reference. Model scale is reported truthfully and is not a hard method-line gate; its scores answer "does this mechanism have signal" and cannot enter the S main table directly because the backbone, scale, and recipe differ. All experiments use a single seed, train on synthetic only, and evaluate under strict spnv3. Negative results here are bounded records, not permanent vetoes.
 
 Control baseline is the B-line default `zznet_baseline` ([experiments/baseline_b/zznet_baseline](../../experiments/baseline_b/zznet_baseline/)): lightbox 0.06139 / sunlamp 0.08228 / synthetic 0.01062.
 
@@ -55,14 +55,14 @@ Records in [experiments/probes/line_keypoints/](../../experiments/probes/line_ke
 
 ## Closed routes (most important for the S line)
 
-| Route | Evidence | Implication for [IDEAS.md](../../IDEAS.md) |
+| Route | Evidence | Implication for new hypotheses |
 | --- | --- | --- |
 | Surface/part semantic auxiliary supervision (plain seg, face-level, part-level, dual-task) | v1–v5.2 none beat the B-line default; best was sunlamp-only 0.08009 | Covers MF / MP / MFP: plain multi-task regularization does not improve cross-domain localization; do not reopen alone |
 | Surface feature fusion (add / keypoint cross attention) | v2.1 +0.00084 lightbox, v2.2 +0.00270 lightbox | Lightweight precursor of N1 "keep predicted region inside inference" already failed |
 | Structure/layout prior as ranking or coarse heatmap | v6_dist, v6_layout, v8 layprior all degrade | L2 and L1 need a new falsifiable form, not just a weight change |
 | Mirror-peak reranking and single-point voting | hilcf: failure frames average only 1.69–1.79 near candidates; even GT peak choice leaves 35/19 frames >30° | L3's premise (the correct peak exists) fails on some B-line frames; diagnose on a synthetic stress set first |
 | Local high-resolution refinement (small head) | v91_resid: B 55186 params, C 45848; no stable gain on synthetic or real | Local-window-only correction does not hold |
-| Backbone swap (DINOv3 ViT-B / ViT-S, ConvNeXt) | DINOv3 best 0.05902 is at best B-line level; low backbone LR collapses | Not a method-line direction; even less worth it under the ≤25M budget |
+| Backbone swap (DINOv3 ViT-B / ViT-S, ConvNeXt) | DINOv3 best 0.05902 is at best B-line level; low backbone LR collapses | Not a drop-in gain in this recipe; report Params/FLOPs/latency truthfully if revisited, ≤25M is only a small-model subgroup condition |
 | Frozen base + LoRA instead of full finetune | v9.1.1 0.18167, v9.1.2 0.23310 | Rejected outright: frozen base degrades badly cross-domain |
 
 ## Still-useful assets

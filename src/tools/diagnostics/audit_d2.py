@@ -40,7 +40,7 @@ import _init_paths
 from config import cfg, update_config
 from dataset.transforms import build_transforms
 from dataset.transforms.local_exposure import apply_local_exposure_once
-from tools.audit_consistency import _affine_for_box, _train_box
+from tools.diagnostics.audit_consistency import _affine_for_box, _train_box
 from utils.roi import crop_resize, points_to_crop
 from utils.surface import load_surface_mask, warp_surface_mask
 

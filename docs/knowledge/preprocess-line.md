@@ -24,9 +24,9 @@ Against B-line default lightbox E_pose 0.06139, this is 0.65279, about 10× wors
 
 - Negative. Locking augmentation inside the silhouette leaves only interior appearance variation and removes the cross-domain texture diversity needed, so lightbox collapses.
 - Training synthetic validation last-epoch final_pose was 0.02 rad and did not warn of this collapse; judging by synthetic validation alone would mislead.
-- FG_LOCK is closed and does not enter the default recipe. Single seed, single domain, experience only.
-- Lesson worth keeping: real-domain performance correlates weakly with synthetic validation. Use synthetic validation and fixed synthetic stress sets as diagnostics (stress sets have no veto power), then report HIL once after method lock; do not select augmentation by stress-set or HIL tuning alone.
+- FG_LOCK is recorded as `negative` and does not enter the default recipe. Single seed, single domain, experience only; not a permanent ban on foreground-aware augmentation in other forms.
+- Lesson worth keeping: synthetic validation alone can miss a real-domain collapse. Use synthetic validation for development and convergence, synthetic stress sets to verify specific mechanisms (auxiliary diagnostics, no veto), Lightbox / Sunlamp to evaluate actual cross-domain effect, and SHIRT only after method freeze.
 
 ## Related
 
-- D2 local exposure (2026-12-17, active stage-4 hypothesis) is distinct from FG_LOCK: it keeps all background/global augmentations and only adds pair-wise local exposure on selected physical surfaces (D2-B) or area-matched random regions inside the visible body (D2-A). See `docs/IDEAS.md` D2 and `docs/TODO.md` §1; its pre-training diagnostics are `src/tools/audit_d2.py`, `diag_p5_illumination.py`, `diag_d2_stress.py`.
+- D2 local exposure (2026-12-17, stage-4 arm tested and awaiting lock decision) is distinct from FG_LOCK: it keeps all background/global augmentations and only adds pair-wise local exposure on selected physical surfaces (D2-B) or area-matched random regions inside the visible body (D2-A). See [review.md](../review.md) §阶段 4 · D2 and [research-protocol.md](research-protocol.md) §3; its pre-training diagnostics are `src/tools/diagnostics/audit_d2.py`, `diag_p5_illumination.py`, `diag_d2_stress.py`.

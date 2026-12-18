@@ -1,6 +1,6 @@
 # 诊断结果 · 2026-12-14
 
-> **版本状态（2026-12-15）**：§0–§9 为冻结基线 v1（`zznet-S_baseline_v1_261213`，seed 2025/2026/2027）的诊断快照；当前方法线版本为 `zznet_v1.1`（v1 + `noflip` + `shift`），**已按 v1.1（seed 2025）重跑对齐、固定压力集 S1/S2、近侧视与 S1 复核，结果见 [§10](#10--zznet_v11-诊断重跑2026-12-15seed-2025)**。**2026-12-15 复核更正见 [§9](#9--复核s1-诊断的可见性与标签问题2026-12-15v1-快照)：原 S1 点组诊断未按实际射线遮挡分层，且压力逐点表存在 4 帧 batch 标签复用 bug；§4 的“背面/附件”结论以 §9 为准，v1.1 复核见 §10。**
+> **版本状态（2026-12-18）**：§0–§9 为冻结基线 v1（`zznet-S_baseline_v1_261213`，seed 2025/2026/2027）的诊断快照；方法线参考版本为 `zznet_v1.1`（v1 + `noflip` + `shift`），**已按 v1.1（seed 2025）重跑对齐、固定压力集 S1/S2、近侧视与 S1 复核，结果见 [§10](#10--zznet_v11-诊断重跑2026-12-15seed-2025)**。阶段 4 最新臂 D2-B 三 seed 确认已完成、待用户决定锁定，见 [review.md](../review.md) §阶段 4。**2026-12-15 复核更正见 [§9](#9--复核s1-诊断的可见性与标签问题2026-12-15v1-快照)：原 S1 点组诊断未按实际射线遮挡分层，且压力逐点表存在 4 帧 batch 标签复用 bug；§4 的“背面/附件”结论以 §9 为准，v1.1 复核见 §10。**
 
 固定对照：`zznet-S_baseline_v1_261213` 三 seed 的 `model_final.pth.tar`，不重训。
 评测口径：strict spnv3，GT RoI ×1.2，448 输入，11 点全用，Huang UDP + DARK，plain EPnP，不筛点、不拒识、不 RANSAC。
@@ -10,38 +10,36 @@
 
 | 文件 | 作用 |
 | --- | --- |
-| `src/tools/diag_lib.py` | 裁剪/投影、可见性、部件映射、固定压力条件、峰值解码、模型加载 |
-| `src/tools/diag_align.py` | 任务 1：CAE/裁剪/关键点/分割标签空间对齐与面点拓扑 |
-| `src/tools/diag_stress.py` | 任务 2：冻结压力集 manifest |
-| `src/tools/diag_s1_existing.py` | S1：复用三 seed 已有 `.mat` 的全量干净合成结果 |
-| `src/tools/diag_s1.py` | S1：固定压力集上的逐点、PCK、候选峰、F30；`--stage paired` 复用同一 CSV 做逐帧配对 |
-| `src/tools/diag_s2.py` | S2：附件/等面积机身/背景遮挡 × 压力条件，竞争峰、对称伙伴、身份混淆、F30 |
-| `src/tools/diag_report.py` | 汇总 JSON 为表格 |
-| `src/tools/diag_nearside.py` | 近侧视失效复核：全量干净 `.mat` 分层 + 固定 2,048 帧 `overexpose_shadow` 压力复核 |
+| `src/tools/diagnostics/diag_lib.py` | 裁剪/投影、可见性、部件映射、固定压力条件、峰值解码、模型加载 |
+| `src/tools/diagnostics/diag_align.py` | 任务 1：CAE/裁剪/关键点/分割标签空间对齐与面点拓扑 |
+| `src/tools/diagnostics/diag_stress.py` | 任务 2：冻结压力集 manifest |
+| `src/tools/diagnostics/diag_s1_existing.py` | S1：复用三 seed 已有 `.mat` 的全量干净合成结果 |
+| `src/tools/diagnostics/diag_s1.py` | S1：固定压力集上的逐点、PCK、候选峰、F30；`--stage paired` 复用同一 CSV 做逐帧配对 |
+| `src/tools/diagnostics/diag_s2.py` | S2：附件/等面积机身/背景遮挡 × 压力条件，竞争峰、对称伙伴、身份混淆、F30 |
+| `src/tools/diagnostics/diag_report.py` | 汇总 JSON 为表格 |
+| `src/tools/diagnostics/diag_nearside.py` | 近侧视失效复核：全量干净 `.mat` 分层 + 固定 2,048 帧 `overexpose_shadow` 压力复核 |
 
 原始结果在 `results/diagnostics/`（不入库）；本文只引用已落盘数字。
 
-复现命令（GPU 0/1；`CUDA_VISIBLE_DEVICES` 与 `--device` 要一致）：
+复现命令（GPU 0/1；`CUDA_VISIBLE_DEVICES` 与 `--device` 要一致）。环境变量统一按 [server.md](../knowledge/server.md) §1 设置（本处仅需额外把 `$PWD/src/tools/diagnostics` 加入 `PYTHONPATH`）：
 
 ```bash
 cd /opt/data/private/zznet
-export PY=/opt/data/private/venvs/zz_fyp/bin/python
-unset LD_LIBRARY_PATH
-export PYTHONPATH="$PWD/src:$PWD/src/tools:$PWD/src/style-augmentation-master/style-augmentation-master"
-export MPLCONFIGDIR=/tmp/mpl
+export PYTHONPATH="$PWD/src:$PWD/src/tools/diagnostics:$PWD/src/style-augmentation-master/style-augmentation-master"
+# 其余环境变量见 docs/knowledge/server.md §1（PY、unset LD_LIBRARY_PATH、CUDA_VISIBLE_DEVICES、MPLCONFIGDIR）
 
-$PY src/tools/diag_align.py --frames 200 --device cuda:0
-$PY src/tools/diag_stress.py build --frames 512
-$PY src/tools/diag_s1_existing.py
-for s in 2025 2026 2027; do $PY src/tools/diag_s1.py --seed $s --device cuda:0; done
-for s in 2025 2026 2027; do $PY src/tools/diag_s1.py --stage paired --seed $s; done
-for s in 2025 2026 2027; do $PY src/tools/diag_s2.py --seed $s --device cuda:0; done  # clean, overexpose_shadow, blur
-$PY src/tools/diag_report.py
+$PY src/tools/diagnostics/diag_align.py --frames 200 --device cuda:0
+$PY src/tools/diagnostics/diag_stress.py build --frames 512
+$PY src/tools/diagnostics/diag_s1_existing.py
+for s in 2025 2026 2027; do $PY src/tools/diagnostics/diag_s1.py --seed $s --device cuda:0; done
+for s in 2025 2026 2027; do $PY src/tools/diagnostics/diag_s1.py --stage paired --seed $s; done
+for s in 2025 2026 2027; do $PY src/tools/diagnostics/diag_s2.py --seed $s --device cuda:0; done  # clean, overexpose_shadow, blur
+$PY src/tools/diagnostics/diag_report.py
 
 # 近侧视失效复核（CPU 全量干净 + 固定 2,048 帧压力集）
-$PY src/tools/diag_nearside.py clean --seeds 2025 2026 2027
-$PY src/tools/diag_nearside.py manifest --frames 2048 --manifest-seed 20261215
-CUDA_VISIBLE_DEVICES=1 $PY src/tools/diag_nearside.py stress --seeds 2025 2026 2027 \
+$PY src/tools/diagnostics/diag_nearside.py clean --seeds 2025 2026 2027
+$PY src/tools/diagnostics/diag_nearside.py manifest --frames 2048 --manifest-seed 20261215
+CUDA_VISIBLE_DEVICES=1 $PY src/tools/diagnostics/diag_nearside.py stress --seeds 2025 2026 2027 \
   --condition overexpose_shadow --frames 2048 --batch-frames 8 --device cuda:0
 ```
 
@@ -303,7 +301,7 @@ B 段结论：
 - 对称伙伴只在目标为 8/9 时可解释（`77.4%`），10 号天线的镜面映射指向机身角点（`0.22 m`），其对称响应比被标为无效、未用于结论。
 - 压力集 512 帧是固定随机子集，不是分层抽样；clean 组均值与全量有抽样差，本文已分开报告。三 seed 结果用于确认方向，不把 512 帧当成全量。
 - 分割 mask 的关键点单像素类别一致率只有 73.3%，边界内缩 7–10 px；任何把 mask 当逐像素监督的方法都应使用连通域/邻域，不应在关键点上取单像素标签。
-- CAE option 8 的位移随权重扰动变化（0.3–4.8 px），本审计只测了有限抽样；它不是坐标 bug，但如果要归因训练监督，应把 `SHIFT_ONLY=False` 作为单变量对照（TODO 已列的 `shift` arm）。
+- CAE option 8 的位移随权重扰动变化（0.3–4.8 px），本审计只测了有限抽样；它不是坐标 bug，但如果要归因训练监督，应把 `SHIFT_ONLY=False` 作为单变量对照（已实验的 `shift` arm）。
 - HIL 未在本轮重新推理；本文所有数字来自合成验证集与已有三 seed 结果。
 
 ## 8 · 补充诊断：近侧视失效复核（2026-12-14 晚）
@@ -319,7 +317,7 @@ B 段结论：
 
 ## 9 · 复核：S1 诊断的可见性与标签问题（2026-12-15，v1 快照）
 
-代码 `src/tools/diag_s1_recheck.py`；原始输出 `results/diagnostics/s1_recheck/analysis.json`（不入库）。复核对象是原 S1 诊断使用的 v1 三 seed 基线（11,994 帧/seed 的全量干净 `.mat` 与固定 512 帧压力逐点表），另用 `zznet_v1.1` seed 2025 全量干净 `.mat` 作单模型侧证。只读已有权重与结果，未重训、未重跑 HIL、未改评测协议。
+代码 `src/tools/diagnostics/diag_s1_recheck.py`；原始输出 `results/diagnostics/s1_recheck/analysis.json`（不入库）。复核对象是原 S1 诊断使用的 v1 三 seed 基线（11,994 帧/seed 的全量干净 `.mat` 与固定 512 帧压力逐点表），另用 `zznet_v1.1` seed 2025 全量干净 `.mat` 作单模型侧证。只读已有权重与结果，未重训、未重跑 HIL、未改评测协议。
 
 ### 9.1 策略问题
 
@@ -354,21 +352,21 @@ B 段结论：
 对象：`zznet_v1.1` = 冻结基线 v1 + `noflip`（`SKIP_GLOBAL_FLIP=True`）+ `shift`（`SHIFT_ONLY=False`），权重 `checkpoints/zznet-S_baseline_v1_noflip_shift_261213_seed2025/model_final.pth.tar`；单模型（seed 2025，阶段 3 方向结果）。协议、固定压力集 manifest 与评测口径均未改，旧 v1 结果保留不动；v1.1 输出在 `results/diagnostics/*_v11/`。复现命令（GPU 0；`--arm noflip_shift`）：
 
 ```bash
-$PY src/tools/diag_align.py --frames 200 --arm noflip_shift --out results/diagnostics/alignment_v11
-$PY src/tools/diag_s1.py --seed 2025 --arm noflip_shift --out results/diagnostics/s1_v11
-$PY src/tools/diag_s1.py --stage paired --seed 2025 --out results/diagnostics/s1_v11
-$PY src/tools/diag_s2.py --seed 2025 --arm noflip_shift --out results/diagnostics/s2_v11
-$PY src/tools/diag_nearside.py clean --seeds 2025 --arm noflip_shift --out results/diagnostics/nearside_v11
-$PY src/tools/diag_nearside.py stress --seeds 2025 --arm noflip_shift \
+$PY src/tools/diagnostics/diag_align.py --frames 200 --arm noflip_shift --out results/diagnostics/alignment_v11
+$PY src/tools/diagnostics/diag_s1.py --seed 2025 --arm noflip_shift --out results/diagnostics/s1_v11
+$PY src/tools/diagnostics/diag_s1.py --stage paired --seed 2025 --out results/diagnostics/s1_v11
+$PY src/tools/diagnostics/diag_s2.py --seed 2025 --arm noflip_shift --out results/diagnostics/s2_v11
+$PY src/tools/diagnostics/diag_nearside.py clean --seeds 2025 --arm noflip_shift --out results/diagnostics/nearside_v11
+$PY src/tools/diagnostics/diag_nearside.py stress --seeds 2025 --arm noflip_shift \
   --manifest results/diagnostics/nearside_stress/manifest.json \
   --condition overexpose_shadow --frames 2048 --device cuda:0 --out results/diagnostics/nearside_stress_v11
-$PY src/tools/diag_s1_recheck.py --arm noflip_shift --seeds 2025 \
+$PY src/tools/diagnostics/diag_s1_recheck.py --arm noflip_shift --seeds 2025 \
   --s1 results/diagnostics/s1_v11 --out results/diagnostics/s1_recheck_v11  # 复用 full_clean_meta.npz
-$PY src/tools/diag_report.py --s1 results/diagnostics/s1_v11 --s2 results/diagnostics/s2_v11 \
+$PY src/tools/diagnostics/diag_report.py --s1 results/diagnostics/s1_v11 --s2 results/diagnostics/s2_v11 \
   --align results/diagnostics/alignment_v11 --out results/diagnostics/tables_v11.md
 ```
 
-- 阶段 4 研究臂已注册到 `src/tools/diag_lib.py`：`--arm n2a_mdfuse`（v1.4）、`--arm n3a_msfuse`（v1.5 修订；别名 `n2a` / `n3a`）。`load_config` 按各自 `configs/active/` 配置与其 `EXP_NAME` 模板（seed 2025）构建，`load_model` 以 strict 加载 `checkpoints/<EXP_NAME>/model_final.pth.tar`；固定合成压力集只读合成验证集，不读 HIL。权重未产出前不会加载或启动评测。
+- 阶段 4 研究臂已注册到 `src/tools/diagnostics/diag_lib.py`：`--arm n2a_mdfuse`（v1.4）、`--arm n3a_msfuse`（v1.5 修订；别名 `n2a` / `n3a`）。`load_config` 按各自 `configs/active/` 配置与其 `EXP_NAME` 模板（seed 2025）构建，`load_model` 以 strict 加载 `checkpoints/<EXP_NAME>/model_final.pth.tar`；固定合成压力集只读合成验证集，不读 HIL。权重未产出前不会加载或启动评测。
 
 - **对齐（§2 复核）**：裁剪往返 `2.54e-13 px`、UDP 热图往返 `8.04e-14 px`、harness 与数据集裁剪差 `1 LSB`，与 v1 一致；分割/面拓扑不变。**CAE 位移改变**：option 8 相位位移中位数 `0.18 px`（v1 的 shift-only 为 `3.57 px`），随机 option 中位数 `0.07 px`（v1 `0.12 px`，均值受 flip 离群影响从 `33.3 px` 降到 `0.18 px`）；`SKIP_GLOBAL_FLIP=True` 使全局翻转实际触发率为 0。这确认 v1.1 的两个增强变量按预期生效。
 - **S1 全量干净（11,994 帧，seed 2025，射线遮挡分层）**：近侧板/远侧板/附件原始 DARK `1.422 / 1.840 / 1.861 px`；射线可见 `1.333 / 1.428 / 1.641 px`；射线遮挡 `3.602 / 2.461 / 3.107 px`；遮挡占比 `3.9% / 39.9% / 15.0%`。逐帧配对远−近原始 `+0.418 px [0.390,0.450]`、射线可见 `+0.088 px [0.058,0.123]`；附件−近侧板原始 `+0.439 [0.391,0.500]`、射线可见 `+0.312 [0.266,0.370]`；遮挡点占 `>10 px` 点的 `51.6%`、总误差 `31.6%`。方向与 §9 的 v1 三 seed 一致（数值为单 seed，不能直接与三 seed 均值逐位比较）。
@@ -381,12 +379,113 @@ $PY src/tools/diag_report.py --s1 results/diagnostics/s1_v11 --s2 results/diagno
 
 对象：阶段 4 主假设 D2-A（随机区域）与 D2-B（真实表面）的 512 帧审计、P5 冻结 v1.1 光照敏感性诊断与独立压力集 manifest；未启动训练、未读取 HIL、未改已有实验。修正后：高光多边形生成 `(offset + 0.5) * 448`；软掩码重叠按逐像素 `np.maximum(weights_sum, 1.0)` 归一化；阴影像素级取 min、高光取 max（保留 `DIRECTION_RAMP` 空间权重）；关键点区分原始损坏与 D2 新增损坏，局部梯度用二维空间梯度；P5 使用实际 `n_dark_gt10` 并加入完整 v1.1 增强、完整增强+D2-A、完整增强+D2-B 对照；near_side 与 `edge_angle >= 85°` 分开报告，`F30 ≤6` 期望目标对应后者。
 
-- **工具**：`src/tools/audit_d2.py`、`src/tools/diag_p5_illumination.py`、`src/tools/diag_d2_stress.py`；`diag_lib.py` 已注册 `--arm d2a` / `--arm d2b`。
+- **工具**：`src/tools/diagnostics/audit_d2.py`、`src/tools/diagnostics/diag_p5_illumination.py`、`src/tools/diagnostics/diag_d2_stress.py`；`diag_lib.py` 已注册 `--arm d2a` / `--arm d2b`。
 - **审计（`results/diagnostics/d2_audit/audit.json`，512 帧）**：触发 151/512 = `29.49%`；关闭路径存在性通过，支撑外像素改动最大 `0`，同 seed 复现 `16/16`；A/B 触发、区域数、角色、曝光参数不匹配均为 `0`；扰动面积逐像素匹配 `151/151`。加权面积 `weighted_area_px` A `32543.95` / B `32486.38`（中位绝对差 `85.69 px`）；支撑内绝对亮度变化 A `0.1342` / B `0.1434`，整图绝对亮度变化 A `0.0337` / B `0.0349`；机身外软权重占比 A `3.56%` / B `3.46%`；饱和率 A `1.71%` / B `1.62%`，欠曝率 A `42.96%` / B `42.94%`，梯度能量保留率 A `1.109` / B `1.104`；关键点原始损坏均值 A/B 均 `1.901`，D2 新增损坏 A `1.497` / B `1.020`（新增梯度损坏 A `1.642` / B `1.172`）。区域形态：紧致度 A `0.413` / B `0.487`，连通域 A `1.55` / B `1.00`，solidity A `0.773` / B `0.978`。
 - **P5（`results/diagnostics/p5_illumination/summary.json`，512 帧，冻结 v1.1 seed 2025，strict spnv3）**：clean `E_q*` `0.514°`/F30 `0`/`n_dark_gt10` `20`；clean+D2-B `surface_both` `0.631°`/F30 `0`/`n_dark_gt10` `35`，clean+D2-A `random_both` `0.983°`/F30 `1`/`n_dark_gt10` `61`。完整 v1.1 增强 `train_aug` `E_q*` `5.613°`/F30 `20`/`n_dark_gt10` `657`；`train_aug+D2-A` `14.514°`/F30 `59`/`n_dark_gt10` `1340`；`train_aug+D2-B` `10.080°`/F30 `36`/`n_dark_gt10` `838`。未扰动关键点逐帧 `DARK` 误差差（相对各自 base）：clean+D2-B `+0.151 px [0.110,0.194]`、clean+D2-A `+0.615 px [0.144,1.522]`；`train_aug+D2-A` `+16.01 px [11.05,21.23]`、`train_aug+D2-B` `+6.02 px [2.41,9.89]`；同一完整增强下 D2-B−D2-A `−9.99 px [−14.80,−5.45]`。P5 是冻结 v1.1 对 D2 扰动的敏感性诊断，不是训练后收益证据。
 - **独立压力集（`results/diagnostics/d2_independent_stress/manifest.json`）**：2048 帧；排除既有 512 帧与 2048 帧 manifest 共 `2472` 行；高光覆盖率均值 `6.87%`（中位 `6.63%`，min `0.15%`，max `16.09%`，nonzero `2048/2048`），阴影覆盖率均值 `15.77%`（范围 `9.63%–23.48%`）；多边形中心 `(x,y)` 均值 `(225.4, 222.7)` px（接近 crop 中心 224）。源 CSV sha256 `40f8e8de…aadb2`。
-- **压力集用途（2026-12-18 更新）**：两套压力集（既有 2048 `overexpose_shadow` 与新独立 2048 polygon/ellipse）初始预登记为方向一致性筛选，但用户于 2026-12-18 决定取消其强制否决权，保留为辅助诊断工具；方法筛选以合成验证集为主，研究目标是跨域泛化，不朝优化人工高光/阴影分布方向发展。`fail30 ≤20`、`edge_angle >= 85°` 掠射 `fail30 ≤6` 保留为期望目标，不作为主门槛；不用于选权/选种子/调阈值。证据：`results/diagnostics/d2_audit/audit.json`、`results/diagnostics/p5_illumination/summary.json`、`results/diagnostics/d2_independent_stress/manifest.json`。
+- **压力集用途（2026-12-18 更新）**：两套压力集（既有 2048 `overexpose_shadow` 与新独立 2048 polygon/ellipse）初始预登记为方向一致性筛选，但用户于 2026-12-18 决定取消其强制否决权，保留为验证特定失效机制、解释模型行为的辅助诊断工具；合成验证集用于方法开发与合成机制诊断，Lightbox / Sunlamp 用于评价实际跨域效果，SHIRT 是方法冻结后的独立外部验证（见 `docs/knowledge/research-protocol.md` §3）；研究目标是跨域泛化，不朝优化人工高光/阴影分布方向发展。`fail30 ≤20`、`edge_angle >= 85°` 掠射 `fail30 ≤6` 保留为期望目标，不作为主门槛；不用于选权/选种子/调阈值。证据：`results/diagnostics/d2_audit/audit.json`、`results/diagnostics/p5_illumination/summary.json`、`results/diagnostics/d2_independent_stress/manifest.json`。
 - **训练后压力集辅助诊断（2026-12-18，`results/diagnostics/d2_stress_eval/summary.json`）**：既有 2048 `overexpose_shadow` 上 v1.1 seed 2025 / D2-A / D2-B 的 `E_q*` 为 3.632 / 2.830 / 3.686°，F30 为 27 / 18 / 39（`edge_angle>=85°` F30 9 / 8 / 13；near_side F30 5 / 7 / 12）；新独立 2048 上 `E_q*` 为 2.667 / 1.600 / 3.357°，F30 20 / 5 / 25（`edge_angle>=85°` F30 5 / 3 / 7；near_side F30 4 / 3 / 7）。D2-A 两套均改善，D2-B 两套均变差（均仅作辅助诊断，不作否决）；D2-B 相对 D2-A 在既有/新压力集 `E_q*` 分别 +0.856° [+0.516,+1.225]、+1.757° [+1.389,+2.154]。三域全量：synthetic `E_q*` 0.5787 / 0.6459 / 0.6226°；lightbox 2.8151 / 3.1912 / 2.8822°，F30 50 / 66 / 52；sunlamp 3.7980 / 3.3857 / 3.4411°，F30 29 / 34 / 23（D2-A/B 相对 v1.1 逐帧配对区间见 `docs/review.md`）。
 - **v1.1 三 seed 压力集补测（2026-12-18，`results/diagnostics/d2_stress_eval_seed{2026,2027}/summary.json`）**：补齐 seed 2026/2027 后，v1.1 既有 2048 `overexpose_shadow` 集 `E_q*` 为 `3.632 / 3.528 / 3.246°`（均值 3.469 ± 0.200，ddof=1），F30 `27 / 27 / 25`，`edge_angle>=85°` F30 `9 / 7 / 7`，near_side F30 `5 / 7 / 5`；新独立 2048 集 `E_q*` 为 `2.667 / 2.919 / 2.579°`（均值 2.722 ± 0.177），F30 `20 / 21 / 20`，`edge_angle>=85°` F30 `5 / 5 / 5`，near_side F30 `4 / 4 / 4`。按 v1.1 三 seed 看，D2-A 两套压力集仍全部优于三个 seed：既有集 −0.802 / −0.698 / −0.416°、新集 −1.067 / −1.319 / −0.978°（配对 bootstrap CI 均不含 0）；D2-B 两套均劣于 v1.1 三个 seed 的均值，既有集 +0.216°、新集 +0.635°，新集对三个 seed 的配对 CI 均 >0，旧集相对 seed 2027 显著更差（+0.441° [0.079,0.832]），对 seed 2025/2026 为 +0.054° [−0.252,0.384] / +0.159° [−0.274,0.594]。该事实保留为辅助诊断，不再作为否决依据；D2-A 压力集优势在 v1.1 全部三个 seed 上均成立。
-- **压力集重新审视：表面掩码对齐压力条件（2026-12-18，`src/tools/diag_d2_surface_stress.py`，`results/diagnostics/d2_surface_stress/`）**：因 D2-B seed 2025 在 Sunlamp 明显改善（3.441° / F30 23 / `E_pose*` 0.07809）却未在两套原压力集体现，按用户确认补做物理表面掩码对齐的压力集。同一 2,048 帧、强制触发、D2 配置参数范围，两种条件：`surface_aligned_exposure`（验证集 Legrand 掩码上的 D2-B 式曝光）与 `random_aligned_exposure`（配对随机区域）。结果：`surface_aligned_exposure` 上 v1.1 s2025/2026/2027 `E_q*` 为 `0.643 / 0.668 / 0.649°`，D2-A `0.643°`，D2-B `0.639°`（相对 v1.1 s2025 −0.004° [−0.040,+0.052]，F30 各臂 0–1，`edge_angle>=85°` 与 near_side F30 均为 0）；`random_aligned_exposure` 上 v1.1 为 `0.795 / 0.787 / 0.772°`，D2-A `0.648°`（−0.147° [−0.194,−0.084]），D2-B `0.846°`（+0.050° [0.011,0.106]）。判读：掩码对齐的表面曝光在合成验证集上扰动较温和、三臂差异小；随机区域条件仍复现“D2-A 好、D2-B 差”的方向。**“原压力集未用物理表面掩码”不足以解释 D2-B 的 Sunlamp 改善，重新审视后仍不能预测 Sunlamp**，该不一致已如实记录；不据此修改配方或阈值。
+- **压力集重新审视：表面掩码对齐压力条件（2026-12-18，`src/tools/diagnostics/diag_d2_surface_stress.py`，`results/diagnostics/d2_surface_stress/`）**：因 D2-B seed 2025 在 Sunlamp 明显改善（3.441° / F30 23 / `E_pose*` 0.07809）却未在两套原压力集体现，按用户确认补做物理表面掩码对齐的压力集。同一 2,048 帧、强制触发、D2 配置参数范围，两种条件：`surface_aligned_exposure`（验证集 Legrand 掩码上的 D2-B 式曝光）与 `random_aligned_exposure`（配对随机区域）。结果：`surface_aligned_exposure` 上 v1.1 s2025/2026/2027 `E_q*` 为 `0.643 / 0.668 / 0.649°`，D2-A `0.643°`，D2-B `0.639°`（相对 v1.1 s2025 −0.004° [−0.040,+0.052]，F30 各臂 0–1，`edge_angle>=85°` 与 near_side F30 均为 0）；`random_aligned_exposure` 上 v1.1 为 `0.795 / 0.787 / 0.772°`，D2-A `0.648°`（−0.147° [−0.194,−0.084]），D2-B `0.846°`（+0.050° [0.011,0.106]）。判读：掩码对齐的表面曝光在合成验证集上扰动较温和、三臂差异小；随机区域条件仍复现“D2-A 好、D2-B 差”的方向。**“原压力集未用物理表面掩码”不足以解释 D2-B 的 Sunlamp 改善，重新审视后仍不能预测 Sunlamp**，该不一致已如实记录；不据此修改配方或阈值。
 - **D2-B 三 seed 确认（2026-12-18 完成，`results/diagnostics/d2b_confirm_261218/summary.json`）**：seed 2026/2027 同配置补训并完成三域全量 + 两套压力集测试。三 seed 均值（std ddof=1）：lightbox `E_q*` 2.860 ± 0.043°（相对 v1.1 三 seed 2.9423°，汇总配对差 −0.082° [−0.196,+0.030]）、sunlamp 3.425 ± 0.040°（vs 3.9679°，−0.543° [−0.835,−0.285]）、synthetic 0.607 ± 0.014°（vs 0.5775°，+0.030° [0.018,0.041]）。逐 seed Sunlamp 配对差 −0.357 [−0.685,−0.040] / −0.585 [−0.974,−0.232] / −0.688 [−1.100,−0.314]（三 seed 均 <0 且 CI 不含 0）；Lightbox 逐 seed +0.067 [−0.128,0.262] / −0.159 [−0.341,0.016] / −0.154 [−0.350,0.042]（CI 均含 0）。合并 F30：lightbox 160/20220=0.791%（v1.1 0.816%）、sunlamp 75/8373=0.896%（v1.1 1.230%）、synthetic 13/35982=0.036%（v1.1 0.031%）。`E_pose*` 均值 lightbox 0.06666（v1.1 0.06709）、sunlamp 0.07721（v1.1 0.08982）；`E_t*` lightbox 0.01674（v1.1 0.01573）、sunlamp 0.01743（v1.1 0.02057）。两套压力集三 seed 均退化（旧 3.948 ± 0.229° vs 3.469 ± 0.200°，F30 112 vs 79；新 3.528 ± 0.198° vs 2.722 ± 0.177°，F30 84 vs 61；仅作辅助诊断，不否决）。2026-12-18 用户决定暂缓锁定决定，保留记录与权重，暂不推进阶段 5。
+
+## 12 · P7 Patch-phase 空间敏感性诊断（2026-12-18，已执行）
+
+对象：冻结 `zznet_v1.1`（`arm=noflip_shift`，seed 2025，`checkpoints/zznet-S_baseline_v1_noflip_shift_261213_seed2025/model_final.pth.tar`，sha256 `fd53d109…112ea`），合成验证集 512 帧分层子集（`subset_seed=20261218`，manifest 已先冻结），每帧 41 个唯一平移（水平/垂直 −8..8、±16 轴、±8 对角），共 20,992 次等价前向、230,912 个关键点观测。仅诊断：不改模型、Head、损失、训练配方、spnv3、11 点、UDP/DARK、plain EPnP、协议 A、已报告表格；未读 HIL/SHIRT，不据结果选权/阈值/结构，不自动立项或推进阶段。
+
+### 12.1 方法
+
+- 480×480 上下文以 GT RoI ×1.2 的 448 仿射为基准直接从原图单次仿射采样（四周各多 16 px，保持像素尺度）；448 窗口起点 `(16−dx, 16−dy)`，目标位移 `p_gt^δ=p_gt^0+δ`，预测还原 `p_restore^δ=p_pred^δ−δ`，EPnP 始终用全部 11 点、plain `solvePnP`，无过滤/拒绝/RANSAC。`delta=0` 不取 448 重采样，也不用 roll/额外反射填充。
+- Full=512 帧（沿用原图边界处理）；Interior=480 上下文完全在原图内且所有平移下 GT 距 448 窗口边界 ≥8 px（因 ×1.2 RoI 本身最小边界余量约 37 px，512 帧均满足关键点边界条件；Interior 345 帧，即上下文不越界的帧）。
+- 理想量化对照：现有 `HeatmapGenerator`（UDP、sigma=2、112 分辨率、448 输入）对相同 GT/41 平移生成理想热图，用完全相同的 argmax 与 DARK 解码；不调用模型前向。
+- 统计：按原始图像 filename 做帧级配对 bootstrap（10,000 次，同帧 41 平移×11 点整体保留，先帧级聚合再重采样）；13 项主要比较预登记在 `manifest.json` 并做 Holm 校正；次要相位比较未做 Holm，仅作探索性描述。分层报告包括 11 个关键点、0–3/4–7/8–10 组、16 px Patch 相位、普通/近侧视、基线误差 ≤5/5–10/>10 px、Full/Interior、尺度与距离四分位，以及主分析设计加权总体。
+
+Smoke test（16 帧，`results/diagnostics/p7_patch_phase_smoke/smoke_report.json`，通过）：`delta=0` 裁剪与原始 clean 裁剪最大差 1 LSB（均值 `9.56e-5`，差异像素比例 `9.56e-5`，来自 OpenCV `warpAffine` 两个仿射的定点亚像素舍入；仿射关系误差 `2.2e-16`）；坐标闭环误差 `3.4e-13 px`；clean vs `delta=0` 原始峰坐标差 0、DARK 差 `0.00498 px`（batch 1 vs batch 16 浮点差异）；与标准 `solve_pose_from_heatmaps` 的 DARK 坐标差 `1.93e-5 px`、EPnP 姿态差 `7.04e-6°`；无 NaN/Inf；41 平移唯一；11 点全用；0 次 PnP 失败。
+
+### 12.2 总体与边界
+
+| 子集 | 帧/预测/观测 | DARK E_loc 均值/中位/P95 | Argmax E_loc 均值 | DARK E_shift | Argmax E_shift | E_q* 均值 | fail30 | PnP 失败 | J6 | 重投影 px |
+| --- | ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Full | 512 / 20,992 / 230,912 | **1.587 / 1.144 / 4.182** | 2.342 | **0.716** | 1.681 | 0.528° | 0/20,992 | 0 | 1/20,992 | 2.869 |
+| Interior | 345 / 14,145 / 155,595 | 1.343 / 1.040 / 3.418 | 2.143 | 0.657 | 1.635 | 0.420° | 0/14,145 | 0 | 0 | 1.514 |
+| Full 设计加权 | 512 帧 | 1.578 | 2.334 | 0.714 | 1.676 | 0.525° | 0 | 0 | 0.0048% | — |
+
+- Full PCK@5/10/20（DARK）`96.59% / 99.27% / 99.88%`；单点 >10 px `0.728%`；J6 唯一事件为 `img005362.jpg` 的 `(0,-16)` 平移（7 点 >10 px，`E_q*=29.70°`，未达 fail30）。fail30 为空，仅作低频辅助描述，统计能力有限。
+- 边界记录：上下文越界帧 `167/512=32.6%`；关键点出 448 窗口 `0/230,912`；关键点距窗口边界 <8 px 也为 0。**Full 与 Interior 的差异受目标尺度/距离强烈混杂**：Interior 平均 `size_px=491`、距离 `7.27 m`；上下文越界帧平均 `978 px`、`3.89 m`（`overall.boundary.composition`）；越界帧 DARK E_loc 2.090 vs Interior 1.343（描述性差 +0.747 px，CI [0.537,0.987]），但这是大目标/近目标更难，不是纯边界效应。
+- `E_t*` 归一化平移均值 0.00377（Full）/0.00268（Interior）；`E_pose*` 0.01298 / 0.01001；平移相对 `delta=0` 的预测旋转距离均值 0.241°（Full）/0.210°（Interior）。
+- 分层：DARK E_loc 随关键点不同 1.433（点 6）–1.792（点 10）px，附件 8/9/10 为 1.732/1.626/1.792、角点 0 为 1.754；基线误差 ≤5 px（223,409 观测）/5–10 px（5,822）/`>10 px`（1,681）的 DARK E_loc 分别 1.362/6.353/14.960 px、E_shift 分别 0.676/1.718/2.520 px；尺度四分位 0→3 E_loc 1.503/1.241/1.399/2.197 px、E_shift 0.657/0.640/0.685/0.880 px；近侧视 25 帧 E_loc 2.302、E_shift 0.944、`E_q*` 0.767°（普通视角 1.550/0.704/0.516°），近侧视 fail30=0、J6=0。
+
+### 12.3 平移与量化对照（核心）
+
+| 平移组 | DARK E_shift | Argmax E_shift | 理想 DARK E_shift | 理想 Argmax E_shift | ΔE_loc (DARK) |
+| --- | ---: | ---: | ---: | ---: | --- |
+| 轴 ±1 | 0.329 | 1.666 | 0.00013 | 1.508 | +0.0052 [−0.0004, 0.0113] |
+| 轴 ±4 | 0.760 | 1.178 | 0.000009 | 0.051 | +0.0145 [−0.0004, 0.0301] |
+| 轴 ±8 | 0.950 | 1.375 | 0.000011 | 0.101 | +0.0193 [−0.0029, 0.0426] |
+| 轴 ±16 | 0.299 | 0.482 | 0.00074 | 0.202 | +0.0247 [0.0014, 0.0657] |
+| 对角 ±8,±8 | 1.119 | 1.631 | 0.000017 | 0.170 | +0.0170 [−0.0132, 0.0487] |
+
+- **实际 DARK 空间波动显著超出热图量化/解码对照**：Full 实际 DARK E_shift `0.716 px` vs 理想 DARK `0.000165 px`，差值 `+0.714 [0.690, 0.739]`（Holm `p=0.0013`）；±1/±4/±8/±16 的 `actual−ideal` DARK E_shift 均显著（Holm `p=0.0013`），`E_loc` 的 actual−ideal DARK 差值 `+1.578 [1.492, 1.673]`。Argmax 原始峰本身约 `1.04 px` E_shift 可由热图网格量化解释（理想 Argmax E_shift `1.037`，实际 `1.681`），DARK 解码把理想热图的网格相位几乎完全消去（理想 DARK E_shift `~1.6e-4 px`）。
+- **但真实定位误差没有随平移系统性显著恶化**：主要比较 `axis_abs1/4/8` 的 ΔE_loc CI 含 0、Holm 均不显著；`axis_abs16` 未校正 CI 不含 0（+0.0247 px）但 Holm `p=0.227`；`recovery_abs16−abs8` 为 `+0.0053 [−0.0284, 0.0501]`（Holm `p=1`），无 ±16 误差恢复。E_shift 在 ±16 相对 ±8 从 `0.950` 降到 `0.299 px`，但 E_loc 不恢复，不能据此声称更优。
+- **姿态指标**：`E_q*` 平移前后差（±8 vs 0）`+0.0189° [−0.0011, 0.0400]`，±16 vs 0 `+0.0159° [−0.0006, 0.0453]`，Holm 均 `0.444` 不显著；fail30=0、PnP 失败=0、J6 仅 1 次。空间敏感性没有放大为姿态失败或显著姿态误差。
+
+### 12.4 Patch 相位、热图相位与 DARK
+
+- **Patch 相位（16 px）**：Full 的 `patch_phase_x` DARK E_loc 逐 bin 极差 `0.126 px`（min 1.528 / max 1.654），DARK E_shift 极差 `0.102 px`；`patch_phase_y` 分别为 `0.149 / 0.085 px`。按预登记 primary，**最近 Patch 边界(≤2 px)−中心(≥6 px)** 的 DARK E_loc 差为 `−0.0030 px [−0.0657, 0.0568]`（p=0.927，Holm=1），无边界/中心差异。次要的固定 bin 相位差 bootstrap：x 轴 DARK E_loc `0.077 [0.0065, 0.148]`、DARK E_shift `0.082 [0.058, 0.106]`；y 轴 `0.083 [0.017, 0.150]` / `0.070 [0.046, 0.094]`，幅度小且未做多重校正；单谐波对 16 个 bin 均值拟合 R² 仅 `0.10 (x E_loc) / 0.24 (x E_shift) / 0.06 (y E_loc) / 0.15 (y E_shift)`，**不呈干净、大幅 16 px 周期**。11 个关键点的 Patch-phase E_shift 极差在 `0.118–0.358 px`（点 8 最大 0.358、点 10/5 0.247/0.240，点 6 最小 0.118），无单点主导或系统性附件失效。Interior 同向、幅度相近（x E_shift 差 `0.083 [0.056, 0.109]`）。
+- **热图相位（UDP 实际周期 4.027 px）**：`heatmap_fractional_x` Argmax E_loc 极差 `1.049 px`（min 1.784 / max 2.833），理想 Argmax 极差 `1.189 px`，两者单谐波 R² 均很高（`0.973 / 0.979`），说明原始峰在约 4 px 网格上的相位波动主要是**热图离散量化**；DARK 后同相位极差降到 `0.063 px`（E_shift），x/y 方向一致（y E_loc 极差由 Argmax 1.018 降到 DARK 0.217；x 由 1.049 降到 0.173）；理想 DARK 的对应极差约 `0.0003 px`。DARK 消去了绝大部分 4 px 网格相位，但实际 DARK 仍残留 `~0.06–0.17 px` 的小相位波动且显著非零（如 x DARK E_shift 固定 bin 差 `0.077 [0.035, 0.124]`），不能全部归因于 Backbone/量化任一方。
+- 预登记 primary `heatmap_phase_amplitude_excess_x_dark_err` 显著（`+2.00 px [1.83, 2.19]`，Holm `p=0.0013`），但该量是逐帧 16 个 bin 均值极差之差，单帧每 bin 约 28 个相关观测且混入帧内关键点组成差异；它说明实际逐帧相位 bin 波动大于理想热图，但**不应把 2 px 直接当成相位振幅**，相位振幅以 pooled `phase_statistics.csv` 为准（Argmax ~1.0 px 可由量化解释，DARK ~0.06–0.17 px）。`nominal4` 与真实 `udp_period` 定义已分别输出；两者 x 方向数值一致，因为 `447/111=4.027` 与 `frac(p*111/447)` 是同一映射的重参数化。
+
+### 12.5 判读与边界
+
+- **H7-A（关键点相对 Patch 边界系统性影响精度）**：证据不足/幅度很小。边界−中心 primary 不显著；存在小幅度（约 0.08–0.15 px）统计可检测的 bin 差异，但无清晰 16 px 单谐波、无 ±16 定位恢复，幅度远小于总 E_loc（~1.59 px）与平移波动（~0.72 px）。按照预登记规则，**不据单一相位分箱或 FFT 峰值判定 Patch Embedding 是瓶颈**；不能排除位置编码、Head/Deconv、上下文与关键点组成的作用。
+- **H7-B（小平移产生超出量化预期的预测波动）**：**得到直接实验支持**。理想 DARK 对照几乎为零波动，实际 DARK E_shift `0.716 px`（±1 即 `0.329 px`）且与理想对照差 Holm 显著；真实定位误差的全局平移增量较小且在 ±1/±4/±8 不显著。
+- **H7-C（相位敏感导致多点共同失效或姿态放大）**：**未得到支持**（本冻结模型、干净合成集、离散整数网格）——fail30 0/20,992、PnP 失败 0、J6 仅 1 次、`E_q*` 平移差 CI 含 0（Holm 不显著）；该结论受低频事件样本量限制，不能外推到 HIL/压力域或训练后模型。
+- **Full vs Interior**：Full 误差更高但 Interior 与越界帧的目标尺度/距离差异巨大（491 vs 978 px；7.27 vs 3.89 m），不能把差异单独归因为“边界与上下文敏感性”；仅记录为描述性差异。
+- 按预登记判读规则，本结果落入“定位波动/空间敏感性超出量化对照，但姿态几乎不受影响”，**不自动触发** Overlapping Patch Embedding、Stem 细节保留、平移等变结构、抗混叠采样或条件化空间解码器等结构立项，也不自动否决其他方向或推进阶段。
+- 局限：合成验证集与冻结单 seed；整数平移网格 ±16；理想对照使用现有 UDP Gaussian+argmax+DARK，不代表完美连续定位；相位分箱比较为次要探索性、未做 Holm；Full/Interior 受尺度/距离组成混杂；`fail30` 无事件、低频推断能力有限；未读 HIL/SHIRT。
+- 证据：`results/diagnostics/p7_patch_phase/{manifest.json,summary.json,per_shift.csv,per_frame.csv,per_frame_shift.csv,per_keypoint.csv,per_keypoint_summary.csv,phase_statistics.csv,quantization_control.csv,strata_statistics.csv,keypoint_phase_statistics.csv,fig1_eshift_vs_shift.png,fig2_argmax_dark_ideal.png,fig3_patch_phase_heatmap.png,fig4_keypoint_phase_sensitivity.png,fig5_pose_and_j6_vs_shift.png,fig6_full_vs_interior.png}`；smoke：`results/diagnostics/p7_patch_phase_smoke/smoke_report.json`。
+- 复现：新增诊断脚本 `src/tools/diagnostics/diag_p7_patch_phase.py`（复用 `diag_lib.py`、`diag_p_common.py`、`roi.py`、`postprocess.py`、`heatmap_generator.py`），入口 `manifest` / `smoke` / `run`；不写 `results/tables/`，不改推理路径。
+
+## 13 · P6 逐层关键点可解码性诊断（仅设计，未执行）
+
+本轮仅完成设计，**未实现训练、未启动训练、未改网络/损失/配方**；待用户明确授权后再执行。设计要点：
+
+- 冻结 `zznet_v1.1` seed 2025 整个 Backbone（`eval()`），从同一批输入一次冻结前向提取 Block 2/4/6/8/10/12 输出（0-based 索引 `[1,3,5,7,9,11]`），统一取各 Transformer Block 直接输出并去 CLS，形状 28×28×384；Block 12 取最终 Backbone LayerNorm **之前**的原始 block 输出，六层归一化输入条件一致。另保留原模型最终归一化特征 + 原始 Heatmap Head 作为**参考对照**（不与 Probe 同条件比较）。
+- 每层独立、结构完全相同的轻量 Probe：`Input LayerNorm → 两次 stride-2 kernel-4 Deconv(128) → LayerNorm2d + GELU → 1×1 Conv(11 热图) → MSE`；六个 Probe 从同一初始参数副本开始，互不共享可训练参数，独立优化器状态，禁止跨 Probe 特征融合或梯度互传；共享一次冻结 Backbone 前向。
+- 条件：seed 2025、30 epochs、batch 32、AdamW + cosine、BF16、Synthetic train、完全相同的 v1.1 增强，六 Probe 使用相同样本与同一次增强结果；固定 epoch 30，不按验证集挑各层最优 epoch；报告各 Probe 收敛曲线以排除未收敛误判。
+- 指标：PCK@5/10/20；R@1/R@3 候选峰；Unordered PCK；Identity Gap；J6；`E_q*`/`E_t*`/`E_pose*`/fail30；clean 与固定合成扰动性能差（仅辅助诊断，无否决权、无 HIL）；逐层错误重合/互补性；GT 辅助逐点最佳层 Oracle（仅诊断，不作正式模型结果，使用 GT 选每点最优层通道后跑标准解码与 EPnP）。
+- 边界：P6 衡量**固定 Probe 条件下**的可解码性，不等同于该层全部信息量；候选结构判断表已在计划中预登记（Localization–Identification 解耦 Head、Keypoint-wise Dynamic Depth、几何保持特征通路、自适应逐点路由、或不再优先多深度融合），待结果出来后按规则讨论，不自动立项。当前无 P6 代码、训练或结果产出。
+
+## 14 · P8 / P10 / P12 · Model-centric 失效机制诊断（2026-12-18，已执行）
+
+对象：冻结 `zznet_v1.1`（seed 2025、`arm=noflip_shift`、`model_final.pth.tar`、协议 A、strict spnv3）；不训练、不改模型/损失/协议、不读 HIL/SHIRT。P8/P10 使用 clean 全量 11,994 帧及固定 512 帧压力集；P12 使用固定 512 帧。clean 逐点坐标复用 `results/tables/baseline_s/.../per_sample_performance.mat`（缓存前向解码与旧 `.mat` 逐点误差平均绝对差 `0.0010 px`，p99 `0.0090 px`，最大 `0.354 px`）。脚本：`src/tools/diagnostics/diag_p81012_common.py`、`diag_p8_identity.py`、`diag_p8_tables.py`、`diag_p10_rigidity.py`、`diag_p12_layers.py`。
+
+### 14.1 P8 · 关键点定位与身份识别
+
+证据：`results/diagnostics/p8_identity/{summary.json,per_frame_*.csv,per_keypoint.csv,symmetry_mismatch_pairs.csv,confusion_*.csv,candidate_channel_map_*.csv,assignments_*.npz}`。
+
+- **身份错配不是主瓶颈。** clean 全量 DARK PCK@5/10/20 = `96.158% / 99.2405% / 99.836%`；最小总距离 Hungarian PCK@10 = `99.2443%`；`T=10 px` unmatched 匹配 PCK@10 = `99.2458%`；max-PCK@10 匹配 = `99.2481%`；点组内匹配 = `99.2420%`。提升均 `<0.01` 百分点。
+- 身份错配：无约束总距离匹配 `123` 点（`0.093%`、49 帧），`T=10 px` unmatched 仅 `81` 点（`0.061%`）；对称镜像错配 `18` 点（full）/ `11` 点（u10）。11×11 混淆稀疏，单对最多 5 次；镜像对中 u10 仅 `8↔9` 2+2、`5↔6` 3+3、`1↔2` 1（clean）。
+- 候选峰：clean 本通道 top-1 / top-3 召回 `99.34% / 99.47%`；跨 11 通道 top-3 `99.49%`（仅 +0.02 百分点，跨通道独有 `0.018%` 点）；等候选数量对照（本通道 top-33）`99.49%`。`overexpose_shadow`：本通道 top-1/top-3 `85.83%/87.36%`，跨通道 top-3 `88.07%`（独有 `0.71%` 点），等候选数量本通道 top-33 `89.56%`；各通道 `R@3` 不能补回缺失的主峰。
+- GT 辅助重分配（坐标不变）：clean `T=10` 重分配 `E_q*` `0.5783→0.5779°`（配对差 `−0.0004° [−0.0024,+0.0024]`），fail30 `3→3`；`overexpose_shadow` `4.012→3.595°`（`−0.417° [−0.879,−0.061]`），但 fail30 `5→5`、0 救回。无约束 forced full 匹配在 clean 救回 3 个 fail30（`−0.023°`）来自把远距定位错误强行排列成“身份”，这些帧 PCK@10 仍为 `0/0.64/0.27`，不可当作身份收益。
+- 判读：失败是**主峰缺失/定位错误**而非身份混淆；“定位–身份解耦网络”缺乏依据。
+
+### 14.2 P10 · 刚体几何误差分解
+
+证据：`results/diagnostics/p10_rigidity/{summary.json,per_frame_clean_full.csv,per_point_clean_full.csv,per_keypoint_clean_full.csv,worst_point_group_clean_full.csv,large_error_frames_clean_full.csv,per_frame_stress512_*.csv}`。投影 Jacobian 与发布投影一致性 `1.3e-5 px`，rank 恒 6；非线性刚体拟合同时以 GT 位姿与 EPnP 位姿初始化（`least_squares`，全 11 点重投影，不筛点）。
+
+- **误差整体有较强刚体结构，但仍有非刚体残差。** clean 全量：逐帧总误差能量均值 `225.63 px²`（2D RMSE `2.055 px`），刚体分量 `139.40 px²`，非刚体 `86.23 px²`；总能量中非刚体占 `38.2%`（逐帧比例均值 `50.8%`）。同幅值随机方向对照非刚体能量份额 `72.9%`（`164.46 px²`），实测低 `78.23 px²`（仅 `12.5%` 帧 ≥ 随机对照）。
+- 非线性复核：GT 与 EPnP 初始化收敛到同一解（平均能量差 `8.7e-11 px²`；clean/压力 `>1e-3` 分歧仅 1/16,599 帧：occlude `img057844.jpg`，两者都成功）；线性 vs 非线性残差差 `7.03 px²`（非刚体份额 `38.2%→35.1%`）。
+- 大误差更“刚体”：clean `>30°` 3 帧非刚体能量份额 `31.9%`（逐帧比例均值 `30.4%`），非线性拟合将非刚体残差从 `166,466→137,597 px²`；`>10–30°` `53.2%`（逐帧均值 `39.9%`）。`overexpose_shadow` 总能量 `8238 px²`（同 512 帧 clean `59.0`），刚体 `5827 px²`、非刚体份额 `29.3%`（非线性 `23.9%`）；fail30 5 帧中 4 帧非刚体份额 `0.18–0.33`。严重失效更像整体错误刚体位姿，而非任意点散射。
+- 条件/视角/点组：clean 近侧视 754 帧 `E_q* 0.816°` vs 其余 `0.563°`，能量 `543 vs 204 px²`；`edge_angle>=85°` `0.819°`；最近距离四分位 `0.922°`、最大尺度四分位 `0.931°`；`view_az` 第 3/7 象限 `0.706/0.605°`。点组 RMSE：0–3 `4.32 px`、4–7 `3.56 px`、8–10 `5.78 px`；逐帧最差点组为附件组时 `E_q* 0.695°`（3,937 帧，3 个 fail30 全在此组），角点组 `0.52°`。`overexpose_shadow` 附件组 RMSE `35.8 px`，其余组 `21.4–26.9 px`。
+- 联合 P8：clean u10 错配仅 49 帧/81 点，重分配前后非刚体能量均值差 `−778 px²`（CI 含 0）；`overexpose_shadow` 26 帧/37 点，重分配后 `E_q*` 改善但非刚体能量变化 CI 含 0（`+3878 [−2355,+12325]`），fail30 无救回。错配帧 `E_q*` 均值 `5.70°`（clean）/`30.54°`（stress），匹配帧 `0.558°`/`2.59°`，但错配点数与 `E_q*` 仅弱相关（clean ρ=0.073，stress ρ=0.321），与身份无关的定位错误才是主因。
+- 判读：支持**刚体几何/全局姿态表征与几何一致性约束**的方向；非刚体残差约 `35–50%`，仍需保留局部关键点关系建模的空间，但不能只做身份解耦。
+
+### 14.3 P12 · 逐层特征稳定性（固定 512 帧配对）
+
+证据：`results/diagnostics/p12_layers/{summary.json,per_layer.csv,per_frame_layer.csv,per_keypoint_layer.csv,identity_confusion.csv,error_correlation.csv,geometry_alignment_audit.json}`。提取 Patch Embedding、Block 2/4/6/8/10/12、Backbone Final LayerNorm、Deconv1、Deconv2。框移/缩放/模糊+框移先经仿射 warp 回 clean 裁剪几何（GT 关键点误差 `0 px`，像素差 ~1 LSB）再比特征。
+
+- **身份可分性（跨帧留一帧原型）**：clean 随机 `9.1%`，模型 `pos_embed` 采样 `16.1%`，绝对坐标 `9.1%`。模型特征：patch_embed `10.5%`、Block 8 `36.3%`、Block 10 `91.5%`、Block 12 `94.9%`、final_ln `98.0%`、deconv1 `99.1%`、deconv2 `99.6%`。去掉跨帧拟合的 32 维 `pos_embed` PC + 二次坐标回归后：Block 8 `44.1%`、Block 10 `89.5%`、final_ln `96.4%`、deconv2 `99.5%`。共享 16 px Patch 的查询仅 `1.78%`，其准确率明显低于独占 Patch（final_ln `50% vs 98.9%`，deconv2 `86% vs 99.9%`）；后期错误偏向空间最近关键点类（`overexpose_shadow`：final_ln `65.7%`、deconv2 `48.4%`），混淆与关键点空间距离负相关。**高准确率包含位置/部件响应成分，不能当作纯语义身份可分性。**
+- **扰动稳定性**：`overexpose_shadow` 下各层身份准确率：Block 10 `91.5→81.1%`（降 `10.4` 百分点，95% CI `[−11.6,−9.2]`，残差化后降 `8.9` 点）、Block 12 `−6.7`、Block 8 `−5.7`、final_ln `−4.4`、deconv1/2 各 `−4.1`；clean 特征相似度在 patch_embed 与 final_ln 最低（map rel L2 `0.27–0.36`，mid-block `0.17–0.19`），Deconv `0.20–0.21`。`overexpose` 同向（Block 10 `−6.1` 点）；`blur` 在 Block 6/8 降 `2.9/4.1` 点但 Block 10–12 基本恢复；几何条件（框移/框缩放）身份降 `<1` 点。
+- **漂移–误差相关性（机制线索）**：`overexpose_shadow` 的 `kp_rel` 与条件定位误差 Spearman ρ：patch_embed `0.45`、Block 6 `0.77`、Block 10 `0.80`、Block 12 `0.85`、final_ln `0.86`、deconv1 `0.92`、deconv2 `0.95`（均 p<0.001）；`blur` 同向（patch_embed `−0.15`，deconv2 `0.91`）。相关性随层接近输出单调升高，不能反推该层为因果失效源。
+- 判读：**末段 Backbone（Block 10–12）是扰动下与关键点任务相关表征明显退化的阶段**，Final LayerNorm/Deconv 未完全恢复；但 P12 只测稳定性与身份近邻可分性，不测定位可解码性，且特征漂移与最终误差相关只能作机制线索。P6 任务可解码性探测与 P12 是不同问题，P12 结果不构成否决 P6 的依据。

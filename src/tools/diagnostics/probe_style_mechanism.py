@@ -31,7 +31,7 @@ from albumentations.pytorch import ToTensorV2
 from scipy.io import loadmat
 
 _TOOLS_DIR = os.path.dirname(os.path.abspath(__file__))
-_SRC_DIR = os.path.dirname(_TOOLS_DIR)
+_SRC_DIR = os.path.dirname(os.path.dirname(_TOOLS_DIR))
 sys.path.insert(0, _SRC_DIR)
 sys.path.insert(0, _TOOLS_DIR)
 

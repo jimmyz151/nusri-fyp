@@ -1,6 +1,6 @@
 # zznet 对照 SPNv3-B 的代码审查（历史存档）
 
-> 归档：2026-12-13。B 线已被 zznet-S-baseline 主线取代，本文只作经验参考，不再执行。现行计划见 [TODO.md](../../TODO.md)，S 审查见 [review.md](../../review.md)，B 线计划见 [TODO-SPNv3-B_261213.md](TODO-SPNv3-B_261213.md)。
+> 归档：2026-12-13。B 线已被 zznet-S-baseline 主线取代，本文只作经验参考，不再执行。现行状态见 [review.md](../../docs/review.md)，S 审查见 [review.md](../../review.md)，B 线计划见 [TODO-SPNv3-B_261213.md](TODO-SPNv3-B_261213.md)。
 
 2026-12-13 · 以收到的工作区为准。仓库已有大量未提交修改，直接比较 Git HEAD 会把先前的 UDP、CAE 潜变量接线、KRN 和 RandConv 实验也算进来。下文区分原有实现与本轮改动。服务器操作见 [TODO-SPNv3-B_261213.md](TODO-SPNv3-B_261213.md)。
 

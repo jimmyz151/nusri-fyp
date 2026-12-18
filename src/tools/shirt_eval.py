@@ -29,7 +29,7 @@ import numpy as np
 
 import _init_paths
 from config import cfg, update_config
-from tools.audit_spnv3 import SHIRT_COUNTS, check_shirt, summary
+from tools.diagnostics.audit_spnv3 import SHIRT_COUNTS, check_shirt, summary
 from utils.experiment_paths import table_dir
 from utils.postprocess import project_keypoints
 from utils.utils import load_camera_intrinsics, load_tango_3d_keypoints

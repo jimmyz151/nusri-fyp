@@ -1,6 +1,6 @@
 # zznet-S-baseline 代码审查
 
-2026-12-13 · 目标是搭建 zznet-S-baseline，并在架构和表 8 指标上追平单模型 SPNv3-S。服务器实验计划见 [TODO.md](TODO.md)。此前工作区内的 B 版审查已原样保留在 [docs/history/review-SPNv3-B.md](docs/history/review-SPNv3-B.md)，B 线配置归档在 `docs/history/configs/`。以下只说明本轮增量和实际执行路径，不把收到时已有的改动算成本轮成果。
+2026-12-13 · 目标是搭建 zznet-S-baseline，并在架构和表 8 指标上追平单模型 SPNv3-S。服务器实验计划见 [TODO-zznet-S-full_261213.md](TODO-zznet-S-full_261213.md)。此前工作区内的 B 版审查已原样保留在 [docs/history/review-SPNv3-B.md](docs/history/review-SPNv3-B.md)，B 线配置归档在 `docs/history/configs/`。以下只说明本轮增量和实际执行路径，不把收到时已有的改动算成本轮成果。
 
 ## 结论和证据
 

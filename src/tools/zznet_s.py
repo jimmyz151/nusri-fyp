@@ -16,7 +16,7 @@ import numpy as np
 
 import _init_paths
 from config import cfg, update_config
-from tools.audit_spnv3 import COUNTS, summary
+from tools.diagnostics.audit_spnv3 import COUNTS, summary
 from utils.experiment_paths import table_dir
 
 CONFIG = 'configs/active/zznet-S-baseline.yaml'

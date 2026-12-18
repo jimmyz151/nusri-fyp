@@ -57,7 +57,7 @@ Per-seed `E_q*` lightbox 2.8151 / 3.0462 / 2.9656, sunlamp 3.7980 / 3.9642 / 4.1
 | Hypothesis | Verdict |
 | --- | --- |
 | Single-seed noise | Cross-seed std 0.106 / 0.090; mean is stable |
-| Radial accuracy lacking | Under GT RoI, 98.8% of translation is radial; E_t is not an independent criterion |
+| Radial accuracy lacking | Under GT RoI, 98.8% of translation change is radial; `E_t*` is still solved by EPnP but is not an independent full-image translation measure because the crop is GT-derived |
 | Crop scale / affine bug | `VAL_K` is hard-locked to 1.2 under spnv3, matching the paper |
 | Deconv bias, AdamW ε, | −0.037° and +0.114° respectively, both ≤1σ; dozens of seeds would be needed to tell |
 
