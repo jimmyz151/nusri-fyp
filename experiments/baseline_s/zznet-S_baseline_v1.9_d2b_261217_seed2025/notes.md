@@ -1,9 +1,9 @@
 # zznet-S_baseline_v1.9_d2b_261217_seed2025
 
 - 配置：`configs/active/zznet-S-d2b-surface-exposure.yaml`（D2-B，`LOCAL_EXPOSURE.REGION surface`）；基于 `zznet_v1.1`，仅训练期加物理表面局部曝光
-- 日期：2026-12-17 21:51–2026-12-18 04:07 训练；2026-12-18 测试
+- 日期：2026-12-17 21:51–2026-12-18 04:07 训练；2026-12-18 测试；seed 2026/2027 同配置补训完成（2026-12-18）
 - 权重：`checkpoints/zznet-S_baseline_v1.9_d2b_261217_seed2025/model_final.pth.tar`（第 30 轮）
-- 协议：A（GT RoI）+ 标准解算；单模型筛选（seed 2025）；synthetic 全量 11,994；Params 22,725,003 / FLOPs 48,070,150,144，时延 `missing`
+- 协议：A（GT RoI）+ 标准解算；种子确认（seed 2025/2026/2027）；synthetic 全量 11,994；Params 22,725,003 / FLOPs 48,070,150,144，时延 `missing`
 
 ## 指标
 
@@ -15,6 +15,6 @@
 
 ## 结论
 
-- 两套压力集主筛选均未通过（相对 v1.1：旧 2048 `E_q*` +0.054°、F30 27→39；新 2048 +0.690°、F30 20→25），D2-B 也显著差于 D2-A（旧 +0.856°、新 +1.757°）。
-- 干净合成全量退化（`E_q*` +0.044° [0.026,0.069]，F30 3→4）；HIL lightbox +0.067°（CI 含 0，F30 52）、sunlamp −0.357°（F30 23）。
-- 真实表面几何在本轮未提供优于随机区域的收益；按预登记否决条件关闭 D2-B 方向，不推进多 seed，不读 HIL 调参。证据：`results/tables/baseline_s/zznet-S_baseline_v1.9_d2b_261217_seed2025/`、`results/diagnostics/d2_stress_eval/`。
+- 三 seed 确认（seed 2025/2026/2027）：Sunlamp 均值 3.425 ± 0.040°（相对 v1.1 −0.543° [−0.835,−0.285]，逐 seed CI 均不含 0）；Lightbox 2.860 ± 0.043°（−0.082° [−0.196,0.030]，CI 含 0）；synthetic 0.607 ± 0.014°（+5.1% 退化）。
+- 两套压力集三 seed 均退化（旧 +0.480°、F30 112 vs 79；新 +0.806°、F30 84 vs 61；仅作辅助诊断，不否决）。
+- 结论：Sunlamp 改善在三个 seed 稳定复现，但干净合成与压力集未复现；HIL 为开发域，是否锁定待用户确认，不据此调参。证据：`results/diagnostics/d2b_confirm_261218/summary.json`。

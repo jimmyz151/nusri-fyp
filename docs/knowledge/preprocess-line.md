@@ -25,7 +25,7 @@ Against B-line default lightbox E_pose 0.06139, this is 0.65279, about 10× wors
 - Negative. Locking augmentation inside the silhouette leaves only interior appearance variation and removes the cross-domain texture diversity needed, so lightbox collapses.
 - Training synthetic validation last-epoch final_pose was 0.02 rad and did not warn of this collapse; judging by synthetic validation alone would mislead.
 - FG_LOCK is closed and does not enter the default recipe. Single seed, single domain, experience only.
-- Lesson worth keeping: real-domain performance correlates weakly with synthetic validation. Any augmentation change must first confirm its mechanism on the fixed synthetic stress set, then report HIL once; never select augmentation by synthetic validation.
+- Lesson worth keeping: real-domain performance correlates weakly with synthetic validation. Use synthetic validation and fixed synthetic stress sets as diagnostics (stress sets have no veto power), then report HIL once after method lock; do not select augmentation by stress-set or HIL tuning alone.
 
 ## Related
 

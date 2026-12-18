@@ -47,7 +47,7 @@ Each claim needs independent evidence; if evidence is insufficient, shrink to th
 
 **Provenance registry.** Pretraining is not real pose supervision; list data, backbone, frozen scope, finetune method. Binary, face-level and part-level masks from the same synthetic batch are main-group stronger supervision: state provenance and label cost, do not claim equivalence to keypoint-only labels. Extra simulators, reconstructed geometry, external teachers or generated data are separate data increments and must be checked for target-domain contact. Unlabeled HIL used for self-training, calibration or test-time update belongs to the target-domain adaptation group; labeled HIL or real pose masks belong to the real-supervision group; using HIL only to select configs is target-domain development.
 
-**Development boundary.** The S line can only be described as trained on synthetic pose data. Public HIL was already used as a probe, so the pipeline is not blind: never claim no target-domain contact. Subsequent screening is on synthetic validation plus a fixed perturbation set; single model (seed 2025) per arm during method search; after method lock, arrange multi-seed confirmation and pre-register main scheme, controls and confirmation seeds before unified HIL reporting.
+**Development boundary.** The S line can only be described as trained on synthetic pose data. Public HIL was already used as a probe, so the pipeline is not blind: never claim no target-domain contact. Subsequent screening is on the synthetic validation set; fixed synthetic perturbation and stress sets are auxiliary diagnostic tools only, with no veto or mandatory gate, and never support a transfer claim alone. The research goal is cross-domain spacecraft pose generalization, so do not steer method selection toward optimizing artificial highlight or shadow distributions. Single model (seed 2025) per arm during method search; after method lock, arrange multi-seed confirmation and pre-register main scheme, controls and confirmation seeds before unified HIL reporting.
 
 **Data audit.** Use [audit_spnv3.py](../../src/tools/audit_spnv3.py) for splits, projection and sample counts. New data needs manifest hashes, units, quaternion order, distortion, point order, crop inverse transform and label provenance; test ground truth only scores or diagnoses offline.
 
@@ -122,14 +122,16 @@ If localization primary evidence does not improve, pose gain cannot be attribute
 
 ## 7. Stage route and deliverables
 
-| Stage | Work and completion condition |
+**Stage progression rule.** A stage is a continuous optimization loop over hypotheses, controls and diagnostics, not a single-innovation check. One positive arm, a met threshold, or a closed hypothesis never ends a stage or advances to the next one by itself. Whether to keep iterating inside the current stage, switch to another hypothesis, lock the method, or enter the next stage is confirmed explicitly by the user; an agent may recommend a transition but must not advance the stage on its own. The conditions below are evidence to prepare before proposing a transition, not an automatic trigger.
+
+| Stage | Work and evidence to prepare before proposing the next stage |
 | --- | --- |
 | 0 · Baseline | Keep frozen baseline reproduction records (nine); before next stage check environment, commit, config, weights, splits and prediction hashes |
 | 1 · Protocol | Register input protocol, endpoints, paired seeds, training budget, perturbations, failure handling and external hold-out in the task list |
 | 2 · Diagnostics | Recheck per-frame evidence, separate multi-point conflict, near-flip and missing candidate; first check reproducibility on a synthetic stress set; v1 three-seed snapshot + S1 recheck (§9) + `zznet_v1.1` seed 2025 rerun (§10) done |
 | 3 · Simple controls | Complete B0–B3 in order; if supervision fixes already solve it, re-identify remaining error source |
-| 4 · Core method | Pick one falsifiable main hypothesis from IDEAS; minimal control first, then decide on full training |
-| 5 · Confirmatory comparison | Freeze version, then run main table, ablations, efficiency, rescued/new failure, hard cases and negative results |
+| 4 · Core method | Continuously iterate on falsifiable main hypotheses from IDEAS (one main variable per arm); minimal control first, then decide on full training; a successful arm is a checkpoint for further optimization, not the end of the stage |
+| 5 · Confirmatory comparison | Enter only after explicit user confirmation; freeze version, then run main table, ablations, efficiency, rescued/new failure, hard cases and negative results |
 | 6 · Generalization | Protocol B and SHIRT first; then protocol C and second target per claim; keep degraded domains and failure cases |
 | 7 · Submission | Space track: add detection, trajectory and engineering constraints; vision track: add cross-target, mechanism and same-budget strong controls |
 

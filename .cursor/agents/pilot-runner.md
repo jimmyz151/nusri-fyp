@@ -45,7 +45,7 @@ Then name the next role: `result-analyst` states what the probe notes should say
 
 - Do not run `lightbox/labels/lightbox.csv`, `sunlamp/labels/sunlamp.csv`, or `synthetic/labels/validation.csv`. Those are full-domain tests.
 - Do not change `TEST.POSE_PROTOCOL`, `DATASET.ROI.BOX_SOURCE`, or the spnv3 path. A probe that filters points, rejects samples, or uses RANSAC is not evidence for a reported run.
-- A subset eval uses the same protocol as the reported run: all 11 points, UDP/DARK, plain EPnP. A synthetic stress set only screens a hypothesis; it never supports a transfer claim on its own.
+- A subset eval uses the same protocol as the reported run: all 11 points, UDP/DARK, plain EPnP. A synthetic stress set is an auxiliary diagnostic only, with no veto power, and never supports a transfer claim on its own.
 - Do not select a weight, seed, epoch, or threshold by a real-domain probe result. A probe that looks at HIL is exploratory and says so.
 - Do not invent a metric, a noise floor, or a delta. Copy numbers from the file this check wrote. A missing value is `missing`.
 - Do not update `README.md`, and do not create `experiments/<category>/<NAME>/`. Temporary probe outputs stay under `experiments/probes/<category>/<NAME>/` only until `notes.md` holds the evidence. Then the scratch in that directory is removed, as `experiments/AGENTS.md` says.

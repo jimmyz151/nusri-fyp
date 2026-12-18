@@ -10,6 +10,7 @@ This directory is written for agents and stays in English. User-facing docs (`ID
 | [baseline-b.md](baseline-b.md) | Historical B line (`zznet_baseline`, formerly v4.5): why S replaced it and which lessons still hold |
 | [keypoints-line.md](keypoints-line.md) | Segmentation-aided keypoint line v1–v9.2: 22 experiments + 8 probes |
 | [preprocess-line.md](preprocess-line.md) | Foreground-locked augmentation line: FG_LOCK result and why it was stopped |
+| [closed-directions.md](closed-directions.md) | Closed or paused IDEAS entries: N2/N3 structure fusion and L4 K1 distillation; exact numbers, verdicts and lessons |
 | [legacy-spnv2.md](legacy-spnv2.md) | SPNv2 UDP / ConvNeXt / SegROI / GTBBox directions, history only |
 | [research-protocol.md](research-protocol.md) | Research protocol: claim boundaries, data roles, protocols A/B/C, metrics and statistics, goals, cost rules, stage route |
 
@@ -32,6 +33,6 @@ flowchart LR
 
 ## How to use
 
-- Pick a method: read the "closed" sections of [keypoints-line.md](keypoints-line.md) and [preprocess-line.md](preprocess-line.md) first so a disproved direction is not reopened.
+- Pick a method: read the "closed" sections of [keypoints-line.md](keypoints-line.md), [preprocess-line.md](preprocess-line.md), and [closed-directions.md](closed-directions.md) first so a disproved direction is not reopened.
 - Read numbers: every claim cites `experiments/<category>/<EXP>/metrics.csv` or `results/tables/<category>/<EXP>/<domain>/mean_performance.txt`. History uses `model_best` and `final_pose`; the S main line uses `model_final` and `E_q*`.
 - Paths: since 2026-12-14 all experiments, configs, and results are grouped by line. Old-to-new mapping: [../history/PATH-MAP_261214.md](../history/PATH-MAP_261214.md).
