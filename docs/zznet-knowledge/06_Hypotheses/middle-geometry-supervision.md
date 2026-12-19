@@ -6,7 +6,7 @@ type: note
 status: active
 language: zh
 created: 2026-12-19
-updated: 2026-12-19
+updated: 2026-12-20
 audience: [human, agent]
 tags: [stage4, middle-supervision, geometry-supervision, 3D-direction, ViT, Block10, deep-supervision, D2-B]
 sources:
@@ -28,7 +28,7 @@ evidence_level: primary
 
 ## 0. 状态与结论先行
 
-- **状态**：2026-12-19 完成代码、配置、修正与 25 项最小工程验证；经用户确认后于 2026-12-19 01:33 启动 A/B 训练（GPU 0：`zznet-S_baseline_v1.9_midgeom_fixed_261219_seed2025`，PID 133485；GPU 1：`zznet-S_baseline_v1.9_midgeom_camera_261219_seed2025`，PID 133487）；A/B 三域测试已完成（seed 2025 单模型），结果见 §9 与 `experiments/baseline_s/zznet-S_baseline_v1.9_midgeom_{fixed,camera}_261219_seed2025/`。
+- **状态**：**2026-12-19 用户确认将 MidGeom-B（camera）更新为当前方法线配方 `zznet_v2`**（配置 `configs/active/zznet-S-midgeom-camera.yaml`；A=fixed 保留为同容量对照）；A 仅 seed 2025，B 已补齐 seed 2025/2026/2027 三域测试，结果见 §9 与 `experiments/baseline_s/zznet-S_baseline_v1.9_midgeom_{fixed,camera}_261219_seed*/`。未正式进入 Stage 5 / 锁定最终论文方法。
 - Working Baseline = `zznet_v1.9`（D2-B，`configs/active/zznet-S-d2b-surface-exposure.yaml`）；保留冻结基线 `zznet-S-baseline` 与 `zznet_v1.1` 对照，不锁定最终方法，继续 Stage 4。
 - 两组实验共用同一 D2-B 配方（noflip、shift、预训练权重、增强顺序、D2-B surface local exposure、AdamW/cosine、30 epochs、batch 32、seed 2025、`model_final`），均从原始 DeiT III 预训练权重初始化，不从 v1.9 权重续训。
 - 工程验证 25 项全部通过（`src/tools/diagnostics/verify_middle_geometry.py`，输出 `results/diagnostics/middle_geometry_verify/summary.json`）：旋转方向、单位方向范数、A/B 目标能量一致性、恒等/90°/180° 旋转标签、44×112×112 输出与负值保留、损失口径、Block 1–10 梯度路径、推理跳过辅助头与回退输出逐位一致、训练/推理参数与 FLOPs 均已核对。
@@ -51,7 +51,7 @@ evidence_level: primary
 | 配置 | 实验 A：固定方向对照 | 实验 B：三维方向核心候选 |
 | --- | --- | --- |
 | 定位 | 同容量对照 | 核心方法候选 |
-| 配置路径 | `configs/active/zznet-S-midgeom-fixed.yaml` | `configs/active/zznet-S-midgeom-camera.yaml` |
+| 配置路径 | `configs/active/zznet-S-midgeom-fixed.yaml` | `configs/active/zznet-S-midgeom-camera.yaml`（`zznet_v2` 当前配方） |
 | `EXP_NAME` | `zznet-S_baseline_v1.9_midgeom_fixed_261219_seed2025` | `zznet-S_baseline_v1.9_midgeom_camera_261219_seed2025` |
 | Parent recipe | v1.9 D2-B | v1.9 D2-B |
 | `MODE` | `research` | `research` |
@@ -168,3 +168,25 @@ evidence_level: primary
 
 - 记录：`experiments/baseline_s/zznet-S_baseline_v1.9_midgeom_{fixed,camera}_261219_seed{2025,2026,2027}/`（A 仅 seed 2025）；推理 Params 22,725,003、FLOPs 48,070,150,144，latency `missing`。
 - 判读：A 无明显跨域收益。B 相对 v1.9 三 seed：Lightbox E_q* 逐 seed 均改善（均值 −0.116°，fail30 pooled 0.791%→0.712%）；Sunlamp 均值略降 −0.021° 但逐 seed 方向不一致，E_pose* 均值 0.07800 vs 0.07721 略高；synthetic 均值略好（0.5969° vs 0.6070°），逐 seed 方向混合（−0.038/−0.005/+0.013）。未做 paired bootstrap / 正式多 seed 确认，不宣称稳定跨域收益；待用户决定是否补统计/消融或暂停。
+
+## 10. 2026-12-20 MiDGeom-C / MiDGeom-D（v2 候选）
+
+> 均由 MidGeom-B（`zznet_v2`）出发，保持 Block 10 44 通道训练专用辅助头、DeiT III-S/16、增强/预算与推理路径（448 input → ViT → 11×112×112 → UDP/DARK → plain EPnP）不变。原各向同性校正提案搁置，MiDGeom-D 重新定义为 viewpoint-aligned geometry supervision。
+
+| 方法 | 配置 | 方向标签 | 方向损失 | 核心假设 |
+| --- | --- | --- | --- | --- |
+| B（parent，`zznet_v2`） | `configs/active/zznet-S-midgeom-camera.yaml` | `d_i = R u_i`（camera） | `L_dir = mean sum (V - G d)^2` | 已有参考 |
+| **C** | `configs/active/zznet-S-midgeom-c.yaml` | `d_i = R u_i`（camera） | `L_dir = mean sum G^2 ||V - d||^2` | 位置作为空间权重，减少位置与方向监督耦合 |
+| **D** | `configs/active/zznet-S-midgeom-d.yaml` | `d_i = Q R u_i`（viewpoint） | `L_dir = mean sum (V - G d)^2` | 缓解 RoI 裁剪图像与 camera 方向标签的表达不匹配 |
+
+- `R = R_object_to_camera = rotationmatrix.T`（仓库 `project_keypoints` 约定），`u_i = (P_i - P_center)/||P_i - P_center||`；`P_center = mean(P_i)`。
+- **C 损失**：`L_pos` 不变；`L_dir^C = (1/K) sum_{i,p} G_i(p)^2 ||V_i(p) - d_i||_2^2`；`L_aux = 0.5*(L_pos + L_dir^C)`，`L_total = L_main + 0.1*L_aux`。零预测时与 B 方向目标能量相等（`sum G^2`），背景 `G=0` 无方向约束/零梯度，不显式归一化预测向量、不新增可调超参。
+- **D 标签**：`c = R P_center + t`（camera 系目标中心），`v = c/||c||`，`Q` 为最小 proper rotation（`det Q = +1`）满足 `Q v = e_z = [0,0,1]^T`；`d_i^D = Q R u_i`，单位长度与 B 目标能量相同；仅训练使用 GT translation，推理不输入 translation，解码/EPnP 不变。
+- **独立几何验证（用户提供，2026-12-19）**：Tango 3D 关键点 1,000 随机姿态、理想针孔、距离 20×外接半径、相对观察方向一致、×1.2 正方形裁剪→448；camera 系姿态差 5°/10°/15° 时裁剪后关键点平均位移中位数 0.53/1.51/3.16 px、P95 0.75/2.23/4.55 px（仅投影几何，不含纹理/光照，不代表 HIL 出现频率）。
+- **工程验证**：`src/tools/diagnostics/verify_midgeom_v2.py` 22/22 通过（`results/diagnostics/midgeom_v2_verify/summary.json`）；现有 A/B 脚本 `verify_middle_geometry.py` 仍 25/25 通过。C/D 相对 B 仅 `EXP_NAME` + 对应声明字段不同；相对 v1.9 仅声明字段变化；C 零预测能量等于 B、精确目标损失 0、背景梯度 0；D `Q v = e_z`、正交、det=+1、轴上目标 Q=I、反向视线 proper rotation；推理跳过辅助头、共享权重输出与 v1.9 逐位一致；推理 Params 22,725,003 / FLOPs 48,070,150,144、训练 Params 23,780,535。
+- **启动记录（2026-12-20 01:33）**：
+  - C：GPU 0，`EXP_NAME=zznet-S_baseline_v2_midgeom_c_261220_seed2025`，配置 `configs/active/zznet-S-midgeom-c.yaml`，seed 2025，30 epochs。
+  - D：GPU 1，`EXP_NAME=zznet-S_baseline_v2_midgeom_d_261220_seed2025`，配置 `configs/active/zznet-S-midgeom-d.yaml`，seed 2025，30 epochs。
+  - 均从头加载 DeiT III IN-22K→IN-1K 预训练权重，训练中；三域测试尚未执行。记录：`experiments/baseline_s/zznet-S_baseline_v2_midgeom_{c,d}_261220_seed2025/`。
+- **潜在风险**：C 取消背景方向约束可能损失 B 的空间正则；D 在目标近光轴时 `Q≈I` 修正幅度小，普通 RoI 裁剪/缩放不能完全消除透视差异，方向表达收益未必传递到最终关键点；后续按 seed 2025 对照判定，不根据训练曲线改设计。
+- **文献先例（用户提供，2026-12-19）**：VNect（SIGGRAPH 2017）Eq.(1) 使用 GT 热图对三维位置回归误差空间加权；GDR-Net（CVPR 2021）使用 allocentric rotation 处理放大 RoI；FastPose-ViT（WACV 2026）Apparent Rotation（Eq. 8–12）与 Table 6 SPEED cropped + relative 0.4469° vs cropped + absolute 2.3778°（直接姿态回归、不同 pipeline，不能直接迁移收益）。仅作机制参考；完整 citation chain 仍待补，novelty 暂记 `insufficient-search`。

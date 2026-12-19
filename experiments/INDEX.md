@@ -4,7 +4,7 @@
 
 | 目录 | `EXP_NAME` 前缀 | 内容 | 数量 |
 | --- | --- | --- | ---: |
-| `baseline_s/` | `zznet-S_` | 冻结基线对照、方法线简单对照、v1.1 三 seed 与 Stage 4 臂 | 19 |
+| `baseline_s/` | `zznet-S_` | 冻结基线对照、方法线简单对照、v1.1 三 seed 与 Stage 4 臂 | 25 |
 | `baseline_b/` | `zznet_baseline` | 历史 ViT-B 线（原 v4.5）；14 个历史单变量对照记录在 configs/archive 与历史 review | 1 |
 | `legacy_spnv2/` | `SPNv2_` | SPNv2 方向，只作历史 | 9 |
 | `legacy_spnv3/` | `SPNv3_` | SPNv3 各版本 | 13 |

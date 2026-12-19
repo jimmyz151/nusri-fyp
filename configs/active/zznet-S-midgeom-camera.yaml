@@ -1,4 +1,4 @@
-# zznet-S v1.9 midgeom_camera (B) | 3D direction-aware middle-layer supervision.
+# zznet_v2 | MidGeom-B = zznet_v1.9 D2-B + 3D direction-aware middle-layer supervision.
 # Base recipe: zznet_v1.9 D2-B (noflip + shift + surface local exposure), trained
 # from the original DeiT III IN-22K->IN-1K pretrained weights.  Training-only
 # auxiliary head on Block 10 (0-based index 9) predicts 44 channels:

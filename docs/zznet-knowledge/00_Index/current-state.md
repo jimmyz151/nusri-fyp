@@ -6,7 +6,7 @@ type: note
 status: active
 language: zh
 created: 2026-12-18
-updated: 2026-12-19
+updated: 2026-12-20
 audience: [human, agent]
 tags: [status, zznet_v1.1, D2-B, fail30, E_q, evidence-boundary]
 sources:
@@ -31,9 +31,10 @@ evidence_level: primary
 ## 结论
 
 1. **冻结基线已结项**：`zznet-S-baseline` = `zznet-S_baseline_v1_261213`（seeds 2025/2026/2027），`E_q*` 3.088° / 4.062°、`fail30` 0.964% / 1.433%；相对 Paper SPNv3-S，sunlamp 优于论文（−7.1%），lightbox 略高但统计不可分（+1.44%，t=+0.72）。
-2. **当前方法线参考版本 `zznet_v1.1`** = baseline + `noflip` + `shift`，三 seed 均值 `E_q*` 2.9423 ± 0.1173° / 3.9679 ± 0.1719°、`fail30` 0.816% / 1.230%；相对冻结基线均值 −4.7% / −2.3%，但逐 seed 方向不一致，两域仍高于 Stage-1 目标。
-3. **最新臂 D2-B（v1.9）三 seed 确认完成**：`E_q*` 2.860 ± 0.043° / 3.425 ± 0.040°、`fail30` 0.791% / 0.896%、`E_pose*` 0.06666 / 0.07721。Sunlamp 三 seed 均改善（汇总 −13.7%，CI 不含 0）；Lightbox 小幅改善但 CI 含 0（−2.8%）；干净合成退化 +5.1%；两套合成压力集三 seed 均退化（仅辅助诊断，不否决）。
-4. **2026-12-18 用户决定暂缓锁定**：保留 D2-B 记录与权重，暂不推进 Stage 5；是否锁定、切换假设、正式关闭方向均由用户确认。
+2. **方法线参考 `zznet_v1.1`** = baseline + `noflip` + `shift`，三 seed 均值 `E_q*` 2.9423 ± 0.1173° / 3.9679 ± 0.1719°、`fail30` 0.816% / 1.230%；相对冻结基线均值 −4.7% / −2.3%，但逐 seed 方向不一致，两域仍高于 Stage-1 目标；保留为对照。
+3. **当前方法线配方更新为 `zznet_v2`（MidGeom-B，2026-12-19 用户确认更新）**：`zznet_v1.9` D2-B + Block 10 训练专用 3D 方向中间层深监督（`configs/active/zznet-S-midgeom-camera.yaml`；推理仍只保留原 Backbone + Heatmap Head，Params 22,725,003 / FLOPs 48,070,150,144，latency `missing`）。三 seed 均值：`E_q*` **2.7444 ± 0.0232° / 3.4035 ± 0.0854°**、`E_t*` 0.01649 / 0.01860、`E_pose*` **0.06439 / 0.07800**、`fail30` **0.712% (144) / 0.884% (74)**、synthetic 0.5969 ± 0.0112°、fail30 0.036% (13)。相对 v1.9：Lightbox E_q* 逐 seed 均改善（均值 −0.116°）；Sunlamp 均值 −0.021° 但逐 seed 方向不一致、E_pose* 均值略高；未做 paired bootstrap / 正式确认。
+4. **D2-B（v1.9）三 seed 对照保留**：`E_q*` 2.860 ± 0.043° / 3.425 ± 0.040°、`fail30` 0.791% / 0.896%、`E_pose*` 0.06666 / 0.07721，作为 `zznet_v2` parent recipe。A（`midgeom_fixed`，固定方向同容量对照）仅 seed 2025：LB 2.8336°/F30 55、SL 3.4509°/F30 28，未见跨域收益，不补多 seed。
+5. **2026-12-18 用户决定暂缓锁定**：正式锁定/进入 Stage 5 仍待用户确认；`zznet_v2` 更新为当前配方不自动等于 Stage 5 锁定。
 5. **方向状态**：C1/C2、N2、N3、attw/attw12、FG_LOCK、keypoints 多数路线为 `negative` / `null`；K1 为 `paused`；历史 B 线/SPNv2/SPNv3 为经验参考。
 
 ## 冻结基线（3-seed reproduction）
@@ -114,8 +115,17 @@ evidence_level: primary
 
 - 判读：A 未显示固定方向监督的跨域收益，F30 两域略增；不补多 seed，除非用户要求。
 
+## 2026-12-20 MiDGeom-C / MiDGeom-D（v2，seed 2025 训练中）
+
+配置：`configs/active/zznet-S-midgeom-c.yaml`（C：camera 方向 + `DIRECTION_LOSS spatially_weighted`，`L_dir = mean_(b,i) sum_(x,y) G_i^2 ||V_i - d_i||^2`）/ `zznet-S-midgeom-d.yaml`（D：`DIRECTION_FRAME viewpoint`，`d_i = Q R_object_to_camera u_i`，`Q v = e_z`、`v = c/||c||`，`DIRECTION_LOSS gaussian_target`）。两者均基于 MidGeom-B（`zznet_v2`），保持 Block 10 44 通道训练专用辅助头、网络结构与推理路径不变；仅损失形式（C）或方向参考系（D）变化。
+
+- 工程验证：`src/tools/diagnostics/verify_midgeom_v2.py` 22/22 通过（`results/diagnostics/midgeom_v2_verify/summary.json`）：C/D 配置相对 B/v1.9 仅声明字段变化；`Q v = e_z`、正交/行列式 +1、轴上目标退化为 camera、反向视线仍为 proper rotation；C 零预测方向能量与 B 相等、精确目标损失 0、背景梯度 0、支持区非零；训练前向 `hmap + 0.1*geom_dir`、梯度只到 Block 1–10；推理跳过辅助头、共享权重输出与 v1.9 逐位一致；推理 Params 22,725,003 / FLOPs 48,070,150,144 不变、训练 Params 23,780,535。
+- 启动（2026-12-20 01:33）：C → GPU 0，`EXP_NAME=zznet-S_baseline_v2_midgeom_c_261220_seed2025`；D → GPU 1，`EXP_NAME=zznet-S_baseline_v2_midgeom_d_261220_seed2025`；均 30 epochs、seed 2025、从头加载 DeiT III 预训练权重。**训练进行中，尚无三域测试结果**；记录：`experiments/baseline_s/zznet-S_baseline_v2_midgeom_{c,d}_261220_seed2025/`。
+- 单 seed 探索，判方向后再决定是否补 seed 2026/2027；不据训练中曲线宣称收益。设计/文献见 `06_Hypotheses/middle-geometry-supervision.md` §10。
+
 ## 关键风险与证据边界
 
+0. **`zznet_v2`（MidGeom-B）证据边界**：Lightbox 三 seed 均改善；Sunlamp 相对 v1.9 均值仅 −0.021°、逐 seed 方向不一致（+0.043/+0.034/−0.140°）、`E_pose*` 均值 0.07800 vs 0.07721 略高；synthetic 0.5969° vs v1.9 0.6069° 逐 seed 混合（−0.038/−0.005/+0.013）；未做 paired bootstrap / 5-seed 扩展；不宣称两域稳定共同改善。
 1. **HIL 不是盲测**：Lightbox / Sunlamp 已被用于探针与 D2-B 触发确认，任何 HIL-informed 选择均属 target-domain development；HIL labels/images/statistics 从未进入训练。
 2. **GT RoI 不是全图评测**：`E_t*` 由 EPnP 从定位点解出，不是 crop 常数，但不是独立 full-image translation 指标；全图平移只在 Protocol C 评价。
 3. **均值由尾部撑起**：不能用去掉失败帧的方式倒推目标；`fail30` 是预登记严重失效事件。
@@ -126,7 +136,8 @@ evidence_level: primary
 ## 待用户确认
 
 - 2026-12-19 新增 Stage 4 模型候选 v1.9 `midgeom_fixed` / `midgeom_camera`（三维几何感知中间层深监督，Block 10 44 通道训练专用辅助头；A=fixed 同容量对照，B=camera 核心候选）已完成代码、两份配置与 25 项工程验证；**已按用户确认于 2026-12-19 01:33 启动 A/B 训练**（GPU 0/1，EXP_NAME 后缀 `..._v1.9_midgeom_fixed_261219_seed2025` / `..._v1.9_midgeom_camera_261219_seed2025`）；A/B 三域测试已完成，结果见 current-state 对比表与 `experiments/baseline_s/zznet-S_baseline_v1.9_midgeom_{fixed,camera}_261219_seed2025/`。方案见 `06_Hypotheses/middle-geometry-supervision.md`。
-- 是否锁定 D2-B 为最终方法，或继续 Stage 4 迭代 / 切换主假设；
+- `zznet_v2`（MidGeom-B）已更新为当前方法线配方；是否正式锁定为最终方法、进入 Stage 5，或继续 Stage 4 迭代 / 切换主假设，待用户确认；
+- 2026-12-20 MiDGeom-C（GPU 0）与 MiDGeom-D（GPU 1）seed 2025 训练已按用户确认启动，训练中；完成后需跑三域测试并刷新记录。
 - 若锁定，是否按协议进入 Stage 5（主表、ablation、efficiency、rescued/new failure、hard cases、negative results）；
 - 是否正式关闭/重开某些 `negative` / `paused` 方向（C1/C2、N2、N3、K1、attw、FG_LOCK、keypoints 路线等）；
 - Stage 6（Protocol B/C、SHIRT、第二目标）与论文投稿路线选择。

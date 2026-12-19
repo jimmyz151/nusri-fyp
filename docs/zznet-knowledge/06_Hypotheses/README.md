@@ -27,7 +27,7 @@ evidence_level: hypothesis
 | 文件 | 内容 |
 | --- | --- |
 | [candidate-innovations.md](candidate-innovations.md) | 当前候选创新（含 evidence、falsifiable form、状态、风险） |
-| [middle-geometry-supervision.md](middle-geometry-supervision.md) | **2026-12-19 Stage 4 v1.9 `midgeom_fixed` / `midgeom_camera` 方案**：Block 10 三维方向中间层深监督；假设、标签/旋转约定、损失、验证、风险与文献边界 |
+| [middle-geometry-supervision.md](middle-geometry-supervision.md) | **2026-12-19 Stage 4 v1.9 `midgeom_fixed` / `midgeom_camera`（B = `zznet_v2`）与 2026-12-20 v2 MiDGeom-C/D 方案**：Block 10 三维方向中间层深监督、spatially weighted loss、viewpoint-aligned 方向；假设、标签/旋转约定、损失、验证、风险与文献边界 |
 | [motivation-and-novelty.md](motivation-and-novelty.md) | 各候选的研究动机、prior-art 检索与 novelty 评估状态 |
 | [novelty-review.md](novelty-review.md) | Prior-art 检索协议、当前搜索记录与缺口（Citation tracker 对应页） |
 | [open-questions.md](open-questions.md) | 尚未解决的诊断/方法/协议问题 |
@@ -51,7 +51,7 @@ evidence_level: hypothesis
 
 | 候选 | 动机来源 | 机制线索 | 当前状态 | 优先级（建议，需用户定） |
 | --- | --- | --- | --- | --- |
-| 刚体几何 / 全局姿态一致性约束 → **深层特征形成正确整体几何表征** | P10 非刚体残差 35–50%、大误差刚体结构；P6 深层近完全可解码、浅层仅局部补点 | Block 10 关键点 3D 方向训练期辅助监督（A 固定方向同容量对照 / B GT 相机方向） | 用户 2026-12-19 定为**下一步研究重点**；v1.9 `midgeom_fixed` / `midgeom_camera` 已实现并通过 25 项工程验证，**训练与三域测试已完成（2026-12-19，结果见 current-state / experiments 记录）**（无结果；novelty `insufficient-search`） | **高（当前主线）** |
+| 刚体几何 / 全局姿态一致性约束 → **深层特征形成正确整体几何表征** | P10 非刚体残差 35–50%、大误差刚体结构；P6 深层近完全可解码、浅层仅局部补点 | Block 10 关键点 3D 方向训练期辅助监督（A 固定方向同容量对照 / B GT 相机方向 / C spatially weighted / D viewpoint-aligned） | 用户 2026-12-19 定为**下一步研究重点**；B 三 seed 完成（`zznet_v2`）；C/D 已实现、验证 22/22，seed 2025 训练中（2026-12-20）；novelty `insufficient-search` | **高（当前主线）** |
 | 关键点定位/主峰缺失而非身份 | P8 身份错配 <0.1%、失败帧 J6 | 改善主峰可定位性/遮挡点定位，不做 identity disentangling | P6 已执行（深层失败点约 24% 可被浅层补回，无法归因身份）；P12 线索；novelty insufficient | 待讨论 |
 | 末段 Backbone 表征稳定性 | P12 Block 10–12 在压力下退化 | 特征稳定性/抗扰动，不改变 decode | 仅相关；未验证因果 | 待讨论 |
 | Patch/spatial sensitivity（H7-B） | P7 actual DARK E_shift 0.716 px | 抗混叠/位置编码/解码器平滑等 | 现象确认；姿态影响小 | 低（当前证据不支持立项） |

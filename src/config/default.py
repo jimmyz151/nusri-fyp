@@ -281,7 +281,11 @@ _C.MIDDLE_SUPERVISION = CN()
 _C.MIDDLE_SUPERVISION.ENABLE = False                        # False keeps the baseline path bit-identical
 _C.MIDDLE_SUPERVISION.BLOCK_INDEX = 9                       # 0-based ViT block index: Block 10 = 9
 _C.MIDDLE_SUPERVISION.DIRECTION_FRAME = 'camera'            # 'fixed' = object-frame unit directions (A);
-                                                            # 'camera' = GT camera-frame R_object_to_camera @ u_i (B)
+                                                            # 'camera' = GT camera-frame R_object_to_camera @ u_i (B/C);
+                                                            # 'viewpoint' = Q @ R_object_to_camera @ u_i, Q maps the
+                                                            # target-center viewing direction to +e_z (D/E)
+_C.MIDDLE_SUPERVISION.DIRECTION_LOSS = 'gaussian_target'    # 'gaussian_target' = ||V - G*d||^2 (A/B/D/E);
+                                                            # 'spatially_weighted' = G^2 ||V - d||^2 (C/E)
 
 # ------------------------------------------------------------------------------ #
 # Testing-related parameters
@@ -620,8 +624,13 @@ def update_config(cfg, args):
             or not isinstance(ms.BLOCK_INDEX, int)
             or ms.BLOCK_INDEX < 0):
         raise ValueError('MIDDLE_SUPERVISION.BLOCK_INDEX must be a nonnegative integer')
-    if str(ms.DIRECTION_FRAME) not in ('fixed', 'camera'):
-        raise ValueError("MIDDLE_SUPERVISION.DIRECTION_FRAME must be 'fixed' or 'camera'")
+    if str(ms.DIRECTION_FRAME) not in ('fixed', 'camera', 'viewpoint'):
+        raise ValueError(
+            "MIDDLE_SUPERVISION.DIRECTION_FRAME must be 'fixed', 'camera' or 'viewpoint'")
+    if str(ms.DIRECTION_LOSS) not in ('gaussian_target', 'spatially_weighted'):
+        raise ValueError(
+            "MIDDLE_SUPERVISION.DIRECTION_LOSS must be 'gaussian_target' or "
+            "'spatially_weighted'")
     if ms.ENABLE:
         if cfg.MODE != 'research':
             raise ValueError('MIDDLE_SUPERVISION.ENABLE requires MODE research')

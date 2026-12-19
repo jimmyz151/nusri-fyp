@@ -224,9 +224,11 @@ class ROISPEEDPLUSDataset(SPEEDPLUSDataset):
                     targets['heatmap'] = torch.from_numpy(
                         heatmap.astype(np.float32))
                 elif h == 'geom_dir':
-                    # Reuse the already-loaded rotationmatrix; object->camera
-                    # is rotationmatrix.T (see project_keypoints).
-                    direction = self.target_generators[i](anno['rotationmatrix'])
+                    # Reuse the already-loaded GT pose; object->camera is
+                    # rotationmatrix.T (see project_keypoints).  The viewpoint
+                    # frame also uses translation for the target-center ray.
+                    direction = self.target_generators[i](
+                        anno['rotationmatrix'], anno['translation'])
                     targets['direction'] = torch.from_numpy(
                         np.ascontiguousarray(direction, dtype=np.float32))
                 else:

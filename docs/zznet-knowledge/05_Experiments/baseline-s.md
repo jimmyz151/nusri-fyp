@@ -105,7 +105,8 @@ evidence_level: primary
 | K1-A / v1.6 `k1kd` | weak teacher KD λ=0.1 | 3.0904° | 4.2196° | 0.5667° | 68/44/3 | paused |
 | K1-B / v1.7 `k1kd03` | weak teacher KD λ=0.3 | 3.0093° | 3.8824° | 0.5685° | 61/39/3 | paused |
 | D2-A / v1.8 `d2a` | random-region local exposure | 3.1912° | 3.3857° | 0.6459° | 66/34/5 | 无多 seed；仅辅助诊断 |
-| **D2-B / v1.9 `d2b`** | surface-aligned local exposure | **2.860 ± 0.043°**（3s） | **3.425 ± 0.040°**（3s） | 0.607 ± 0.014°（3s） | 160/75/13 pooled（0.791%/0.896%/0.036%） | 3-seed confirmed，待 lock |
+| **D2-B / v1.9 `d2b`** | surface-aligned local exposure | **2.860 ± 0.043°**（3s） | **3.425 ± 0.040°**（3s） | 0.607 ± 0.014°（3s） | 160/75/13 pooled（0.791%/0.896%/0.036%） | 3-seed confirmed，v2 parent recipe |
+| **MidGeom-B / v1.9 `midgeom_camera` = `zznet_v2`** | Block 10 3D direction middle supervision (training only) | **2.7444 ± 0.0232°**（3s） | **3.4035 ± 0.0854°**（3s） | 0.5969 ± 0.0112°（3s） | 144/74/13 pooled（0.712%/0.884%/0.036%） | 当前方法线配方（2026-12-19 更新；未正式 lock） |
 
 ### 关键细节
 
@@ -115,6 +116,7 @@ evidence_level: primary
 - **K1-A/B**：三教师 v1.1 ensemble（clean view）→ v1.1 学生（full aug）；HIL 两域 `E_pose*`/`E_t*`/F30 均变差；synthetic 仅微幅（~−2%）；λ 未扫描；2026-12-17 用户暂停。
 - **D2-A**：两套压力集改善（辅助诊断），但干净合成/Lightbox 退化、`edge_angle>=85°` 期望未达；无多 seed。
 - **D2-B**：三 seed 确认见 `00_Index/current-state.md`；Sunlamp 逐 seed 配对 CI 均不含 0，Lightbox CI 含 0，synthetic 退化 +5.1%，压力集退化；HIL 已成为开发域；2026-12-18 用户暂缓锁定。
+- **MidGeom-B / `zznet_v2`**：基于 D2-B + Block 10 训练专用 3D 方向辅助头（A=fixed 仅 seed 2025 对照，未见跨域收益）；B 三 seed 均完成三域测试，Lightbox E_q* 逐 seed 改善、Sunlamp 均值略降但逐 seed 方向不一致、E_pose* 均值略高；推理参数/FLOPs 不变，latency missing；2026-12-19 用户确认更新为当前方法线配方。
 
 ## 5. 证据路径
 

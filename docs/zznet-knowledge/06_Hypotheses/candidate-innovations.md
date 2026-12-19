@@ -31,7 +31,7 @@ evidence_level: hypothesis
 
 ## H1 · 刚体几何/全局姿态一致性（P10 线索）
 
-- **Status**：**当前主线（用户 2026-12-19 定为下一步研究重点）**；v1.9 `midgeom_fixed` / `midgeom_camera` 方案已实现并通过工程验证（2026-12-19），**未训练/无结果，待用户确认训练**；完整方案见 [middle-geometry-supervision.md](middle-geometry-supervision.md)。
+- **Status**：**当前主线（用户 2026-12-19 定为下一步研究重点）**；v1.9 `midgeom_fixed` / `midgeom_camera` 已训练并完成三域测试（B 三 seed，`zznet_v2`）；2026-12-20 新增 v2 候选 MiDGeom-C（spatially weighted direction loss）与 MiDGeom-D（viewpoint-aligned direction），已通过 22 项工程验证并启动 seed 2025 训练（训练中，尚无结果）；完整方案见 [middle-geometry-supervision.md](middle-geometry-supervision.md)。
 - **Evidence**：P10 clean 全量非刚体能量份额 38.2%（逐帧比例均值 50.8%）；`>30°` 3 帧更刚体（31.9%）；`overexpose_shadow` fail30 5 帧中 4 帧非刚体 0.18–0.33；GT 与 EPnP 初始化收敛同一解（分歧 1/16,599）。见 `04_Diagnostics/p8-p10-p12.md`。
 - **Mechanism primitive**：网络输出的 11 个点应存在一个全局刚体位姿解释；非刚体残差和局部定位噪声导致整体姿态错误，尤其 severe failure。
 - **Possible intervention**（仅示例，未设计）：

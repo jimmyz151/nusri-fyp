@@ -21,8 +21,10 @@
 | `zznet-S-k1-kd03.yaml` | 阶段 4 L4 / v1.7 K1-B 主实验：同 K1-A，仅 `LAMBDA 0.3` 与实验标识不同（K1-A 为 λ=0.1 强度对照；已暂停） |
 | `zznet-S-d2a-random-exposure.yaml` | 阶段 4 D2-A / v1.8：`zznet_v1.1` + 训练期 `LOCAL_EXPOSURE`，`REGION random`（可见机身内低频随机场、面积/强度/区域数与 D2-B 配对；`MODE baseline`，推理不变） |
 | `zznet-S-d2b-surface-exposure.yaml` | 阶段 4 D2-B / v1.9 主实验：同 D2-A，仅 `REGION surface`（对齐 Legrand 物理表面掩码）与实验标识不同 |
-| `zznet-S-midgeom-fixed.yaml` | 阶段 4 v1.9 `midgeom_fixed`（A） / 实验 A：基于 v1.9 D2-B + `MODE research` + Block 10（index 9）44 通道辅助头（11 位置 + 33 固定本体方向 `u_i`），`L_total=L_main+0.1*L_aux`；训练专用，推理不变，训练与三域测试已完成（2026-12-19，结果见 current-state / experiments 记录） |
-| `zznet-S-midgeom-camera.yaml` | 阶段 4 v1.9 `midgeom_camera`（B） / 实验 B 核心候选：同 A，仅 `DIRECTION_FRAME camera`（GT 相机方向 `rotationmatrix.T @ u_i`）与实验标识不同；训练与三域测试已完成（2026-12-19，结果见 current-state / experiments 记录） |
+| `zznet-S-midgeom-fixed.yaml` | 阶段 4 v1.9 `midgeom_fixed`（A，同容量对照）：基于 v1.9 D2-B + `MODE research` + Block 10（index 9）44 通道辅助头（11 位置 + 33 固定本体方向 `u_i`），`L_total=L_main+0.1*L_aux`；训练专用，推理不变，训练与三域测试已完成（2026-12-19，结果见 current-state / experiments 记录） |
+| `zznet-S-midgeom-camera.yaml` | **`zznet_v2` 当前方法线配方（MidGeom-B）** = v1.9 D2-B + Block 10 44 通道训练专用辅助头（`DIRECTION_FRAME camera`，GT 相机方向 `rotationmatrix.T @ u_i`）；推理不变；三 seed（2025/2026/2027）训练与三域测试已完成 |
+| `zznet-S-midgeom-c.yaml` | 阶段 4 **MiDGeom-C（v2）**：MidGeom-B（`zznet_v2`）+ camera 方向 + `DIRECTION_LOSS spatially_weighted`（`G_i^2 * ||V_i - d_i||^2`）；训练专用辅助头、推理不变；seed 2025 训练已启动（2026-12-20，训练中） |
+| `zznet-S-midgeom-d.yaml` | 阶段 4 **MiDGeom-D（v2）**：MidGeom-B（`zznet_v2`）+ `DIRECTION_FRAME viewpoint`（`d_i = Q R u_i`，`Q v = e_z`，`v = c/||c||`），`DIRECTION_LOSS gaussian_target`；训练专用辅助头、推理不变；seed 2025 训练已启动（2026-12-20，训练中） |
 
 ## archive/
 

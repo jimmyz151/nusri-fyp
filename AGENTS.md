@@ -10,7 +10,7 @@ Make a paper-ready method on top of the frozen `zznet-S-baseline` control for cr
 
 - Frozen control: `zznet-S-baseline` (`zznet-S_baseline_v1_261213`, seeds 2025/2026/2027), main config `configs/active/zznet-S-baseline.yaml`, reported weight `checkpoints/<EXP_NAME>/model_final.pth.tar`.
 - Current method-line reference: `zznet_v1.1` = frozen baseline + `noflip` + `shift` (three seeds 2025/2026/2027; `E_q*` 2.9423° / 3.9679°, `fail30` 0.816% / 1.230%).
-- Latest tested method arm: `D2-B` (`zznet_v1.9`, three seeds; `E_q*` 2.860° / 3.425°, `fail30` 0.791% / 0.896%, Sunlamp improvement confirmed across three seeds, Lightbox CI includes 0, synthetic degraded; pending user lock decision).
+- Latest tested method arm / current recipe: `zznet_v2` (MidGeom-B) = `D2-B` (`zznet_v1.9`) + training-only Block 10 3D-direction middle supervision (`configs/active/zznet-S-midgeom-camera.yaml`, three seeds; `E_q*` 2.744° / 3.404°, `E_pose*` 0.06439 / 0.07800, `fail30` 0.712% / 0.884%, synthetic 0.597°; Lightbox improves across all three seeds vs v1.9, Sunlamp mean slightly better but per-seed mixed / `E_pose*` slightly higher; no formal paired bootstrap yet). `D2-B` (`zznet_v1.9`, `E_q*` 2.860° / 3.425°, `fail30` 0.791% / 0.896%) remains the parent recipe/control.
 - Stage: 4 (core method). Whether to continue, switch hypothesis, lock a method, or enter the next stage is confirmed by the user; agents recommend and may not advance on their own.
 - Experiment naming: see `experiments/AGENTS.md`. Historical B line: `docs/zznet-knowledge/05_Experiments/baseline-b.md`. Path migration: `docs/zznet-knowledge/10_Archive/history/PATH-MAP_261214.md`.
 

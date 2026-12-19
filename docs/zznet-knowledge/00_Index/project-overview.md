@@ -34,8 +34,8 @@ evidence_level: summary
 - **Method line contract**：一次前向、11×112×112 heatmap、Huang UDP/DARK 亚像素解码、plain EPnP；不筛点、不拒识、不 RANSAC。
 - **目标**：cross-domain generalization（Lightbox / Sunlamp），不是拟合 synthetic stress 或人工 highlight/shadow 分布。
 - **冻结对照**：`zznet-S-baseline`（`zznet-S_baseline_v1_261213`，seeds 2025/2026/2027）。
-- **当前参考版本**：`zznet_v1.1` = frozen baseline + `noflip` + `shift`（三 seed）。
-- **最新测试臂**：`D2-B`（`zznet_v1.9`，training-time surface local exposure，三 seed 确认完成；2026-12-18 用户暂缓 lock 决定）。
+- **方法线参考**：`zznet_v1.1` = frozen baseline + `noflip` + `shift`（三 seed）。
+- **当前方法线配方 `zznet_v2`（MidGeom-B，2026-12-19 更新）**：`zznet_v1.9` D2-B + Block 10 训练专用 3D 方向中间层深监督（三 seed；推理不变）。`D2-B` 保留为 parent recipe/对照。
 
 ## 技术主线
 
@@ -47,7 +47,7 @@ flowchart LR
     Bline --> Pre[preprocess line<br/>FG_LOCK negative]
     Bline --> Sline[S line zznet-S<br/>ViT-S/16, frozen control]
     Sline --> V11[zznet_v1.1<br/>noflip + shift, 3 seeds]
-    V11 --> Stage4[Stage 4 arms<br/>C1/C2 negative, N2/N3 negative<br/>K1 paused, D2-B pending lock]
+    V11 --> Stage4[Stage 4 arms<br/>C1/C2 negative, N2/N3 negative<br/>K1 paused, D2-B parent recipe<br/>MidGeom-B = zznet_v2 current recipe]
 ```
 
 ## 当前系统组成
@@ -68,7 +68,8 @@ flowchart LR
 | Paper SPNv3-S (Table 8) | 3.044° | 4.371° | missing | missing | 参照 |
 | Frozen baseline（3-seed mean） | 3.088 ± 0.106° | 4.062 ± 0.090° | 0.964% | 1.433% | 冻结对照 |
 | `zznet_v1.1`（3-seed mean, ddof=1） | 2.9423 ± 0.1173° | 3.9679 ± 0.1719° | 0.816% | 1.230% | 方法线参考 |
-| D2-B / v1.9（3-seed mean, ddof=1） | 2.860 ± 0.043° | 3.425 ± 0.040° | 0.791% | 0.896% | 待 lock 决定 |
+| D2-B / v1.9（3-seed mean, ddof=1） | 2.860 ± 0.043° | 3.425 ± 0.040° | 0.791% | 0.896% | v2 parent recipe / 对照 |
+| `zznet_v2` MidGeom-B（3-seed mean, ddof=1） | 2.7444 ± 0.0232° | 3.4035 ± 0.0854° | 0.712% | 0.884% | 当前方法线配方（未正式 lock） |
 
 > 完整数字、CI、逐 seed 与证据边界见 [current-state.md](current-state.md) 与 [evidence-boundaries.md](../08_Protocol/evidence-boundaries.md)；实验原始 CSV 在 `experiments/baseline_s/`。
 

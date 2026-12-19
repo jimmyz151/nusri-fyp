@@ -139,3 +139,4 @@ evidence_level: hypothesis
 - 与外部论文比较时，遵守 `03_Benchmarks/model-comparison.md` 的可比性边界；不做跨数据集/跨协议排名。
 - 2026-12-19 恢复的文献资产保存在 [paper-index.md](paper-index.md) 与四个专题页；不得再次删除或遗漏迁移。同日补充 P55–P60（OCRNet、Mask2Former、GMA、Oberweger 2018、Linear Classifier Probes、DPT），并将 N6 原始提案修正为 **Cross-Surface Keypoint Voting**（原五星推荐已撤回，核心机制 `same-mechanism-elsewhere`，剩余子机制 `insufficient-search`）。
 - 2026-12-19 追加 P61–P66（VNect、Monocular Total Capture、DISCO、DSN、Evangelisti 2024、GAP-GDRNet）与 §3.1 三维方向中间层深监督检索记录；该方向 novelty 暂记 `insufficient-search`。
+- 2026-12-20 追加 MiDGeom-C/D 先例记录：VNect Eq.(1) 热图空间加权（C）、GDR-Net allocentric rotation 与 FastPose-ViT Apparent Rotation / Table 6（D，P67/P68）；信息由用户提供，本地未重开全文、表号数字待复核，完整 citation chain 仍未完成，novelty 仍 `insufficient-search`。

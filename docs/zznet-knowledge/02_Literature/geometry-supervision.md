@@ -179,3 +179,15 @@ evidence_level: summary
 | GAP-GDRNet（arXiv 2607.02360v4, 2026） | spacecraft 上 GDR-Net 风格 dense 2D-3D coordinate/mask/region 监督 + AFR/PGSA；无真实域 sim2real 声明 | 最接近 spacecraft 几何监督；监督在 dense coordinate/mask 输出端，ConvNeXt/GDR-Net/Patch-PnP，不同数据集/协议 | 自建 Blender 合成集 + T-LESS/LM-O；不能与 SPEED+ strict spnv3 混表 |
 
 **分类**：location maps（VNect）、3D direction heatmap（POF）、intermediate deep supervision（DISCO/DSN）均为已有机制；本方案是这些机制在 spacecraft 11 点热图 + ViT-S/16 Block 10 上的新应用/组合；正式 novelty 分类仍为 `insufficient-search`，不提前宣称原创性。
+
+## 9. 2026-12-20 补充：MiDGeom-C / MiDGeom-D 的机制先例
+
+> 对应用户 2026-12-20 提供的两个 v2 候选方案；文献信息由用户提供，本地未重开全文，具体表号/数字待复核；均仅作机制参考，不是同协议可比结果。
+
+| 论文 | 机制 | 与 zznet 候选的关系 | 证据边界 |
+| --- | --- | --- | --- |
+| VNect（SIGGRAPH 2017，P61）Eq.(1) | 使用 GT 热图对 3D 位置回归误差做空间加权 | **MiDGeom-C**（`G_i^2 ||V_i - d_i||^2`）的损失分解先例：把热图从“目标幅值”改为“空间权值”；本方案用于单位方向中间层监督而非 3D 坐标回归 | 人体 3D 姿态、全图 CNN；不同任务/指标；C 是否有效需本仓库 seed 2025 实验判定 |
+| GDR-Net（CVPR 2021，P67） | allocentric rotation 表达处理放大后的 RoI 输入，讨论局部图像与旋转参考系的关系 | **MiDGeom-D** 的方向参考系动机先例；本方案把 viewpoint-aligned frame 用于关键点级 3D 方向训练期辅助监督（推理仍 EPnP） | 直接姿态回归、不同数据集/协议；不迁移收益幅度 |
+| FastPose-ViT（WACV 2026，P68） | Apparent Rotation（Eq.8–12）构造视线修正旋转；Table 6 SPEED：Full absolute 7.2880° / Full relative 7.3396° / Cropped absolute 2.3778° / Cropped relative 0.4469° | 最接近的航天器“裁剪输入 + 视线相对旋转表达”先例；本方案将 `Q R u_i` 用于训练期方向监督，推理仍 11 点热图 + plain EPnP | 直接姿态回归；该表为 SPEED 上不同协议消融，不能直接外推到 strict spnv3 + EPnP；组合到关键点级中间层监督的原创性仍待完整 citation chain |
+
+**Novelty 边界**：C 的 spatially weighted loss 与 D 的视线修正旋转均已有先例；本轮贡献候选是把它们用于 ViT-S/16 中间层关键点 3D 方向辅助监督的受控消融（C vs B 损失形式；D vs B 方向参考系；后续 E 为 C+D 组合），当前保持 `insufficient-search`，不写 first/novel。

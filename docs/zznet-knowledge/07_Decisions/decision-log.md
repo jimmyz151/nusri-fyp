@@ -65,6 +65,9 @@ evidence_level: summary
 | 12-18 | D2-B 三 seed 确认完成 | Sunlamp 稳健 −13.7%、LB CI 含 0、SY +5.1%、stress 退化；**用户暂缓锁定决定**，保留记录/权重，暂不推进 Stage 5 |
 | 12-18/19 | P6 逐层 decodability 诊断执行完成 | v1.1 seed 2025 冻结 backbone + 6 个独立 Probe×30 epochs；可解码性随深度单调上升（clean PCK@10 39.5%→99.3%）；点级互补复核：Block 12 失败点 24% 可被浅层 ≤10 px 补回、42% 严格更优，逐帧救援有限；仅诊断，不改主表/协议 |
 | 12-19 | 用户定调下一步研究重点 | 暂降多深度特征融合优先级（非关闭）；下一步重点转向**深层特征如何形成正确的整体几何表征** |
+| 12-19 | 三维几何感知中间层深监督（MidGeom A/B）实现、训练与三域测试 | A(fixed) 仅 seed 2025，未见跨域收益；B(camera) 补齐三 seed，Lightbox E_q* 2.7444±0.0232°（较 v1.9 −0.116°，三 seed 均改善）、Sunlamp 3.4035±0.0854°（均值 −0.021°，逐 seed 方向不一致）、E_pose* 0.06439/0.07800、fail30 0.712%/0.884%；推理 Params/FLOPs 不变 |
+| 12-19 | 用户确认更新 `zznet_v2` 为当前 MidGeom-B 配方 | `configs/active/zznet-S-midgeom-camera.yaml` 标记为 `zznet_v2`（MidGeom-B）；v1.1/v1.9 保留对照；不自动进入 Stage 5 / 正式 lock |
+| 12-20 | 用户确认开启 MiDGeom-C / MiDGeom-D 两个 v2 候选实验 | C（spatially weighted direction loss，GPU 0）与 D（viewpoint-aligned direction，GPU 1）seed 2025 训练于 01:33 启动；推理路径不变；无结果前不判方向 |
 
 ## 当前开放决策（截至 2026-12-18）
 

@@ -6,7 +6,10 @@ Author: Tae Ha Park (tpark94@stanford.edu)
 
 from .heatmap_loss import LossHeatmapMSE, LossHeatmapMSEKD
 from .segmentation_loss import LossSegmentationCE
-from .middle_geometry_loss import LossGeomDirectionMSE
+from .middle_geometry_loss import (
+    LossGeomDirectionMSE,
+    LossGeomDirectionWeightedMSE,
+)
 
 # Loss registry.  `MODE=baseline` only ever asks for 'mse'; research heads may
 # pick another entry, and a new method can register its own loss without
@@ -16,6 +19,7 @@ LOSSES = {
     'mse_kd': LossHeatmapMSEKD,
     'ce': LossSegmentationCE,
     'geom_dir_mse': LossGeomDirectionMSE,
+    'geom_dir_weighted_mse': LossGeomDirectionWeightedMSE,
 }
 
 
@@ -38,6 +42,7 @@ __all__ = [
     'LossHeatmapMSEKD',
     'LossSegmentationCE',
     'LossGeomDirectionMSE',
+    'LossGeomDirectionWeightedMSE',
     'LOSSES',
     'register_loss',
     'build_loss',

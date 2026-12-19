@@ -53,6 +53,7 @@ $PY src/tools/diagnostics/diag_align.py --frames 200 --device cuda:0
 ### Stage 4 v1.9 midgeom 工程验证
 
 - `verify_middle_geometry.py`：三维方向中间层深监督（A fixed / B camera）无训练验证：旋转约定、单位方向与目标能量、A/B 恒等与 90°/180° 标签、44 通道头/损失口径、梯度只到 Block 1–10、推理跳过辅助头、部署参数/FLOPs 与原始输出一致性；不读 SPEED+ 原始数据。
+- `verify_midgeom_v2.py`：MiDGeom-C（spatially weighted direction loss）与 MiDGeom-D（viewpoint-aligned direction）无训练验证：配置公平性、`Q v = e_z` 几何与退化情形、C 损失公式/零输入能量/背景零梯度、训练前向与梯度路径、推理跳过辅助头、Params/FLOPs 不变；不读 SPEED+ 原始数据。结果写 `results/diagnostics/midgeom_v2_verify/summary.json`。
 
 ### Historical probes（SPNv3 / B line）
 

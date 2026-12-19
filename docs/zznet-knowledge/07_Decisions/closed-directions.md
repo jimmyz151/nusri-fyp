@@ -52,7 +52,8 @@ evidence_level: summary
 | SPNv2 UDP / ConvNeXt / SegROI / GTBBox | `negative` / abandoned | 见 [05_Experiments/legacy-spnv2.md](../05_Experiments/legacy-spnv2.md) |
 | SPNv3 v4.1/v4.2/v4.4/v5 variants | `negative` / mixed | 见 [05_Experiments/legacy-spnv3.md](../05_Experiments/legacy-spnv3.md) |
 | D2-A random local exposure | 无多 seed；`negative`? 未正式定 | 压力集改善（辅助诊断）；clean synthetic/Lightbox 退化；不推进多 seed/不追加扫描（待用户决定状态；见 `decision-log.md`） |
-| D2-B surface local exposure | 3-seed confirmed；**pending user lock** | Sunlamp 稳健 −13.7%、Lightbox CI 含 0、synthetic +5.1%、stress 退化；2026-12-18 暂缓锁定 |
+| D2-B surface local exposure | 3-seed confirmed；v2 parent recipe；**pending user lock** | Sunlamp 稳健 −13.7%、Lightbox CI 含 0、synthetic +5.1%、stress 退化；2026-12-18 暂缓锁定；2026-12-19 作为 `zznet_v2`（MidGeom-B）的 parent recipe |
+| `zznet_v2` / MidGeom-B（camera 方向中间层监督） | 当前方法线配方（2026-12-19 用户确认更新），未正式 lock | 三 seed：LB 2.7444±0.0232°、SL 3.4035±0.0854°、E_pose* 0.06439/0.07800、fail30 0.712%/0.884%；LB 逐 seed 改善，SL 均值略降但逐 seed 方向不一致；A(fixed) 仅 seed 2025 对照无跨域收益 |
 | P7 patch-phase structure ideas | 未立项（证据不足） | H7-A 不显著；H7-B 现象确认但姿态不显著；不自动触发结构立项 |
 
 ## 3. 详细记录

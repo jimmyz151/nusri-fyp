@@ -159,6 +159,13 @@ evidence_level: summary
 | P65 | Optimizing Multi-Task Learning for Accurate Spacecraft Pose Estimation | arXiv:2410.12679 (2024) | <https://arxiv.org/abs/2410.12679> | GS / KV | 论文发现 / 摘要核验 / 方法核验（§2.2/§3）；实验结果核验：Table 3/§4（仅 heatmap 正贡献，seg 退化） | spacecraft MTL 辅助任务选择证据；EfficientNet-B0/不同指标，不可比主表 |
 | P66 | GAP-GDRNet：Geometry-aware monocular 6D pose estimation for spacecraft using synthetic geometric supervision | arXiv:2607.02360v4 (2026) | <https://arxiv.org/abs/2607.02360> | GS | 论文发现 / 摘要核验 / 方法核验（§3）；实验结果核验：Table 1–5（自建数据集） | 最接近 spacecraft 几何监督；dense coordinate/mask/region + Patch-PnP；不同 pipeline/数据集，无真实域 sim2real 声明；不可与 SPEED+ 混表 |
 
+### 2.8 补充文献（P67–P68，2026-12-20：MiDGeom-C/D 先例）
+
+| ID | 论文 / 资源 | 年份 / 出处 | 链接 | 主题 | 四级核验状态 | 关联 / 可比性与创新性边界 |
+| --- | --- | --- | --- | --- | --- | --- |
+| P67 | GDR-Net：Geometry-Guided Direct Regression Network for Monocular 6D Object Pose Estimation | CVPR 2021 | <https://openaccess.thecvf.com/content/CVPR2021/papers/Wang_GDR-Net_Geometry-Guided_Direct_Regression_Network_for_Monocular_6D_Object_Pose_CVPR_2021_paper.pdf> | GS | 用户 2026-12-20 提供（allocentric rotation 处理放大 RoI）；本地未重开全文/数字待复核 | MiDGeom-D 的 viewpoint/allocentric 参考系先例；直接姿态回归，非关键点级中间层方向监督；不可直接比较 |
+| P68 | FastPose-ViT：A Vision Transformer for Real-Time Spacecraft Pose Estimation | WACV 2026 | <https://openaccess.thecvf.com/content/WACV2026/papers/Ancey_FastPose-ViT_A_Vision_Transformer_for_Real-Time_Spacecraft_Pose_Estimation_WACV_2026_paper.pdf> | GS / spacecraft | 用户 2026-12-20 提供：Apparent Rotation Eq.(8)–(12)；Table 6 SPEED 消融 Full absolute 7.2880°、Full relative 7.3396°、Cropped absolute 2.3778°、Cropped relative 0.4469°；本地未重开全文，待复核 | 裁剪输入 + 视线相对旋转表达的直接航天器先例；直接姿态回归、不同 pipeline/协议；本方案用于训练期关键点级方向辅助监督 + EPnP，收益幅度不可直接迁移 |
+
 ## 3. 数字引用纪律（来自 research-protocol）
 
 1. 外部数字必须带 **论文版本 + Table/Section**，并说明与 strict spnv3 / SPEED+ 是否可比。
