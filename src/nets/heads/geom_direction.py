@@ -46,8 +46,13 @@ class GeomDirectionHead(nn.Module):
             bias=False)
         self.norm2 = LayerNorm2d(mid_channels)
         self.act2 = nn.GELU()
-        # Linear output: direction components may be negative.
+        # Linear output: direction components may be negative.  Only this final
+        # 1x1 Conv changes initialization, matching the ViTPose main head's
+        # std=0.001 / zero-bias setting so the auxiliary branch does not start
+        # with large logits; the deconv stack keeps PyTorch default init.
         self.head = nn.Conv2d(mid_channels, self.out_channels, kernel_size=1)
+        nn.init.normal_(self.head.weight, std=0.001)
+        nn.init.zeros_(self.head.bias)
 
         self.loss = build_loss(loss_name, num_keypoints=self.num_keypoints)
 

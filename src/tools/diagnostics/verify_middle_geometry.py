@@ -268,6 +268,58 @@ def build_checks():
            {'keys': len(sd_a),
             'aux_params': int(sum(p.numel() for p in model_a.heads[1].parameters()))})
 
+    # Auxiliary head initialization: only the final 1x1 Conv matches the
+    # ViTPose main head (normal std=0.001, zero bias); deconvs keep PyTorch init.
+    aux_head = model_a.heads[1]
+    head_w = aux_head.head.weight.detach().float()
+    deconv_w = aux_head.deconv1.weight.detach().float()
+    record('aux_head_only_final_conv_uses_vitpose_init',
+           abs(float(head_w.mean())) < 2e-4
+           and abs(float(head_w.std()) - 0.001) < 1e-4
+           and float(aux_head.head.bias.detach().abs().max()) == 0.0
+           and float(deconv_w.std()) > 0.005,
+           {'head_weight_mean': float(head_w.mean()),
+            'head_weight_std': float(head_w.std()),
+            'head_bias_abs_max': float(aux_head.head.bias.detach().abs().max()),
+            'deconv1_weight_std': float(deconv_w.std())})
+
+    # Construction of the extra head must not advance PyTorch RNG, so data
+    # shuffle / augmentation streams before the first batch match v1.9.
+    def _build_and_rng(path, seed=2025):
+        c = load_cfg(path)
+        c.defrost()
+        c.MODEL.BACKBONE.PRETRAINED = None
+        c.freeze()
+        torch.manual_seed(seed)
+        np.random.seed(seed)
+        m = build_spnv2(c)
+        return m, torch.random.get_rng_state()
+
+    v19_rng_model, v19_rng_after = _build_and_rng(path_v19, seed=2025)
+    a_rng_model, a_rng_after = _build_and_rng(path_a, seed=2025)
+    b_rng_model, b_rng_after = _build_and_rng(path_b, seed=2025)
+    shared_keys_v19 = set(v19_rng_model.state_dict())
+    shared_keys_a = set(a_rng_model.state_dict())
+    shared_same = (
+        all(torch.equal(v19_rng_model.state_dict()[k],
+                        a_rng_model.state_dict()[k])
+            for k in shared_keys_v19 if k in shared_keys_a)
+        and set(a_rng_model.state_dict()) - set(v19_rng_model.state_dict())
+        == {'heads.1.deconv1.weight', 'heads.1.deconv2.weight',
+            'heads.1.head.weight', 'heads.1.head.bias',
+            'heads.1.input_norm.weight', 'heads.1.input_norm.bias',
+            'heads.1.norm1.norm.weight', 'heads.1.norm1.norm.bias',
+            'heads.1.norm2.norm.weight', 'heads.1.norm2.norm.bias'}
+    )
+    record('extra_head_does_not_change_v19_shared_init_or_rng_state',
+           shared_same
+           and torch.equal(v19_rng_after, a_rng_after)
+           and torch.equal(a_rng_after, b_rng_after),
+           {'shared_weights_equal': shared_same,
+            'rng_state_v19_equals_A': bool(torch.equal(v19_rng_after, a_rng_after)),
+            'rng_state_A_equals_B': bool(torch.equal(a_rng_after, b_rng_after))})
+    del v19_rng_model, a_rng_model, b_rng_model
+
     # Head output shape/negative preservation (direct 28x28 -> 112x112 check).
     aux = model_a.heads[1]
     features_28 = [torch.zeros(1, 384, 28, 28), torch.randn(1, 384, 28, 28)]
@@ -335,23 +387,26 @@ def build_checks():
     # ------------------------------------------------------------------
     model_a.train()
     torch.manual_seed(7)
-    images = torch.randn(2, 3, 64, 64)
-    keypts = torch.rand(2, 11, 2)
-    hm_small = HeatmapGenerator(
-        [16, 16], 11, float(cfg_a.DATASET.SIGMA), udp=True,
-        input_size=[64, 64], reflect_roi=False)
-    g_small = torch.stack([
-        torch.from_numpy(hm_small(keypts[b].numpy()).astype(np.float32))
-        for b in range(2)], dim=0)
+    # Use the real 448x448 input geometry and 112x112 heatmap grid so the
+    # gradient check sees the actual token/heatmap sizes.
+    images = torch.randn(1, 3, int(cfg_a.DATASET.INPUT_SIZE[1]),
+                         int(cfg_a.DATASET.INPUT_SIZE[0]))
+    keypts = torch.rand(1, 11, 2)
+    hm_full = HeatmapGenerator(
+        [112, 112], 11, float(cfg_a.DATASET.SIGMA), udp=True,
+        input_size=[448, 448], reflect_roi=False)
+    g_full = torch.stack([
+        torch.from_numpy(hm_full(keypts[b].numpy()).astype(np.float32))
+        for b in range(1)], dim=0)
     # Camera-frame direction from a synthetic proper rotation (quaternion).
-    rmat_small = _rotation_matrix_from_quat(rng.normal(size=4)).astype(np.float32)
-    d_small = torch.stack([
-        torch.from_numpy(camera(rmat_small)) for _ in range(2)], dim=0)
+    rmat_full = _rotation_matrix_from_quat(rng.normal(size=4)).astype(np.float32)
+    d_full = torch.stack([
+        torch.from_numpy(camera(rmat_full)) for _ in range(1)], dim=0)
 
     model_a.zero_grad(set_to_none=True)
     feats = model_a.neck(model_a.backbone(images))
     aux_pred_train = model_a.heads[1].decode(feats)
-    aux_loss = model_a.heads[1].loss(aux_pred_train, g_small, d_small)
+    aux_loss = model_a.heads[1].loss(aux_pred_train, g_full, d_full)
     aux_loss.backward()
     blocks = model_a.backbone.model.blocks
     grads = {}
@@ -379,82 +434,89 @@ def build_checks():
         if aux_grad is not None else None,
     })
 
-    # Gradient magnitude comparison: L_main vs 0.1 * L_aux on the same batch.
-    model_a.zero_grad(set_to_none=True)
-    feats = model_a.neck(model_a.backbone(images))
-    main_loss, _ = model_a.heads[0](feats, heatmap=g_small)
-    aux_loss, _ = model_a.heads[1](feats, heatmap=g_small, direction=d_small)
-    params = [p for p in model_a.parameters() if p.requires_grad]
-    g_main = torch.autograd.grad(main_loss, params, retain_graph=True,
-                                 allow_unused=True)
-    weighted_aux = 0.1 * aux_loss
-    g_aux = torch.autograd.grad(weighted_aux, params, retain_graph=True,
-                                allow_unused=True)
-
     def _norms(gs):
         sq = sum(float((g.detach().float() ** 2).sum())
                  for g in gs if g is not None)
-        dot_list = []
-        return sq ** 0.5, gs
+        return sq ** 0.5
 
-    norm_main, _ = _norms(g_main)
-    norm_aux, _ = _norms(g_aux)
-    dot = 0.0
-    for a, b in zip(g_main, g_aux):
-        if a is None or b is None:
-            continue
-        dot += float((a.detach().float() * b.detach().float()).sum())
-    cos = dot / max(norm_main * norm_aux, 1e-12)
-    ratio = norm_aux / max(norm_main, 1e-12)
-    finite = (np.isfinite(norm_main) and np.isfinite(norm_aux)
-              and np.isfinite(ratio) and np.isfinite(cos))
+    def _backbone_grad_stats(model, main_loss, aux_loss, retain=True):
+        backbone_params = [p for p in model.backbone.parameters()
+                           if p.requires_grad]
+        g_main = torch.autograd.grad(main_loss, backbone_params,
+                                     retain_graph=True, allow_unused=True)
+        weighted = 0.1 * aux_loss
+        g_aux = torch.autograd.grad(weighted, backbone_params,
+                                    retain_graph=retain, allow_unused=True)
+        norm_main = _norms(g_main)
+        norm_aux = _norms(g_aux)
+        dot = 0.0
+        for a, b in zip(g_main, g_aux):
+            if a is None or b is None:
+                continue
+            dot += float((a.detach().float() * b.detach().float()).sum())
+        cos = dot / max(norm_main * norm_aux, 1e-12)
+        ratio = norm_aux / max(norm_main, 1e-12)
+        return {
+            'backbone_params': int(sum(p.numel() for p in backbone_params)),
+            'backbone_grad_norm_main': float(norm_main),
+            'backbone_grad_norm_weighted_aux': float(norm_aux),
+            'backbone_weighted_aux_over_main': float(ratio),
+            'backbone_grad_cosine': float(max(-1.0, min(1.0, cos))),
+            'grad_norm_main': float(norm_main),
+            'grad_norm_weighted_aux': float(norm_aux),
+            'weighted_aux_over_main': float(ratio),
+            'grad_cosine': float(max(-1.0, min(1.0, cos))),
+        }
+
+    # Gradient magnitude comparison: L_main vs 0.1 * L_aux on the same
+    # realistic 448 batch, measured on the shared Backbone only.
+    model_a.zero_grad(set_to_none=True)
+    feats = model_a.neck(model_a.backbone(images))
+    main_loss, _ = model_a.heads[0](feats, heatmap=g_full)
+    aux_loss, _ = model_a.heads[1](feats, heatmap=g_full, direction=d_full)
+    stats_a = _backbone_grad_stats(model_a, main_loss, aux_loss, retain=False)
+    finite = (np.isfinite(stats_a['backbone_grad_norm_main'])
+              and np.isfinite(stats_a['backbone_grad_norm_weighted_aux'])
+              and np.isfinite(stats_a['backbone_weighted_aux_over_main'])
+              and np.isfinite(stats_a['backbone_grad_cosine']))
     record('main_vs_weighted_aux_gradient_magnitude',
            finite and np.isfinite(float(main_loss.detach()))
            and np.isfinite(float(aux_loss.detach())),
            {'L_main': float(main_loss.detach()),
             'L_aux_unweighted': float(aux_loss.detach()),
-            'L_aux_weighted_0p1': float(weighted_aux.detach()),
-            'grad_norm_main': float(norm_main),
-            'grad_norm_weighted_aux': float(norm_aux),
-            'weighted_aux_over_main': float(ratio),
-            'grad_cosine': float(max(-1.0, min(1.0, cos))),
-            'note': 'synthetic tensor, untrained aux head + random-init main head '
-                    '(architecture-level check, not a training batch)'})
+            'L_aux_weighted_0p1': float(0.1 * aux_loss.detach()),
+            **stats_a,
+            'note': '448x448 synthetic tensor, shared Backbone parameters only; '
+                    'random-init main head + untrained aux head (architecture check)'})
 
     # Same magnitude check with the actual DeiT III pretrained backbone
-    # initialization (the training start state), synthetic batch only.
+    # initialization (the training start state), 448 synthetic batch only.
     pretrained_path = _abs(c_b.MODEL.BACKBONE.PRETRAINED)
     if os.path.isfile(pretrained_path):
         model_pretrained, cfg_pretrained = build_model(
             path_b, pretrained=True, seed=2025)
         model_pretrained.train()
         feats_p = model_pretrained.neck(model_pretrained.backbone(images))
-        main_loss_p, _ = model_pretrained.heads[0](feats_p, heatmap=g_small)
+        main_loss_p, _ = model_pretrained.heads[0](feats_p, heatmap=g_full)
         aux_loss_p, _ = model_pretrained.heads[1](
-            feats_p, heatmap=g_small, direction=d_small)
-        params_p = [p for p in model_pretrained.parameters() if p.requires_grad]
-        g_main_p = torch.autograd.grad(main_loss_p, params_p,
-                                       retain_graph=True, allow_unused=True)
-        weighted_aux_p = 0.1 * aux_loss_p
-        g_aux_p = torch.autograd.grad(weighted_aux_p, params_p,
-                                      retain_graph=True, allow_unused=True)
-        norm_main_p, _ = _norms(g_main_p)
-        norm_aux_p, _ = _norms(g_aux_p)
-        ratio_p = norm_aux_p / max(norm_main_p, 1e-12)
+            feats_p, heatmap=g_full, direction=d_full)
+        stats_p = _backbone_grad_stats(
+            model_pretrained, main_loss_p, aux_loss_p, retain=False)
+        finite_p = (np.isfinite(stats_p['backbone_grad_norm_main'])
+                    and np.isfinite(stats_p['backbone_grad_norm_weighted_aux'])
+                    and np.isfinite(stats_p['backbone_weighted_aux_over_main'])
+                    and np.isfinite(stats_p['backbone_grad_cosine']))
         record('pretrained_init_main_vs_weighted_aux_gradient_magnitude',
-               np.isfinite(norm_main_p) and np.isfinite(norm_aux_p)
-               and np.isfinite(ratio_p)
+               finite_p
                and np.isfinite(float(main_loss_p.detach()))
                and np.isfinite(float(aux_loss_p.detach())),
                {'L_main': float(main_loss_p.detach()),
                 'L_aux_unweighted': float(aux_loss_p.detach()),
-                'L_aux_weighted_0p1': float(weighted_aux_p.detach()),
-                'grad_norm_main': float(norm_main_p),
-                'grad_norm_weighted_aux': float(norm_aux_p),
-                'weighted_aux_over_main': float(ratio_p),
-                'note': 'synthetic tensor, actual DeiT III pretrained backbone + '
-                        'untrained aux head + ViTPose-initialized main head; '
-                        'architecture/initialization sanity check, not a training batch'})
+                'L_aux_weighted_0p1': float(0.1 * aux_loss_p.detach()),
+                **stats_p,
+                'note': '448x448 synthetic tensor, actual DeiT III pretrained '
+                        'backbone + untrained aux head (head 1x1 std=0.001) + '
+                        'ViTPose-initialized main head; shared Backbone only'})
         del model_pretrained
     else:
         record('pretrained_init_main_vs_weighted_aux_gradient_magnitude',
@@ -465,7 +527,7 @@ def build_checks():
     model_a.zero_grad(set_to_none=True)
     total_loss, loss_items = model_a(
         images, is_train=True, gpu=torch.device('cpu'),
-        heatmap=g_small, direction=d_small)
+        heatmap=g_full, direction=d_full)
     expected_total = loss_items['hmap'] + 0.1 * loss_items['geom_dir']
     total_loss.backward()
     aux_head_grad_ok = (

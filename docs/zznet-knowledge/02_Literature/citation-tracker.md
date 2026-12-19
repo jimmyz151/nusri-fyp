@@ -75,7 +75,7 @@ evidence_level: hypothesis
 | P65 Optimizing Multi-Task Learning for Accurate Spacecraft Pose Estimation (arXiv 2410.12679, 2024) | spacecraft 多任务 direct pose/heatmap/bbox/seg；仅 heatmap 有正贡献，seg 退化 | 已打开 arXiv 正文；Table 3/§3/§4；非严格可比，仅机制证据 |
 | P66 GAP-GDRNet (arXiv 2607.02360v4, 2026) | spacecraft 上 GDR-Net 风格 dense 2D-3D coordinate/mask/region 监督 + AFR/PGSA | 已打开 arXiv 正文；§3/§4；不同 pipeline/数据集、无真实域 sim2real 声明，仅机制/边界参考 |
 
-## 3.1 2026-12-19 新增方向：三维方向中间层深监督（H1-geom-mid / v2.0 A/B）
+## 3.1 2026-12-19 新增方向：三维方向中间层深监督（H1-geom-mid / v1.9 `midgeom_fixed` / `midgeom_camera`）
 
 **Cutoff / 渠道**：2026-12-19；WebSearch + WebFetch 打开 arXiv abstract/HTML 与会议页面。未访问付费数据库 cited-by 索引，未完成连续两轮 saturation 检查。
 
@@ -127,7 +127,7 @@ evidence_level: hypothesis
 | P10 rigidity/geometry consistency | 同 H1 | rigid PnP, geometric reprojection consistency | `insufficient-search` | 刚体误差分解可作为动机，尚非新方法 |
 | P12 layer feature drift | 同 H3 | representation stability under corruptions | `insufficient-search` | 漂移相关性非因果；需 layer intervention |
 | P6 per-layer decodability / dynamic depth | 已执行（2026-12-19）：深层单调可解码；Block 12 失败点约 24% 可被浅层 ≤10 px 补回、42% 严格更优；逐帧救援有限、Oracle 增益温和；补充 P59 线性分类探针与 P60 DPT 边界 | adaptive depth、layer-wise probing、multi-depth token reassembly、progressive fusion | `insufficient-search` | 多深度融合暂降优先级（2026-12-19）；需补 citation chain；不写 priority claim；P59/P60 说明独立层可解码性 ≠ 联合多层特征互补性 |
-| H1-geom-mid 三维方向中间层深监督（v2.0 A/B） | 2026-12-19 核对 VNect、Monocular Total Capture、DISCO、DSN、Evangelisti 2024、SPNv3、GAP-GDRNet；未完成完整 backward/forward citation chain 与饱和度检查 | location maps、Part Orientation Fields、3D direction heatmaps、intermediate deep supervision、spacecraft geometry supervision | 机制先例明确；本方案为已有机制的新应用/组合；对外暂记 **`insufficient-search`**，不写 novelty/first | 需补 VNect/POF/DISCO/DSN 的 2-hop backward/forward、GAP-GDRNet/SPNv3 引用链、以及“中间层 3D 方向热图监督”最近邻；详见 §5 |
+| H1-geom-mid 三维方向中间层深监督（v1.9 `midgeom_fixed` / `midgeom_camera`） | 2026-12-19 核对 VNect、Monocular Total Capture、DISCO、DSN、Evangelisti 2024、SPNv3、GAP-GDRNet；未完成完整 backward/forward citation chain 与饱和度检查 | location maps、Part Orientation Fields、3D direction heatmaps、intermediate deep supervision、spacecraft geometry supervision | 机制先例明确；本方案为已有机制的新应用/组合；对外暂记 **`insufficient-search`**，不写 novelty/first | 需补 VNect/POF/DISCO/DSN 的 2-hop backward/forward、GAP-GDRNet/SPNv3 引用链、以及“中间层 3D 方向热图监督”最近邻；详见 §5 |
 | H6 遮挡感知几何监督 | 仅 S1/P10/P8 与旧 keypoints 线；补充 P55 OCRNet、P56 Mask2Former、P57 GMA、P58 Oberweger | visible-surface/knowledge transfer、surface region aggregation、mask-constrained attention、patch heatmap aggregation、geometry supervision | `insufficient-search` | 需查 visible-surface/knowledge transfer / geometry supervision 的完整 chain；P55–P58 仅跨任务机制证据；与旧 attw/keypoints negative 比较 |
 | Solver/system robustness（Protocol B/C） | 仅登记；恢复 Ferraz/MAGSAC++/DSAC/EagerNet 作为参考 | PnP robustness, detection box bias, multi-hypothesis | `insufficient-search` | 尚无实现/数据；系统线需单列 |
 

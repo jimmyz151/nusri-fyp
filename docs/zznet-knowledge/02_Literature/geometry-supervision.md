@@ -167,7 +167,7 @@ evidence_level: summary
 
 ## 8. 2026-12-19 补充：3D 方向热图、location maps 与中间层深监督
 
-> 对应 Stage 4 v2.0 A/B（`06_Hypotheses/middle-geometry-supervision.md`）；检索 cutoff 2026-12-19，完整 citation chain 仍待补，暂记 `insufficient-search`。以下为机制先例，不是同协议可比结果。
+> 对应 Stage 4 v1.9 `midgeom_fixed` / `midgeom_camera`（`06_Hypotheses/middle-geometry-supervision.md`）；检索 cutoff 2026-12-19，完整 citation chain 仍待补，暂记 `insufficient-search`。以下为机制先例，不是同协议可比结果。
 
 | 论文 | 机制 | 与 zznet 方案的关系 | 证据边界 |
 | --- | --- | --- | --- |

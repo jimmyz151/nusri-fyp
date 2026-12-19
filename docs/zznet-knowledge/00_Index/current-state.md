@@ -88,6 +88,19 @@ evidence_level: primary
 - GT 逐点最佳层 Oracle clean `E_q` 0.444°、fail30 2（block12 为 0.581°/4；相对 −23.6%），`overexpose_shadow` 3.96°→2.80°（fail30 6→3）；9 个固定 512 压力条件下逐层排序不变。
 - 判读：固定 Probe 下深层可解码性最强；浅层存在容量/收敛混杂，点级互补真实存在，不能写“无互补”。**2026-12-19 用户定调：暂降多深度特征融合优先级，下一步重点转向深层特征如何形成正确的整体几何表征**。详见 `04_Diagnostics/p6-design.md`。
 
+## 2026-12-19 midgeom A/B（v1.9 后缀，seed 2025 单模型探索）
+
+配置：`configs/active/zznet-S-midgeom-fixed.yaml`（A）/ `zznet-S-midgeom-camera.yaml`（B）；基于 v1.9 D2-B + Block 10 44 通道训练专用辅助头，推理不变（Params 22,725,003 / FLOPs 48,070,150,144，latency `missing`）。记录：`experiments/baseline_s/zznet-S_baseline_v1.9_midgeom_{fixed,camera}_261219_seed2025/`。
+
+| 臂 | lightbox E_q*/E_pose*/F30 | sunlamp E_q*/E_pose*/F30 | synthetic E_q* | 结论 |
+| --- | --- | --- | ---: | --- |
+| v1.9 D2-B (2025) | 2.8822° / 0.06571 / 52 | 3.4411° / 0.07809 / 23 | 0.6226° | 基线 |
+| A fixed | 2.8336° / 0.06556 / 55 | 3.4509° / 0.07716 / 28 | 0.5864° | LB E_q* −0.049°，SL +0.010°；F30 两域略增；三域未一致改善 |
+| B camera | 2.7233° / 0.06347 / 52 | 3.4839° / 0.07842 / 26 | 0.5851° | LB E_q* −0.159°；SL +0.043°、F30 +3；合成 −6.1%；B vs A LB 更好、SL 略差 |
+
+- 判读（seed 2025 单模型）：A 未显示固定方向监督收益；B 在 Lightbox 有改善但 Sunlamp 略退、F30 增，整体**未复制 D2-B 的 Sunlamp 方向，也非两域一致改善**；单 seed 未做 bootstrap/多 seed 确认，不宣称稳定收益。
+- 待用户决定：是否补多 seed / 后续消融，或将该方向记为 negative/暂停；不自动锁定或关闭。
+
 ## 关键风险与证据边界
 
 1. **HIL 不是盲测**：Lightbox / Sunlamp 已被用于探针与 D2-B 触发确认，任何 HIL-informed 选择均属 target-domain development；HIL labels/images/statistics 从未进入训练。
@@ -99,7 +112,7 @@ evidence_level: primary
 
 ## 待用户确认
 
-- 2026-12-19 新增 Stage 4 模型候选 v2.0 A/B（三维几何感知中间层深监督，Block 10 44 通道训练专用辅助头；A=fixed 同容量对照，B=camera 核心候选）已完成代码、两份配置与 23 项工程验证，**尚未启动训练/无结果**；训练任务（GPU 分配、EXP_NAME、命令）待用户确认。方案见 `06_Hypotheses/middle-geometry-supervision.md`。
+- 2026-12-19 新增 Stage 4 模型候选 v1.9 `midgeom_fixed` / `midgeom_camera`（三维几何感知中间层深监督，Block 10 44 通道训练专用辅助头；A=fixed 同容量对照，B=camera 核心候选）已完成代码、两份配置与 25 项工程验证；**已按用户确认于 2026-12-19 01:33 启动 A/B 训练**（GPU 0/1，EXP_NAME 后缀 `..._v1.9_midgeom_fixed_261219_seed2025` / `..._v1.9_midgeom_camera_261219_seed2025`）；A/B 三域测试已完成，结果见 current-state 对比表与 `experiments/baseline_s/zznet-S_baseline_v1.9_midgeom_{fixed,camera}_261219_seed2025/`。方案见 `06_Hypotheses/middle-geometry-supervision.md`。
 - 是否锁定 D2-B 为最终方法，或继续 Stage 4 迭代 / 切换主假设；
 - 若锁定，是否按协议进入 Stage 5（主表、ablation、efficiency、rescued/new failure、hard cases、negative results）；
 - 是否正式关闭/重开某些 `negative` / `paused` 方向（C1/C2、N2、N3、K1、attw、FG_LOCK、keypoints 路线等）；

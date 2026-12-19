@@ -1,6 +1,6 @@
 ---
 id: KB-06-005
-title: 三维几何感知的中间层深监督（v2.0 A/B 方案）
+title: 三维几何感知的中间层深监督（v1.9 后缀 `midgeom_fixed` / `midgeom_camera` 方案）
 category: 06_Hypotheses
 type: note
 status: active
@@ -24,14 +24,14 @@ related:
 evidence_level: primary
 ---
 
-# 三维几何感知的中间层深监督（v2.0 A/B 方案）
+# 三维几何感知的中间层深监督（v1.9 后缀 `midgeom_fixed` / `midgeom_camera` 方案）
 
 ## 0. 状态与结论先行
 
-- **状态**：2026-12-19 完成代码、配置与最小工程验证；**未启动训练/测试**，新增实验目录与权重均未创建，等待用户确认训练任务。
+- **状态**：2026-12-19 完成代码、配置、修正与 25 项最小工程验证；经用户确认后于 2026-12-19 01:33 启动 A/B 训练（GPU 0：`zznet-S_baseline_v1.9_midgeom_fixed_261219_seed2025`，PID 133485；GPU 1：`zznet-S_baseline_v1.9_midgeom_camera_261219_seed2025`，PID 133487）；A/B 三域测试已完成（seed 2025 单模型），结果见 §9 与 `experiments/baseline_s/zznet-S_baseline_v1.9_midgeom_{fixed,camera}_261219_seed2025/`。
 - Working Baseline = `zznet_v1.9`（D2-B，`configs/active/zznet-S-d2b-surface-exposure.yaml`）；保留冻结基线 `zznet-S-baseline` 与 `zznet_v1.1` 对照，不锁定最终方法，继续 Stage 4。
 - 两组实验共用同一 D2-B 配方（noflip、shift、预训练权重、增强顺序、D2-B surface local exposure、AdamW/cosine、30 epochs、batch 32、seed 2025、`model_final`），均从原始 DeiT III 预训练权重初始化，不从 v1.9 权重续训。
-- 工程验证 23 项全部通过（`src/tools/diagnostics/verify_middle_geometry.py`，输出 `results/diagnostics/middle_geometry_verify/summary.json`）：旋转方向、单位方向范数、A/B 目标能量一致性、恒等/90°/180° 旋转标签、44×112×112 输出与负值保留、损失口径、Block 1–10 梯度路径、推理跳过辅助头与回退输出逐位一致、训练/推理参数与 FLOPs 均已核对。
+- 工程验证 25 项全部通过（`src/tools/diagnostics/verify_middle_geometry.py`，输出 `results/diagnostics/middle_geometry_verify/summary.json`）：旋转方向、单位方向范数、A/B 目标能量一致性、恒等/90°/180° 旋转标签、44×112×112 输出与负值保留、损失口径、Block 1–10 梯度路径、推理跳过辅助头与回退输出逐位一致、训练/推理参数与 FLOPs 均已核对。
 - 文献定位：**location maps、Part Orientation Fields、intermediate deep supervision 均为已有机制**；本方案属于这些机制在 spacecraft pose + ViT-S/16 中间层上的新应用/组合，未完成系统 citation chain，**不写 novelty/first，暂按 `insufficient-search` 披露**（详见 §7 与 `02_Literature/citation-tracker.md`）。
 
 ## 1. 研究假设（H1-geom-mid）
@@ -52,7 +52,7 @@ evidence_level: primary
 | --- | --- | --- |
 | 定位 | 同容量对照 | 核心方法候选 |
 | 配置路径 | `configs/active/zznet-S-midgeom-fixed.yaml` | `configs/active/zznet-S-midgeom-camera.yaml` |
-| `EXP_NAME` | `zznet-S_baseline_v2.0_midgeom_fixed_261219_seed2025` | `zznet-S_baseline_v2.0_midgeom_camera_261219_seed2025` |
+| `EXP_NAME` | `zznet-S_baseline_v1.9_midgeom_fixed_261219_seed2025` | `zznet-S_baseline_v1.9_midgeom_camera_261219_seed2025` |
 | Parent recipe | v1.9 D2-B | v1.9 D2-B |
 | `MODE` | `research` | `research` |
 | Backbone | ViT-S/16（DeiT III IN-22K→IN-1K 原始预训练） | 同左 |
@@ -65,7 +65,7 @@ evidence_level: primary
 | 正式权重 | `model_final.pth.tar` | 同左 |
 
 - 两份配置除 `EXP_NAME` 与 `MIDDLE_SUPERVISION.DIRECTION_FRAME` 外逐字段一致（验证脚本自动比对）；相对 v1.9 仅增 `MODE`、`geom_dir` 辅助头/损失因子与 `MIDDLE_SUPERVISION` 条目，增强/优化器/调度器/预算/评测协议不变。
-- 辅助头结构沿用 P6 ProbeHead：`Input LayerNorm(384)` → `ConvTranspose2d(384→128, k=4, s=2, p=1, bias=False)` → `LayerNorm2d + GELU` → `ConvTranspose2d(128→128, k=4, s=2, p=1, bias=False)` → `LayerNorm2d + GELU` → `Conv2d(128→44, 1)`；参数 1,055,532。
+- 辅助头结构沿用 P6 ProbeHead：`Input LayerNorm(384)` → `ConvTranspose2d(384→128, k=4, s=2, p=1, bias=False)` → `LayerNorm2d + GELU` → `ConvTranspose2d(128→128, k=4, s=2, p=1, bias=False)` → `LayerNorm2d + GELU` → `Conv2d(128→44, 1)`；参数 1,055,532。仅最后 1×1 Conv 使用 ViTPose 主头同款初始化（normal std=0.001、bias=0），其余层保持 PyTorch 默认初始化；构造该辅助头时保存并恢复 CPU RNG 状态，不改变相对 v1.9 的 DataLoader 随机序列。
 - 推理主路径保持：RGB 448 → ViT Block 1–12 → Backbone Final LayerNorm → 原始 ViTPose Heatmap Head → 11×112×112 → UDP/DARK → plain EPnP。辅助头在 `eval()` 时显式跳过；Backbone 的中层 hook 仅在 `train()` 注册，`eval()` 时移除并只返回原始单特征。
 
 ## 3. 三维方向标签与旋转约定
@@ -92,7 +92,7 @@ evidence_level: primary
 
 ## 5. 工程验证摘要（无训练/无正式测试/无原始数据）
 
-脚本：`src/tools/diagnostics/verify_middle_geometry.py`；结果：`results/diagnostics/middle_geometry_verify/summary.json`（23/23 pass）。
+脚本：`src/tools/diagnostics/verify_middle_geometry.py`；结果：`results/diagnostics/middle_geometry_verify/summary.json`（25/25 pass）。
 
 | 验证 | 结果 |
 | --- | --- |
@@ -108,7 +108,9 @@ evidence_level: primary
 | 推理路径 | 推理时辅助头调用 0 次、Backbone 只返回 1 个特征、aux hook 在 eval 为 `None`；相同主干权重下 A 与 v1.9 baseline 输出 max abs = 0.0 |
 | 部署剥离 | `strip_training_only_heads()` 后 state_dict keys 与 baseline 完全相同、输出逐位一致；推理参数 22,725,003；训练参数 23,780,535（+1,055,532） |
 | FLOPs | baseline v1.9 与 A 均为 48,070,150,144（一致，无推理旁路） |
-| 初始梯度量级（合成张量、非训练 batch） | 随机初始化 ratio 0.511；实际 DeiT III 预训练初始化 + ViTPose 主头 + 默认辅助头：`L_main=11.70`、`L_aux=88.49`、`0.1*L_aux=8.85`，梯度范数 main=58.09 / weighted aux=56.65，比值 ≈0.975，未见异常量级；未调权重 |
+| 辅助头初始化 | 仅最终 1×1 Conv 为 ViTPose 初始化：weight std 0.00101、bias max 0；deconv1 仍为 PyTorch 默认 init（std 0.0128） |
+| 随机序列 | 构造辅助头前后 CPU RNG 状态不变；同 seed 下 v1.9 与 A/B 构造后的 RNG state 逐位相同；共享 backbone/heatmap 权重逐位相同 |
+| 初始梯度量级（448×448 合成张量、共享 Backbone 单独统计） | 随机 init 主头：main 0.792 vs weighted aux 0.063，比值 0.080；实际 DeiT III 预训练初始化 + ViTPose 主头：`L_main=12.94`、`L_aux=13.75`、`0.1*L_aux=1.38`，共享 Backbone 梯度范数 main=7.641 / weighted aux=0.376，比值 0.049、cos 0.283；未见辅助项主导；未调权重 |
 
 ## 6. 风险、边界与后续评测
 
@@ -138,3 +140,22 @@ evidence_level: primary
 - **已有方法/机制**：Location Maps、POF、intermediate deep supervision 均已有明确先例。
 - **已有机制的新应用**：将 keypoint-wise 3D 单位方向热图作为 ViT 中间层的 training-only 辅助监督，用于 SPEED+ spacecraft 11 点热图位姿估计，并设计 fixed-direction 同容量对照分离姿态相关方向信息。
 - **潜在方法创新（待查证）**：与推理零开销的边界、fixed-vs-camera 方向对照、以及 Block 10 选择（基于 P6）组合的实验设计；在完成系统 citation chain（backward/forward/lateral、2-hop、cutoff/version 记录）前，分类保持 `insufficient-search`，不称 first/novel/SOTA。
+
+## 8. 训练运行记录（2026-12-19 01:33 启动）
+
+- 用户确认后在两卡分别启动；均从头加载 DeiT III 预训练权重（SHA256 `7936e704…584f`），启动日志确认 `Head #1 heatmap 1,050,507` / `Head #2 geom_dir 1,055,532` / `Total parameters 23,780,535`。
+- 实验 A（fixed）：GPU 0，`EXP_NAME=zznet-S_baseline_v1.9_midgeom_fixed_261219_seed2025`，配置 `configs/active/zznet-S-midgeom-fixed.yaml`，日志 `logs/zznet-S_baseline_v1.9_midgeom_fixed_261219_seed2025.console.log`。
+- 实验 B（camera）：GPU 1，`EXP_NAME=zznet-S_baseline_v1.9_midgeom_camera_261219_seed2025`，配置 `configs/active/zznet-S-midgeom-camera.yaml`，日志 `logs/zznet-S_baseline_v1.9_midgeom_camera_261219_seed2025.console.log`。
+- 启动后前 29 个 batch 正常推进：`hmap≈12.4–12.7`、`geom_dir≈13.2–13.5`，GPU 占用约 17.2 GiB/卡；未出现 NaN/报错。结果待训练完成后按实验记录原则刷新。
+
+## 9. 首轮结果（2026-12-19，seed 2025 单模型）
+
+| 臂 | lightbox E_q* / E_t* / E_pose* / fail30 | sunlamp E_q* / E_t* / E_pose* / fail30 | synthetic E_q* / fail30 |
+| --- | --- | --- | --- |
+| v1.9 D2-B seed 2025 | 2.8822° / 0.01541 / 0.06571 / 52 | 3.4411° / 0.01803 / 0.07809 / 23 | 0.6226° / 4 |
+| A fixed | 2.8336° / 0.01610 / 0.06556 / 55 | 3.4509° / 0.01693 / 0.07716 / 28 | 0.5864° / 5 |
+| B camera | 2.7233° / 0.01594 / 0.06347 / 52 | 3.4839° / 0.01761 / 0.07842 / 26 | 0.5851° / 4 |
+
+- 记录：`experiments/baseline_s/zznet-S_baseline_v1.9_midgeom_{fixed,camera}_261219_seed2025/`；推理 Params 22,725,003、FLOPs 48,070,150,144，latency `missing`。
+- 判读：A 与 v1.9 接近、未见跨域收益；B 相对 v1.9 在 Lightbox E_q* 改善（−5.5%）、Sunlamp 略退（+1.2%，F30 23→26）、synthetic 改善（−6.1%）；B vs A 在 Lightbox 更好、Sunlamp 略差。单 seed 探索，未做配对 bootstrap / 多 seed 确认，不能宣称稳定跨域收益。
+- 待用户决定是否补 seed、继续消融或记录为 negative/paused；不自动锁定或关闭方向。

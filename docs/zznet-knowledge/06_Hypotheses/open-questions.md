@@ -25,7 +25,7 @@ evidence_level: summary
 ## A. 方法线与阶段决策（需用户确认）
 
 1. **是否锁定 D2-B 为最终方法？** 证据：3-seed confirmed，Sunlamp 稳健（−13.7%，CI 不含 0），Lightbox CI 含 0，clean synthetic +5.1%，stress sets 退化（辅助诊断，无否决权），HIL 为开发域。若锁定：进入 Stage 5 的正式主表/ablation/efficiency/rescued-new failure/hard cases/negative results。
-2. **下一步主假设（用户 2026-12-19 已定调）**：重点放在**深层特征如何形成正确的整体几何表征**（H1 延伸，结合 P10/P6/P12）；多深度特征融合暂降优先级（非关闭）。v2.0 A/B 方案（Block 10 三维方向中间层深监督）已实现并通过工程验证，待用户确认训练；novelty 仍 `insufficient-search`。H2 保留讨论；H3 需设计因果干预；H4 当前不支持立项；K1 paused；C1/C2、N2、N3 negative。
+2. **下一步主假设（用户 2026-12-19 已定调）**：重点放在**深层特征如何形成正确的整体几何表征**（H1 延伸，结合 P10/P6/P12）；多深度特征融合暂降优先级（非关闭）。v1.9 `midgeom_fixed` / `midgeom_camera` 方案（Block 10 三维方向中间层深监督）已实现并通过工程验证，待用户确认训练；novelty 仍 `insufficient-search`。H2 保留讨论；H3 需设计因果干预；H4 当前不支持立项；K1 paused；C1/C2、N2、N3 negative。
 3. **P6 逐层 decodability 已执行（2026-12-19，互补性结论已复核更正）**：固定 Probe 可解码性随深度单调上升，Block 10/12 近完全可解码；以 Block 12 失败点为条件，约 24% 点可被浅层在 10 px 内补回、约 42% 严格更优，但逐帧救援有限，逐点 Oracle `E_q` clean −23.6%、overexpose_shadow −29.3%。多深度融合暂降优先级（非关闭）；浅层 Probe 存在容量/收敛混杂（`04_Diagnostics/p6-design.md`）。
 4. **是否正式关闭/重开某些方向？** C1/C2→negative，N2/N3→negative，K1→paused；正式 closed 需用户确认；重开需新机制。
 5. **D2-A 是否需要多 seed？** 目前只单 seed + 压力集改善；clean/HIL 未兑现，暂不推进；需用户明确。

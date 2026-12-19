@@ -22,6 +22,8 @@ from __future__ import absolute_import
 from __future__ import division
 from __future__ import print_function
 
+import torch
+
 from .vitpose import ViTPoseHead
 from .vitpose_fuse import ViTPoseMDFuseHead, ViTPoseMSFuseHead, ViTPoseMSFuse2Head
 from .geom_direction import GeomDirectionHead
@@ -123,12 +125,18 @@ def make_geom_dir_head(in_channels, cfg, index=0):
     if not cfg.MIDDLE_SUPERVISION.ENABLE:
         raise ValueError('geom_dir head requires MIDDLE_SUPERVISION.ENABLE True')
     feature_index = 1 + len(cfg.MODEL.BACKBONE.OUT_INDICES)
-    return GeomDirectionHead(
-        in_channels, cfg.DATASET.NUM_KEYPOINTS,
-        mid_channels=cfg.MODEL.HEAD.AUX_CHANNELS,
-        block_index=int(cfg.MIDDLE_SUPERVISION.BLOCK_INDEX),
-        feature_index=feature_index,
-        loss_name='geom_dir_mse')
+    # Preserve the global CPU RNG state: constructing the extra head must not
+    # change the DataLoader shuffle / augmentation stream relative to v1.9.
+    rng_state = torch.random.get_rng_state()
+    try:
+        return GeomDirectionHead(
+            in_channels, cfg.DATASET.NUM_KEYPOINTS,
+            mid_channels=cfg.MODEL.HEAD.AUX_CHANNELS,
+            block_index=int(cfg.MIDDLE_SUPERVISION.BLOCK_INDEX),
+            feature_index=feature_index,
+            loss_name='geom_dir_mse')
+    finally:
+        torch.random.set_rng_state(rng_state)
 
 
 HEADS = {

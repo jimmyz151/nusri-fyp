@@ -170,5 +170,5 @@ evidence_level: summary
 ## 4. 恢复与维护
 
 - 恢复来源：`git show b1b4d85:docs/IDEAS.md`、`git show 2ee357b:docs/IDEAS.md`、`git show 0bf44d9:IDEAS.md`；旧版 pool 已归档到 `10_Archive/IDEAS-pool_261218.md`。
-- 新增论文：在本页登记 ID（顺延 P 编号），并在对应专题页写 card；mechanism 反向索引同步到 [mechanism-index.md](mechanism-index.md)。P55–P60 于 2026-12-19 补充：P55/P56/P59/P60 → `representation-learning.md`；P57 → `geometry-supervision.md`；P58 → `keypoint-voting.md`；四级核验状态按 §2 说明标注，跨任务实验只作机制参考。P61–P66 同日补充至 §2.7，动机与 card 汇总在 `geometry-supervision.md` §8（H1-geom-mid / v2.0 A/B）。
+- 新增论文：在本页登记 ID（顺延 P 编号），并在对应专题页写 card；mechanism 反向索引同步到 [mechanism-index.md](mechanism-index.md)。P55–P60 于 2026-12-19 补充：P55/P56/P59/P60 → `representation-learning.md`；P57 → `geometry-supervision.md`；P58 → `keypoint-voting.md`；四级核验状态按 §2 说明标注，跨任务实验只作机制参考。P61–P66 同日补充至 §2.7，动机与 card 汇总在 `geometry-supervision.md` §8（H1-geom-mid / v1.9 `midgeom_fixed` / `midgeom_camera`）。
 - 删除政策：不得删除本页条目；过时/被撤回的结论在 card 中标记，不删除引用。

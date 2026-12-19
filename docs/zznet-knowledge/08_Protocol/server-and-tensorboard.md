@@ -182,9 +182,9 @@ Port 6006 busy 用 6007；单实验加 `--logdir_spec name:results/tensorboard/<
 | Tag | Meaning |
 | --- | --- |
 | `train/hmap` | training heatmap loss（MSE） |
-| `train/geom_dir` | training geometry-direction auxiliary loss `L_aux`（未乘 0.1；v2.0 A/B） |
-| `train/geom_pos` | auxiliary position term `L_pos`（v2.0 A/B） |
-| `train/geom_ori` | auxiliary direction term `L_dir`（v2.0 A/B） |
+| `train/geom_dir` | training geometry-direction auxiliary loss `L_aux`（未乘 0.1；v1.9 `midgeom_fixed` / `midgeom_camera`） |
+| `train/geom_pos` | auxiliary position term `L_pos`（v1.9 `midgeom_fixed` / `midgeom_camera`） |
+| `train/geom_ori` | auxiliary direction term `L_dir`（v1.9 `midgeom_fixed` / `midgeom_camera`） |
 | `val/heat_eR` | synthetic validation `E_q*`，deg ↓ |
 | `val/heat_eT_norm_HIL` | synthetic validation normalized `E_t*` |
 | `val/heat_pose` | synthetic validation raw `eR + eT` combination（rad + normalized） |

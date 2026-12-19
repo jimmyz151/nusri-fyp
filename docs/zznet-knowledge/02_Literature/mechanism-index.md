@@ -59,7 +59,7 @@ evidence_level: summary
 | Boundary / shape supervision（边界与形状监督） | P08 Legrand2025（face seg）、P05 Hu、P10 PAID-ViT（coarse mask） | keypoints v5_boundary（negative）、D2-B mask | keypoints v5 仅 Sunlamp 单项好、Lightbox 差；不直接支持 |
 | Domain randomization / dataset anchor（域随机化/数据集锚点） | P03 SPEED+、P08 Legrand2025、P09 EagerNet、P12 Church、P13 PRG-GDRNet、P48 Measuring Robustness | D2、stress sets、HIL 披露 | SPEED+ 解释 lightbox/sunlamp 与阈值；压力集 2026-12-18 起无否决权；HIL 非盲测 |
 | Relation supervision / structured loss（点关系与结构化监督） | P33 AAF、P34 Structured KD、P35 Few-shot covariance、P24 self-consistency | 旧 L1-A/B/C、M1、P10 | 旧 IDEAS 方向池候选；未实现；与 keypoints 线 negative 区分 |
-| Location maps / 3D direction heatmaps / intermediate deep supervision（位置/方向热图与中间层深监督） | P61 VNect、P62 Monocular Total Capture（POF）、P63 DISCO、P64 DSN、P65 Evangelisti 2024、P66 GAP-GDRNet、P01 SPNv3 | H1-geom-mid / v2.0 A/B（`06_Hypotheses/middle-geometry-supervision.md`） | 2026-12-19 已实现并通过 23 项工程验证，待训练确认；推理零改动；novelty `insufficient-search` |
+| Location maps / 3D direction heatmaps / intermediate deep supervision（位置/方向热图与中间层深监督） | P61 VNect、P62 Monocular Total Capture（POF）、P63 DISCO、P64 DSN、P65 Evangelisti 2024、P66 GAP-GDRNet、P01 SPNv3 | H1-geom-mid / v1.9 `midgeom_fixed` / `midgeom_camera`（`06_Hypotheses/middle-geometry-supervision.md`） | 2026-12-19 已实现并通过 25 项工程验证，训练与三域测试已完成（2026-12-19，结果见 current-state / experiments 记录）；推理零改动；novelty `insufficient-search` |
 
 ## 2. 按“仓库当前问题”反查
 

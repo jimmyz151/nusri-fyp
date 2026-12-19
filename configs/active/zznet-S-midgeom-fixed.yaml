@@ -1,4 +1,4 @@
-# zznet-S v2.0 A | geometry-aware middle-layer supervision (fixed directions).
+# zznet-S v1.9 midgeom_fixed (A) | geometry-aware middle-layer supervision.
 # Base recipe: zznet_v1.9 D2-B (noflip + shift + surface local exposure), trained
 # from the original DeiT III IN-22K->IN-1K pretrained weights.  Training-only
 # auxiliary head on Block 10 (0-based index 9) predicts 44 channels:
@@ -7,7 +7,7 @@
 # path is unchanged: backbone + original ViTPose heatmap head only.
 OUTPUT_DIR: 'checkpoints'
 LOG_DIR: 'logs'
-EXP_NAME: 'zznet-S_baseline_v2.0_midgeom_fixed_261219_seed2025'
+EXP_NAME: 'zznet-S_baseline_v1.9_midgeom_fixed_261219_seed2025'
 SEED: 2025
 AUTO_RESUME: False
 CUDA: True

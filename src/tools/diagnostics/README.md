@@ -50,7 +50,7 @@ $PY src/tools/diagnostics/diag_align.py --frames 200 --device cuda:0
 - `diag_p10_rigidity.py`：P10 rigid geometry decomposition
 - `diag_p12_layers.py`：P12 per-layer feature stability
 
-### Stage 4 v2.0 工程验证
+### Stage 4 v1.9 midgeom 工程验证
 
 - `verify_middle_geometry.py`：三维方向中间层深监督（A fixed / B camera）无训练验证：旋转约定、单位方向与目标能量、A/B 恒等与 90°/180° 标签、44 通道头/损失口径、梯度只到 Block 1–10、推理跳过辅助头、部署参数/FLOPs 与原始输出一致性；不读 SPEED+ 原始数据。
 
