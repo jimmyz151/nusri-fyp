@@ -88,18 +88,31 @@ evidence_level: primary
 - GT 逐点最佳层 Oracle clean `E_q` 0.444°、fail30 2（block12 为 0.581°/4；相对 −23.6%），`overexpose_shadow` 3.96°→2.80°（fail30 6→3）；9 个固定 512 压力条件下逐层排序不变。
 - 判读：固定 Probe 下深层可解码性最强；浅层存在容量/收敛混杂，点级互补真实存在，不能写“无互补”。**2026-12-19 用户定调：暂降多深度特征融合优先级，下一步重点转向深层特征如何形成正确的整体几何表征**。详见 `04_Diagnostics/p6-design.md`。
 
-## 2026-12-19 midgeom A/B（v1.9 后缀，seed 2025 单模型探索）
+## 2026-12-19 midgeom A/B（v1.9 后缀）
 
-配置：`configs/active/zznet-S-midgeom-fixed.yaml`（A）/ `zznet-S-midgeom-camera.yaml`（B）；基于 v1.9 D2-B + Block 10 44 通道训练专用辅助头，推理不变（Params 22,725,003 / FLOPs 48,070,150,144，latency `missing`）。记录：`experiments/baseline_s/zznet-S_baseline_v1.9_midgeom_{fixed,camera}_261219_seed2025/`。
+配置：`configs/active/zznet-S-midgeom-fixed.yaml`（A）/ `zznet-S-midgeom-camera.yaml`（B）；基于 v1.9 D2-B + Block 10 44 通道训练专用辅助头，推理不变（Params 22,725,003 / FLOPs 48,070,150,144，latency `missing`）。记录：`experiments/baseline_s/zznet-S_baseline_v1.9_midgeom_{fixed,camera}_261219_seed*/`。
 
-| 臂 | lightbox E_q*/E_pose*/F30 | sunlamp E_q*/E_pose*/F30 | synthetic E_q* | 结论 |
-| --- | --- | --- | ---: | --- |
-| v1.9 D2-B (2025) | 2.8822° / 0.06571 / 52 | 3.4411° / 0.07809 / 23 | 0.6226° | 基线 |
-| A fixed | 2.8336° / 0.06556 / 55 | 3.4509° / 0.07716 / 28 | 0.5864° | LB E_q* −0.049°，SL +0.010°；F30 两域略增；三域未一致改善 |
-| B camera | 2.7233° / 0.06347 / 52 | 3.4839° / 0.07842 / 26 | 0.5851° | LB E_q* −0.159°；SL +0.043°、F30 +3；合成 −6.1%；B vs A LB 更好、SL 略差 |
+### B（camera）三 seed 确认（seed 2025/2026/2027）
 
-- 判读（seed 2025 单模型）：A 未显示固定方向监督收益；B 在 Lightbox 有改善但 Sunlamp 略退、F30 增，整体**未复制 D2-B 的 Sunlamp 方向，也非两域一致改善**；单 seed 未做 bootstrap/多 seed 确认，不宣称稳定收益。
-- 待用户决定：是否补多 seed / 后续消融，或将该方向记为 negative/暂停；不自动锁定或关闭。
+| 臂（seed） | lightbox E_q* | sunlamp E_q* | synthetic E_q* | fail30（LB/SL/SY） | E_pose*（LB/SL） |
+| --- | ---: | ---: | ---: | --- | --- |
+| B 2025 | 2.7233° | 3.4839° | 0.5851° | 52 / 26 / 4 | 0.06347 / 0.07842 |
+| B 2026 | 2.7407° | 3.4128° | 0.5984° | 45 / 25 / 4 | 0.06407 / 0.07994 |
+| B 2027 | 2.7693° | 3.3138° | 0.6073° | 47 / 23 / 5 | 0.06562 / 0.07565 |
+| 3-seed mean ± std (ddof=1) | **2.744 ± 0.023°** | **3.403 ± 0.085°** | **0.597 ± 0.011°** | 144/74/13 pooled | **0.06439 / 0.07800** |
+
+- 相对 v1.9 三 seed（LB 2.860 ± 0.043°、SL 3.425 ± 0.040°、SY 0.607 ± 0.014°、fail30 160/75/13、E_pose* 0.06666/0.07721）：LB 逐 seed 差 −0.1589/−0.1466/−0.0419°（三 seed 均改善，均值 −0.116°），SL 逐 seed 差 +0.0428/+0.0340/−0.1403°（方向不一致，均值 −0.021°），SY 均值 −0.010°（逐 seed −0.0376/−0.0054/+0.0130）；pooled fail30 LB 0.791%→0.712%、SL 0.896%→0.884%，SL 逐 seed 26/25/23 vs 23/25/27。E_t* 三 seed 均值 LB 0.01649 / SL 0.01860。
+- 相对 v1.1 三 seed（LB 2.9423 ± 0.1173°、SL 3.9679 ± 0.1719°、SY 0.5775 ± 0.0015°、fail30 0.816%/1.230%、E_pose* 0.06709/0.08982）：B LB −0.198°、SL −0.565°、E_pose* 两域均降，但 SY 0.5775→0.5969 略退。
+- 判读：B 在 Lightbox 三 seed 方向一致改善；Sunlamp 均值略优于 v1.9 但逐 seed 方向不一致（seed 2027 明显更好，2025/2026 略差）且 E_pose* 均值 0.07800 vs 0.07721 略高；尚不能称两域稳定共同改善；单 seed 未做 paired bootstrap，三 seed 均值未做正式显著性/多 seed 扩样。待用户决定是否补统计分析、消融或锁定/暂停该方向。
+
+### A（fixed）单 seed 对照（seed 2025）
+
+| 臂 | lightbox E_q*/E_pose*/F30 | sunlamp E_q*/E_pose*/F30 | synthetic E_q* |
+| --- | --- | --- | ---: |
+| v1.9 seed 2025 | 2.8822° / 0.06571 / 52 | 3.4411° / 0.07809 / 23 | 0.6226° |
+| A fixed | 2.8336° / 0.06556 / 55 | 3.4509° / 0.07716 / 28 | 0.5864° |
+
+- 判读：A 未显示固定方向监督的跨域收益，F30 两域略增；不补多 seed，除非用户要求。
 
 ## 关键风险与证据边界
 

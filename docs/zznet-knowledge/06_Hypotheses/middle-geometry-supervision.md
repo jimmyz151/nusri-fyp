@@ -148,14 +148,23 @@ evidence_level: primary
 - 实验 B（camera）：GPU 1，`EXP_NAME=zznet-S_baseline_v1.9_midgeom_camera_261219_seed2025`，配置 `configs/active/zznet-S-midgeom-camera.yaml`，日志 `logs/zznet-S_baseline_v1.9_midgeom_camera_261219_seed2025.console.log`。
 - 启动后前 29 个 batch 正常推进：`hmap≈12.4–12.7`、`geom_dir≈13.2–13.5`，GPU 占用约 17.2 GiB/卡；未出现 NaN/报错。结果待训练完成后按实验记录原则刷新。
 
-## 9. 首轮结果（2026-12-19，seed 2025 单模型）
+## 9. 结果（2026-12-19，seed 2025 单模型 + B 三 seed）
+
+### B（camera）三 seed（2025/2026/2027）
+
+| seed | lightbox E_q* / E_t* / E_pose* / fail30 | sunlamp E_q* / E_t* / E_pose* / fail30 | synthetic E_q* / fail30 |
+| --- | --- | --- | --- |
+| 2025 | 2.7233° / 0.01594 / 0.06347 / 52 | 3.4839° / 0.01761 / 0.07842 / 26 | 0.5851° / 4 |
+| 2026 | 2.7407° / 0.01624 / 0.06407 / 45 | 3.4128° / 0.02038 / 0.07994 / 25 | 0.5984° / 4 |
+| 2027 | 2.7693° / 0.01728 / 0.06562 / 47 | 3.3138° / 0.01781 / 0.07565 / 23 | 0.6073° / 5 |
+| mean ± std | 2.744 ± 0.023° / 0.01649 / 0.06439 / 0.712% (144) | 3.403 ± 0.085° / 0.01860 / 0.07800 / 0.884% (74) | 0.597 ± 0.011° / 0.036% (13) |
+
+### A（fixed）seed 2025 对照
 
 | 臂 | lightbox E_q* / E_t* / E_pose* / fail30 | sunlamp E_q* / E_t* / E_pose* / fail30 | synthetic E_q* / fail30 |
 | --- | --- | --- | --- |
 | v1.9 D2-B seed 2025 | 2.8822° / 0.01541 / 0.06571 / 52 | 3.4411° / 0.01803 / 0.07809 / 23 | 0.6226° / 4 |
 | A fixed | 2.8336° / 0.01610 / 0.06556 / 55 | 3.4509° / 0.01693 / 0.07716 / 28 | 0.5864° / 5 |
-| B camera | 2.7233° / 0.01594 / 0.06347 / 52 | 3.4839° / 0.01761 / 0.07842 / 26 | 0.5851° / 4 |
 
-- 记录：`experiments/baseline_s/zznet-S_baseline_v1.9_midgeom_{fixed,camera}_261219_seed2025/`；推理 Params 22,725,003、FLOPs 48,070,150,144，latency `missing`。
-- 判读：A 与 v1.9 接近、未见跨域收益；B 相对 v1.9 在 Lightbox E_q* 改善（−5.5%）、Sunlamp 略退（+1.2%，F30 23→26）、synthetic 改善（−6.1%）；B vs A 在 Lightbox 更好、Sunlamp 略差。单 seed 探索，未做配对 bootstrap / 多 seed 确认，不能宣称稳定跨域收益。
-- 待用户决定是否补 seed、继续消融或记录为 negative/paused；不自动锁定或关闭方向。
+- 记录：`experiments/baseline_s/zznet-S_baseline_v1.9_midgeom_{fixed,camera}_261219_seed{2025,2026,2027}/`（A 仅 seed 2025）；推理 Params 22,725,003、FLOPs 48,070,150,144，latency `missing`。
+- 判读：A 无明显跨域收益。B 相对 v1.9 三 seed：Lightbox E_q* 逐 seed 均改善（均值 −0.116°，fail30 pooled 0.791%→0.712%）；Sunlamp 均值略降 −0.021° 但逐 seed 方向不一致，E_pose* 均值 0.07800 vs 0.07721 略高；synthetic 均值略好（0.5969° vs 0.6070°），逐 seed 方向混合（−0.038/−0.005/+0.013）。未做 paired bootstrap / 正式多 seed 确认，不宣称稳定跨域收益；待用户决定是否补统计/消融或暂停。
