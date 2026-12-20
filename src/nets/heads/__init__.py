@@ -121,7 +121,7 @@ def make_geometry_head(in_channels, cfg, index=0):
 
 
 def make_geom_dir_head(in_channels, cfg, index=0):
-    """Training-only 3D direction deep supervision on Block 10 (P6 probe)."""
+    """Training-only 3D direction deep supervision (P6 probe)."""
     if not cfg.MIDDLE_SUPERVISION.ENABLE:
         raise ValueError('geom_dir head requires MIDDLE_SUPERVISION.ENABLE True')
     feature_index = 1 + len(cfg.MODEL.BACKBONE.OUT_INDICES)
@@ -133,6 +133,8 @@ def make_geom_dir_head(in_channels, cfg, index=0):
     if direction_loss not in loss_names:
         raise ValueError(
             f"unknown MIDDLE_SUPERVISION.DIRECTION_LOSS: {direction_loss!r}")
+    supervision_mode = str(getattr(cfg.MIDDLE_SUPERVISION, 'MODE', 'single'))
+    block_indices = list(getattr(cfg.MIDDLE_SUPERVISION, 'BLOCK_INDICES', []))
     # Preserve the global CPU RNG state: constructing the extra head must not
     # change the DataLoader shuffle / augmentation stream relative to v1.9.
     rng_state = torch.random.get_rng_state()
@@ -142,7 +144,10 @@ def make_geom_dir_head(in_channels, cfg, index=0):
             mid_channels=cfg.MODEL.HEAD.AUX_CHANNELS,
             block_index=int(cfg.MIDDLE_SUPERVISION.BLOCK_INDEX),
             feature_index=feature_index,
-            loss_name=loss_names[direction_loss])
+            loss_name=loss_names[direction_loss],
+            supervision_mode=supervision_mode,
+            block_indices=block_indices,
+            seed=int(cfg.SEED) if cfg.SEED is not None else 0)
     finally:
         torch.random.set_rng_state(rng_state)
 

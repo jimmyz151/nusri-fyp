@@ -69,6 +69,8 @@ evidence_level: summary
 | 12-19 | 用户确认更新 `zznet_v2` 为当前 MidGeom-B 配方 | `configs/active/zznet-S-midgeom-camera.yaml` 标记为 `zznet_v2`（MidGeom-B）；v1.1/v1.9 保留对照；不自动进入 Stage 5 / 正式 lock |
 | 12-20 | 用户确认开启 MiDGeom-C / MiDGeom-D 两个 v2 候选实验 | C（spatially weighted direction loss，GPU 0）与 D（viewpoint-aligned direction，GPU 1）seed 2025 训练于 01:33 启动；推理路径不变；无结果前不判方向 |
 | 12-20 | MiDGeom-C / D seed 2025 训练完成并完成三域测试 | C：LB 2.8618°/F30 56，SL 3.3773°/F30 21，SY 0.6043°；D：LB 2.8664°/F30 60，SL 3.4044°/F30 24，SY 0.5852°；相对 B seed 2025 均 SL 改善、LB 退化，方向不一致；单 seed 探索，不自动锁定/关闭 |
+| 12-20 | 用户确认开启 MiDGeom-F / MiDGeom-G 两个 v2 多深度候选实验 | F（`MODE balanced`，12 层共享 Head 的 batch 内均衡采样，GPU 0）与 G（`MODE learnable_fusion`，12 个可学习 Softmax 融合标量，GPU 1）seed 2025 训练于 15:21 启动；推理路径不变；无结果前不判方向 |
+| 12-20 | MiDGeom-F / G seed 2025 训练完成并自动完成三域测试 | F：LB 2.7005°/F30 55，SL 3.5085°/F30 32，SY 0.6117°；G：LB 2.7960°/F30 55，SL 3.4567°/F30 24，SY 0.6162°/F30 5；相对 B 仅 F 的 LB `E_q*` −0.023°、G 的 SL `E_q*` −0.027°，另一域与 fail30 未优于 B；G 融合权重向 Block 12 集中（0.112→0.939）；单 seed 探索，不自动锁定/关闭 |
 
 ## 当前开放决策（截至 2026-12-18）
 

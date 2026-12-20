@@ -54,6 +54,7 @@ $PY src/tools/diagnostics/diag_align.py --frames 200 --device cuda:0
 
 - `verify_middle_geometry.py`：三维方向中间层深监督（A fixed / B camera）无训练验证：旋转约定、单位方向与目标能量、A/B 恒等与 90°/180° 标签、44 通道头/损失口径、梯度只到 Block 1–10、推理跳过辅助头、部署参数/FLOPs 与原始输出一致性；不读 SPEED+ 原始数据。
 - `verify_midgeom_v2.py`：MiDGeom-C（spatially weighted direction loss）与 MiDGeom-D（viewpoint-aligned direction）无训练验证：配置公平性、`Q v = e_z` 几何与退化情形、C 损失公式/零输入能量/背景零梯度、训练前向与梯度路径、推理跳过辅助头、Params/FLOPs 不变；不读 SPEED+ 原始数据。结果写 `results/diagnostics/midgeom_v2_verify/summary.json`。
+- `verify_midgeom_fg.py`：MiDGeom-F（balanced multi-depth geometry supervision）与 MiDGeom-G（learnable multi-depth geometry fusion）20 项无训练验证：F/G 相对 B 仅声明字段不同；12 个 Block 直接输出顺序/形状（不含 Final LayerNorm）；F 均衡采样、3 batch 周期每层 8 样本、断点可复现、标签顺序、未选特征零梯度、完整周期等价均匀多层监督、强制 Block 10 等价 B；G 初值 1/12、one-hot Block 10 等价 B、`depth_logits` 由 optimizer 管理且梯度非零有限；单次辅助 Head 调用、`L_total=L_main+0.1*L_aux`、eval 移除多层 hook、共享权重推理与 B/v1.9 一致、剥离后 state_dict 兼容、Params/FLOPs、BF16 稳定、采样不消耗全局 RNG。结果写 `results/diagnostics/midgeom_fg_verify/summary.json`。
 
 ### Historical probes（SPNv3 / B line）
 

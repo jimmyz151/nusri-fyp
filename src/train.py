@@ -109,6 +109,32 @@ TB_KEY_TAGS = frozenset({
     'probe/final_pose',
     'probe/heat_eR',
     'probe/heat_fail30',
+    # 中间层几何辅助分支监控（MiDGeom-F/G；仅观察训练行为）
+    'midgeom/sample_count/block01',
+    'midgeom/sample_count/block02',
+    'midgeom/sample_count/block03',
+    'midgeom/sample_count/block04',
+    'midgeom/sample_count/block05',
+    'midgeom/sample_count/block06',
+    'midgeom/sample_count/block07',
+    'midgeom/sample_count/block08',
+    'midgeom/sample_count/block09',
+    'midgeom/sample_count/block10',
+    'midgeom/sample_count/block11',
+    'midgeom/sample_count/block12',
+    'midgeom/weight/block01',
+    'midgeom/weight/block02',
+    'midgeom/weight/block03',
+    'midgeom/weight/block04',
+    'midgeom/weight/block05',
+    'midgeom/weight/block06',
+    'midgeom/weight/block07',
+    'midgeom/weight/block08',
+    'midgeom/weight/block09',
+    'midgeom/weight/block10',
+    'midgeom/weight/block11',
+    'midgeom/weight/block12',
+    'midgeom/weight_entropy',
     # 性能
     'perf/ms_per_batch',
     'perf/epoch_seconds',
@@ -696,6 +722,17 @@ def main_worker(gpu, ngpus_per_node, args, output_dir, log_dir):
                     _tb_add(tb_writer, tag, d2_stats.get(key, 0.0), epoch+1)
         for name, value in train_losses.items():
             _tb_add(tb_writer, f'train/{name}', value, epoch+1)
+        # 训练专用中间层几何头的逐 epoch 监控（F: 各层样本数；G: 融合权重与熵）
+        base_model = model.module if hasattr(model, 'module') else model
+        for head in getattr(base_model, 'heads', []):
+            pop_metrics = getattr(head, 'pop_epoch_tb_metrics', None)
+            if pop_metrics is None:
+                continue
+            try:
+                for tag, value in pop_metrics().items():
+                    _tb_add(tb_writer, tag, value, epoch+1)
+            except Exception:
+                pass
 
         if not args.distributed or (args.distributed and args.rank == 0):
             # Validate on the fraction of dataset

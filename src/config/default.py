@@ -279,7 +279,12 @@ _C.DISTILL.TEACHER_MODELS = []                              # Frozen teacher sta
 # MODEL.HEAD.NAMES and trained through MODEL.HEAD.LOSS_FACTORS (0.1 in A/B).
 _C.MIDDLE_SUPERVISION = CN()
 _C.MIDDLE_SUPERVISION.ENABLE = False                        # False keeps the baseline path bit-identical
+_C.MIDDLE_SUPERVISION.MODE = 'single'                       # 'single' = A/B/C/D fixed Block_INDEX;
+                                                            # 'balanced' = MiDGeom-F batch-balanced sampling over BLOCK_INDICES;
+                                                            # 'learnable_fusion' = MiDGeom-G softmax-weighted depth fusion
 _C.MIDDLE_SUPERVISION.BLOCK_INDEX = 9                       # 0-based ViT block index: Block 10 = 9
+_C.MIDDLE_SUPERVISION.BLOCK_INDICES = []                    # Multi-depth modes: strictly increasing 0-based block indices
+                                                            # (direct block outputs before the final LayerNorm)
 _C.MIDDLE_SUPERVISION.DIRECTION_FRAME = 'camera'            # 'fixed' = object-frame unit directions (A);
                                                             # 'camera' = GT camera-frame R_object_to_camera @ u_i (B/C);
                                                             # 'viewpoint' = Q @ R_object_to_camera @ u_i, Q maps the
@@ -624,6 +629,26 @@ def update_config(cfg, args):
             or not isinstance(ms.BLOCK_INDEX, int)
             or ms.BLOCK_INDEX < 0):
         raise ValueError('MIDDLE_SUPERVISION.BLOCK_INDEX must be a nonnegative integer')
+    if str(ms.MODE) not in ('single', 'balanced', 'learnable_fusion'):
+        raise ValueError(
+            "MIDDLE_SUPERVISION.MODE must be 'single', 'balanced' or 'learnable_fusion'")
+    raw_indices = ms.BLOCK_INDICES
+    if (not isinstance(raw_indices, (list, tuple))
+            or any(isinstance(i, bool) or not isinstance(i, int) for i in raw_indices)
+            or any(i < 0 for i in raw_indices)
+            or any(a >= b for a, b in zip(raw_indices, raw_indices[1:]))):
+        raise ValueError(
+            'MIDDLE_SUPERVISION.BLOCK_INDICES must be strictly increasing '
+            'nonnegative integers')
+    ms.BLOCK_INDICES = [int(i) for i in raw_indices]
+    if str(ms.MODE) == 'single':
+        if ms.BLOCK_INDICES:
+            raise ValueError(
+                "MIDDLE_SUPERVISION.MODE 'single' uses BLOCK_INDEX; "
+                'BLOCK_INDICES must be empty')
+    elif not ms.BLOCK_INDICES:
+        raise ValueError(
+            f"MIDDLE_SUPERVISION.MODE {ms.MODE!r} requires non-empty BLOCK_INDICES")
     if str(ms.DIRECTION_FRAME) not in ('fixed', 'camera', 'viewpoint'):
         raise ValueError(
             "MIDDLE_SUPERVISION.DIRECTION_FRAME must be 'fixed', 'camera' or 'viewpoint'")

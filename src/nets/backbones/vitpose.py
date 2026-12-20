@@ -251,23 +251,41 @@ class ViTPoseBackbone(nn.Module):
 
         # Training-only middle-layer supervision hook.  It is registered only
         # while the module is in training mode; eval/inference has no hook and
-        # returns the original single feature map.
+        # returns the original single feature map.  Multi-depth modes
+        # ('balanced' / 'learnable_fusion') capture the direct outputs of every
+        # block listed in MIDDLE_SUPERVISION.BLOCK_INDICES (before the final
+        # backbone LayerNorm) and append them in that order.
         self._aux_layer = None
+        self._aux_layers = []
         self._aux_handle = None
+        self._aux_handles = []
         self._aux_capture = False
         self._aux_output = None
+        self._aux_outputs = {}
         middle = getattr(cfg, 'MIDDLE_SUPERVISION', None)
         if cfg.MODE == 'research' and middle is not None and bool(middle.ENABLE):
             blocks = getattr(self.model, 'blocks', None)
             if blocks is None or not hasattr(blocks, '__getitem__'):
                 raise ValueError(
                     'MIDDLE_SUPERVISION requires a timm ViT with block outputs')
-            layer = int(middle.BLOCK_INDEX)
-            if layer < 0 or layer >= len(blocks):
-                raise ValueError(
-                    f'MIDDLE_SUPERVISION.BLOCK_INDEX {layer} out of range for '
-                    f'{len(blocks)} blocks')
-            self._aux_layer = layer
+            mode = str(getattr(middle, 'MODE', 'single'))
+            if mode == 'single':
+                layer = int(middle.BLOCK_INDEX)
+                if layer < 0 or layer >= len(blocks):
+                    raise ValueError(
+                        f'MIDDLE_SUPERVISION.BLOCK_INDEX {layer} out of range for '
+                        f'{len(blocks)} blocks')
+                self._aux_layer = layer
+            else:
+                layers = [int(i) for i in middle.BLOCK_INDICES]
+                if not layers:
+                    raise ValueError(
+                        f'MIDDLE_SUPERVISION.MODE {mode!r} needs BLOCK_INDICES')
+                if any(i < 0 or i >= len(blocks) for i in layers):
+                    raise ValueError(
+                        f'MIDDLE_SUPERVISION.BLOCK_INDICES {layers} out of range '
+                        f'for {len(blocks)} blocks')
+                self._aux_layers = layers
             self._sync_aux_hook(True)
 
     def _capture_hook(self, index):
@@ -284,17 +302,36 @@ class ViTPoseBackbone(nn.Module):
             output = output[0]
         self._aux_output = output
 
+    def _aux_multi_capture_hook(self, index):
+        def hook(module, inputs, output):
+            if not self._aux_capture:
+                return
+            if isinstance(output, tuple):
+                output = output[0]
+            self._aux_outputs[index] = output
+        return hook
+
     def _sync_aux_hook(self, mode):
-        if self._aux_layer is None:
-            return
-        if mode and self._aux_handle is None:
-            block = self.model.blocks[self._aux_layer]
-            self._aux_handle = block.register_forward_hook(self._aux_capture_hook)
-        elif not mode and self._aux_handle is not None:
-            self._aux_handle.remove()
-            self._aux_handle = None
+        if self._aux_layer is not None:
+            if mode and self._aux_handle is None:
+                block = self.model.blocks[self._aux_layer]
+                self._aux_handle = block.register_forward_hook(self._aux_capture_hook)
+            elif not mode and self._aux_handle is not None:
+                self._aux_handle.remove()
+                self._aux_handle = None
+        if self._aux_layers:
+            if mode and not self._aux_handles:
+                for layer in self._aux_layers:
+                    block = self.model.blocks[layer]
+                    self._aux_handles.append(
+                        block.register_forward_hook(self._aux_multi_capture_hook(layer)))
+            elif not mode and self._aux_handles:
+                for handle in self._aux_handles:
+                    handle.remove()
+                self._aux_handles = []
         self._aux_capture = False
         self._aux_output = None
+        self._aux_outputs = {}
 
     def train(self, mode=True):
         mode = bool(mode)
@@ -350,11 +387,15 @@ class ViTPoseBackbone(nn.Module):
     def forward(self, x):
         if self._out_indices:
             self._captured.clear()
-        use_aux = self._aux_layer is not None and self.training
+        use_aux = ((self._aux_layer is not None or bool(self._aux_layers))
+                   and self.training)
         if use_aux:
-            if self._aux_handle is None:
+            if self._aux_layer is not None and self._aux_handle is None:
+                self._sync_aux_hook(True)
+            if self._aux_layers and not self._aux_handles:
                 self._sync_aux_hook(True)
             self._aux_output = None
+            self._aux_outputs = {}
             self._aux_capture = True
         try:
             if hasattr(self.model, 'forward_features') and \
@@ -368,18 +409,31 @@ class ViTPoseBackbone(nn.Module):
                     raise ValueError(
                         'MIDDLE_SUPERVISION requires the timm ViT backend')
                 feat = self._forward_torchvision(x)
+
+            features = [feat]
+            if self._out_indices:
+                extras = [self._tokens_to_map(self._captured[i], x)
+                          for i in self._out_indices]
+                features += extras
+            if use_aux:
+                if self._aux_layers:
+                    missing = [i for i in self._aux_layers
+                               if i not in self._aux_outputs]
+                    if missing:
+                        raise RuntimeError(
+                            'MIDDLE_SUPERVISION hooks captured no block output '
+                            f'for indices {missing}')
+                    features += [self._tokens_to_map(self._aux_outputs[i], x)
+                                 for i in self._aux_layers]
+                else:
+                    if self._aux_output is None:
+                        raise RuntimeError(
+                            'MIDDLE_SUPERVISION hook captured no block output')
+                    features.append(self._tokens_to_map(self._aux_output, x))
         finally:
             self._aux_capture = False
-
-        features = [feat]
-        if self._out_indices:
-            extras = [self._tokens_to_map(self._captured[i], x)
-                      for i in self._out_indices]
-            self._captured.clear()
-            features += extras
-        if use_aux:
-            if self._aux_output is None:
-                raise RuntimeError('MIDDLE_SUPERVISION hook captured no block output')
-            features.append(self._tokens_to_map(self._aux_output, x))
             self._aux_output = None
+            self._aux_outputs = {}
+            if self._out_indices:
+                self._captured.clear()
         return features

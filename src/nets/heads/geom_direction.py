@@ -8,14 +8,25 @@ The head mirrors the P6 probe architecture: Input LayerNorm, two kernel-4
 stride-2 transposed convolutions with LayerNorm2d + GELU, and a linear 1x1
 prediction.  It is never executed in inference and never fused into the main
 heatmap head.
+
+Multi-depth modes:
+- ``balanced`` (MiDGeom-F): every depth shares this one head; each sample of a
+  batch is assigned to exactly one depth so that one batch covers all depths
+  as evenly as possible (batch-balanced depth sampling).
+- ``learnable_fusion`` (MiDGeom-G): all depths are normalised with an
+  affine-free channel LayerNorm and combined by a global softmax over one
+  learnable scalar per depth before the shared head.
 '''
 
 from __future__ import absolute_import
 from __future__ import division
 from __future__ import print_function
 
+import math
+
 import torch
 import torch.nn as nn
+import torch.nn.functional as F
 
 from ..layers import LayerNorm2d
 from ..loss import build_loss
@@ -26,7 +37,8 @@ class GeomDirectionHead(nn.Module):
 
     def __init__(self, in_channels, num_keypoints, mid_channels=128,
                  block_index=9, feature_index=1,
-                 loss_name='geom_dir_mse'):
+                 loss_name='geom_dir_mse', supervision_mode='single',
+                 block_indices=None, seed=0):
         super(GeomDirectionHead, self).__init__()
 
         self.num_keypoints = int(num_keypoints)
@@ -34,6 +46,20 @@ class GeomDirectionHead(nn.Module):
         self.block_index = int(block_index)
         self.feature_index = int(feature_index)
         self.loss_tag = 'geom_dir'
+        self.supervision_mode = str(supervision_mode)
+        if self.supervision_mode not in ('single', 'balanced',
+                                         'learnable_fusion'):
+            raise ValueError(
+                f'unknown geom_dir supervision mode: {self.supervision_mode!r}')
+        if self.supervision_mode == 'single':
+            self.block_indices = [self.block_index]
+        else:
+            self.block_indices = [int(i) for i in (block_indices or [])]
+            if not self.block_indices:
+                raise ValueError(
+                    f'geom_dir mode {self.supervision_mode!r} needs block_indices')
+        self.num_layers = len(self.block_indices)
+        self.sampling_seed = int(seed or 0)
 
         self.input_norm = nn.LayerNorm(in_channels)
         self.deconv1 = nn.ConvTranspose2d(
@@ -56,12 +82,107 @@ class GeomDirectionHead(nn.Module):
 
         self.loss = build_loss(loss_name, num_keypoints=self.num_keypoints)
 
-    def decode(self, features):
-        if len(features) <= self.feature_index:
+        if self.supervision_mode == 'balanced':
+            # Monotonic batch counter; a buffer (not a parameter) so checkpoint
+            # resume reproduces the sampling sequence.  The sampler itself uses
+            # a local torch.Generator and never touches the global RNG.
+            self.register_buffer('sampling_step', torch.zeros((), dtype=torch.long))
+            self._sample_counts = [0] * self.num_layers
+        elif self.supervision_mode == 'learnable_fusion':
+            # Global scalar fusion weight per depth; zero init -> softmax 1/L.
+            self.depth_logits = nn.Parameter(
+                torch.zeros(self.num_layers, dtype=torch.float32))
+
+    # ------------------------------------------------------------------ #
+    # Depth feature selection / fusion
+    # ------------------------------------------------------------------ #
+    def _layer_features(self, features):
+        if len(features) < self.feature_index + self.num_layers:
             raise ValueError(
-                f'geom_dir head expects block feature at index '
-                f'{self.feature_index}, got {len(features)} feature maps')
-        x = features[self.feature_index]
+                f'geom_dir head expects block features at indices '
+                f'{self.feature_index}..{self.feature_index + self.num_layers - 1}, '
+                f'got {len(features)} feature maps')
+        layers = features[self.feature_index:
+                          self.feature_index + self.num_layers]
+        for feat in layers:
+            if feat.ndim != 4:
+                raise ValueError('geom_dir input feature must be [B, C, H, W]')
+        return layers
+
+    def _balanced_assignment(self, batch_size, device):
+        """Return one depth id per batch sample, balanced across depths.
+
+        One cycle covers ``num_layers // gcd(batch_size, num_layers)`` batches;
+        within a cycle every layer receives the same number of samples.  The
+        assignment is a deterministic function of the seed, the cycle index
+        and the step within the cycle (checked by ``_sample_counts`` side
+        effects in ``_select_balanced``).
+        """
+        num_layers = self.num_layers
+        gcd = math.gcd(int(batch_size), num_layers)
+        cycle_length = num_layers // gcd
+        step = int(self.sampling_step.item())
+        cycle = step // cycle_length
+        step_in_cycle = step % cycle_length
+
+        seed = int(self.sampling_seed) & 0x7fffffff
+        order_seed = (seed * 1000003 + cycle * 7919 + 104729) & 0x7fffffff
+        gen = torch.Generator(device='cpu')
+        gen.manual_seed(order_seed)
+        order = torch.randperm(num_layers, generator=gen)
+
+        indices = (torch.arange(batch_size) + step_in_cycle * batch_size) % num_layers
+        assignment = order[indices]
+
+        perm_seed = (order_seed * 31 + step_in_cycle * 15485863 + 32452843) & 0x7fffffff
+        gen.manual_seed(perm_seed)
+        assignment = assignment[torch.randperm(batch_size, generator=gen)]
+        return assignment.to(device)
+
+    def _select_balanced(self, layer_features):
+        batch_size = layer_features[0].shape[0]
+        device = layer_features[0].device
+        assignment = self._balanced_assignment(batch_size, device).long()
+
+        chunks = []
+        order_ids = []
+        for layer_id, feat in enumerate(layer_features):
+            sample_ids = torch.where(assignment == layer_id)[0]
+            if sample_ids.numel():
+                chunks.append(feat.index_select(0, sample_ids))
+                order_ids.append(sample_ids)
+        if not chunks:
+            raise RuntimeError('balanced geom_dir selection chose no samples')
+        selected = torch.cat(chunks, dim=0)
+        selected = selected.index_select(0, torch.argsort(torch.cat(order_ids)))
+
+        for layer_id in range(self.num_layers):
+            self._sample_counts[layer_id] += int((assignment == layer_id).sum().item())
+        if self.training:
+            self.sampling_step += 1
+        return selected
+
+    @staticmethod
+    def _normalize_feature(feat):
+        """Affine-free LayerNorm over channels only, per spatial location."""
+        c = feat.shape[1]
+        feat = feat.permute(0, 2, 3, 1)
+        feat = F.layer_norm(feat, (c,))
+        return feat.permute(0, 3, 1, 2)
+
+    def _fuse_learnable(self, layer_features):
+        weights = torch.softmax(self.depth_logits.float(), dim=0)
+        fused = None
+        for weight, feat in zip(weights, layer_features):
+            feat = self._normalize_feature(feat)
+            term = weight * feat
+            if fused is None:
+                fused = term
+            else:
+                fused = fused + term
+        return fused
+
+    def _decode_map(self, x):
         if x.ndim != 4:
             raise ValueError('geom_dir input feature must be [B, C, H, W]')
         x = x.permute(0, 2, 3, 1)
@@ -70,6 +191,38 @@ class GeomDirectionHead(nn.Module):
         x = self.act1(self.norm1(self.deconv1(x)))
         x = self.act2(self.norm2(self.deconv2(x)))
         return self.head(x)
+
+    def decode(self, features):
+        if self.supervision_mode == 'single':
+            if len(features) <= self.feature_index:
+                raise ValueError(
+                    f'geom_dir head expects block feature at index '
+                    f'{self.feature_index}, got {len(features)} feature maps')
+            return self._decode_map(features[self.feature_index])
+        layer_features = self._layer_features(features)
+        if self.supervision_mode == 'balanced':
+            x = self._select_balanced(layer_features)
+        else:
+            x = self._fuse_learnable(layer_features)
+        return self._decode_map(x)
+
+    def pop_epoch_tb_metrics(self):
+        """Per-epoch monitoring values (tags as expected by TensorBoard)."""
+        metrics = {}
+        if self.supervision_mode == 'balanced':
+            for layer_id, block in enumerate(self.block_indices):
+                metrics[f'midgeom/sample_count/block{block + 1:02d}'] = \
+                    float(self._sample_counts[layer_id])
+            self._sample_counts = [0] * self.num_layers
+        elif self.supervision_mode == 'learnable_fusion':
+            weights = torch.softmax(
+                self.depth_logits.detach().float(), dim=0).cpu()
+            for layer_id, block in enumerate(self.block_indices):
+                metrics[f'midgeom/weight/block{block + 1:02d}'] = \
+                    float(weights[layer_id])
+            entropy = -(weights * weights.clamp_min(1e-12).log()).sum()
+            metrics['midgeom/weight_entropy'] = float(entropy)
+        return metrics
 
     def forward(self, features, context=None, **targets):
         pred = self.decode(features)

@@ -131,6 +131,20 @@ evidence_level: primary
 - 工程验证（2026-12-20）：`src/tools/diagnostics/verify_midgeom_v2.py` 22/22 通过（`results/diagnostics/midgeom_v2_verify/summary.json`）：C/D 配置相对 B/v1.9 仅声明字段变化；`Q v = e_z`、正交/行列式 +1、轴上目标退化为 camera、反向视线仍为 proper rotation；C 零预测方向能量与 B 相等、精确目标损失 0、背景梯度 0、支持区非零；训练前向 `hmap + 0.1*geom_dir`、梯度只到 Block 1–10；推理跳过辅助头、共享权重输出与 v1.9 逐位一致。
 - 单 seed 探索判方向；不据单 seed 结果锁定或正式关闭方向。设计/文献见 `06_Hypotheses/middle-geometry-supervision.md` §10。
 
+## 2026-12-20 MiDGeom-F / MiDGeom-G（v2 多深度辅助分支，seed 2025 结果）
+
+配置：`configs/active/zznet-S-midgeom-f.yaml`（F：`MODE balanced`，12 层直接输出共享同一 `GeomDirectionHead`、batch 内均衡深度采样）/ `zznet-S-midgeom-g.yaml`（G：`MODE learnable_fusion`，12 层直接输出无仿射 LayerNorm 后由 12 个可学习 Softmax 标量融合）。两者均以 MidGeom-B（`zznet_v2`）为直接对照，保持 camera 方向、`gaussian_target`、`L_total=L_main+0.1*L_aux`、D2-B 增强/预算/初始化与推理路径不变。记录：`experiments/baseline_s/zznet-S_baseline_v2_midgeom_{f,g}_261220_seed2025/`。
+
+| 臂（seed 2025） | lightbox E_q* / E_t* / E_pose* / fail30 | sunlamp E_q* / E_t* / E_pose* / fail30 | synthetic E_q* / fail30 | E_q* 相对 B seed 2025（LB / SL / SY） |
+| --- | --- | --- | --- | --- |
+| B camera (`zznet_v2`) | 2.7233° / 0.01594 / 0.06347 / 52 | 3.4839° / 0.01761 / 0.07842 / 26 | 0.5851° / 4 | 参照 |
+| **F balanced** | 2.7005° / 0.01739 / 0.06453 / 55 | 3.5085° / 0.01780 / 0.07903 / 32 | 0.6117° / 4 | **−0.023 / +0.025 / +0.027** |
+| **G learnable fusion** | 2.7960° / 0.01575 / 0.06455 / 55 | 3.4567° / 0.01792 / 0.07825 / 24 | 0.6162° / 5 | **+0.073 / −0.027 / +0.031** |
+
+- 判读（seed 2025 单模型探索）：F 仅 Lightbox `E_q*` 略优（−0.023°）但 `E_t*`/`E_pose*` 略高、`fail30` 52→55，Sunlamp `E_q*` +0.025°、`fail30` 26→32，synthetic +0.027°；G 仅 Sunlamp `E_q*` 略优（−0.027°、`fail30` 26→24），Lightbox +0.073°、`fail30` 52→55，synthetic +0.031° 且 `fail30` 4→5。两者均未显示相对 parent B 的跨域共同收益；单 seed 探索，不宣称收益、不据单 seed 锁定或关闭方向。
+- 机制观察：F 采样 30 epoch 每层样本数 3,994–3,995（每 epoch 总和 47,936），均衡覆盖正常；G 的融合权重向深层集中，`midgeom/weight/block12` 0.112→0.939、`block11` 0.013、熵 2.46→0.37，实际接近 Block 12 逐层 LayerNorm 后的单点几何监督。
+- 成本：推理 Params 22,725,003 / FLOPs 48,070,150,144 不变；训练 Params F 23,780,535 / G 23,780,547；latency `missing`。未做配对 bootstrap / 多 seed 确认。
+
 ## 关键风险与证据边界
 
 0. **`zznet_v2`（MidGeom-B）证据边界**：Lightbox 三 seed 均改善；Sunlamp 相对 v1.9 均值仅 −0.021°、逐 seed 方向不一致（+0.043/+0.034/−0.140°）、`E_pose*` 均值 0.07800 vs 0.07721 略高；synthetic 0.5969° vs v1.9 0.6069° 逐 seed 混合（−0.038/−0.005/+0.013）；未做 paired bootstrap / 5-seed 扩展；不宣称两域稳定共同改善。
@@ -146,6 +160,7 @@ evidence_level: primary
 - 2026-12-19 新增 Stage 4 模型候选 v1.9 `midgeom_fixed` / `midgeom_camera`（三维几何感知中间层深监督，Block 10 44 通道训练专用辅助头；A=fixed 同容量对照，B=camera 核心候选）已完成代码、两份配置与 25 项工程验证；**已按用户确认于 2026-12-19 01:33 启动 A/B 训练**（GPU 0/1，EXP_NAME 后缀 `..._v1.9_midgeom_fixed_261219_seed2025` / `..._v1.9_midgeom_camera_261219_seed2025`）；A/B 三域测试已完成，结果见 current-state 对比表与 `experiments/baseline_s/zznet-S_baseline_v1.9_midgeom_{fixed,camera}_261219_seed2025/`。方案见 `06_Hypotheses/middle-geometry-supervision.md`。
 - `zznet_v2`（MidGeom-B）已更新为当前方法线配方；是否正式锁定为最终方法、进入 Stage 5，或继续 Stage 4 迭代 / 切换主假设，待用户确认；
 - 2026-12-20 MiDGeom-C / MiDGeom-D seed 2025 已训练完成并完成三域测试（见上节）：Sunlamp 均值改善、Lightbox 退化且 F30 变差；是否补 seed 2026/2027 确认或暂停待用户确认。
+- 2026-12-20 MiDGeom-F / MiDGeom-G seed 2025 已完成训练（15:21 启动，F 21:50 / G 22:01 完成）与三域全量测试（22:01–22:21）：F 仅 LB `E_q*` −0.023°、G 仅 SL `E_q*` −0.027°，两者 `fail30` 与另一域均未优于 parent B；是否补 seed 2026/2027、做消融或暂停待用户确认。设计/验证见 `src/tools/diagnostics/verify_midgeom_fg.py`（20/20，`results/diagnostics/midgeom_fg_verify/summary.json`）与 `06_Hypotheses/middle-geometry-supervision.md` §11。
 - 若锁定，是否按协议进入 Stage 5（主表、ablation、efficiency、rescued/new failure、hard cases、negative results）；
 - 是否正式关闭/重开某些 `negative` / `paused` 方向（C1/C2、N2、N3、K1、attw、FG_LOCK、keypoints 路线等）；
 - Stage 6（Protocol B/C、SHIRT、第二目标）与论文投稿路线选择。

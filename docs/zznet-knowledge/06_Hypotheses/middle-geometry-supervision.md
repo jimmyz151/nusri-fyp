@@ -12,8 +12,12 @@ tags: [stage4, middle-supervision, geometry-supervision, 3D-direction, ViT, Bloc
 sources:
   - configs/active/zznet-S-midgeom-fixed.yaml
   - configs/active/zznet-S-midgeom-camera.yaml
+  - configs/active/zznet-S-midgeom-f.yaml
+  - configs/active/zznet-S-midgeom-g.yaml
   - src/tools/diagnostics/verify_middle_geometry.py
+  - src/tools/diagnostics/verify_midgeom_fg.py
   - results/diagnostics/middle_geometry_verify/summary.json
+  - results/diagnostics/midgeom_fg_verify/summary.json
   - docs/zznet-knowledge/04_Diagnostics/p6-design.md
   - docs/zznet-knowledge/04_Diagnostics/README.md
 related:
@@ -201,3 +205,32 @@ evidence_level: primary
   - C vs parent B：LB E_q* +0.139°、F30 52→56、E_pose* +0.0044；SL −0.107°、F30 26→21、E_pose* 0.07832 vs 0.07842；SY +0.019°。D vs parent B：LB +0.143°、F30 52→60、E_pose* +0.0072；SL −0.080°、F30 26→24、E_pose* 0.07661 vs 0.07842；SY 持平。
   - 判读：两者均只在 Sunlamp 均值改善、Lightbox 明显退化且 fail30 变差，两域方向不一致；未显示跨域共同改善，单 seed 探索，未做 paired bootstrap / 多 seed 确认；是否补 seed 2026/2027、组合为 E（C+D）或暂停待用户确认。推理 Params/FLOPs 未变，latency `missing`。
 - **文献先例（用户提供，2026-12-19）**：VNect（SIGGRAPH 2017）Eq.(1) 使用 GT 热图对三维位置回归误差空间加权；GDR-Net（CVPR 2021）使用 allocentric rotation 处理放大 RoI；FastPose-ViT（WACV 2026）Apparent Rotation（Eq. 8–12）与 Table 6 SPEED cropped + relative 0.4469° vs cropped + absolute 2.3778°（直接姿态回归、不同 pipeline，不能直接迁移收益）。仅作机制参考；完整 citation chain 仍待补，novelty 暂记 `insufficient-search`。
+
+## 11. 2026-12-20 MiDGeom-F / MiDGeom-G（v2 多深度辅助分支）
+
+> 均以 MidGeom-B（`zznet_v2`）为直接对照，保持相同几何监督形式（camera 方向 `d_i = R u_i`、`gaussian_target`、`L_total = L_main + 0.1 * L_aux`）、D2-B 增强、优化器/预算/初始化与推理路径不变，仅改变辅助分支获取 Backbone 特征的方式。配置 `configs/active/zznet-S-midgeom-f.yaml` / `zznet-S-midgeom-g.yaml`，`EXP_NAME` 为 `zznet-S_baseline_v2_midgeom_{f,g}_261220_seed2025`；本轮只完成代码/配置/工程验证，**未启动训练或测试**。
+
+| 方法 | `MIDDLE_SUPERVISION.MODE` | 辅助特征获取 | 共享 Head / 融合参数 |
+| --- | --- | --- | --- |
+| **F** | `balanced` | `BLOCK_INDICES [0..11]` 直接输出（Final LayerNorm 前，去 CLS，384×28×28）；每 batch 每样本只采样一层、各层样本数差 ≤1；batch 32 每连续 3 个 batch 每层累计 8 个样本；独立 local generator + 持久化 `sampling_step` buffer，恢复可复现，不动全局 RNG | 12 层共享同一个 `GeomDirectionHead`，每 batch 仅调用一次；辅助特征经 `_tokens_to_map()` 保持顺序与梯度 |
+| **G** | `learnable_fusion` | 同时取 12 层直接输出；每层逐位置通道维（384）无仿射 LayerNorm 后，用全局 12 个标量 `depth_logits`（零初始化）Softmax 权重（初值 1/12，和为 1）加权求和，再进同一 `GeomDirectionHead` | 12 个可学习标量注册在 training-only head 内（+12 params），由原有 AdamW 管理，无温度/熵正则/MLP/Attention/额外卷积 |
+
+- **工程验证**：`src/tools/diagnostics/verify_midgeom_fg.py` 20/20 通过（`results/diagnostics/midgeom_fg_verify/summary.json`）；现有 `verify_middle_geometry.py` 25/25、`verify_midgeom_v2.py` 22/22 仍通过。
+- **关键核对**：F/G 相对 B 仅 `EXP_NAME`、`MIDDLE_SUPERVISION.MODE`、`BLOCK_INDICES` 不同；Block 12 取 Final LayerNorm 前直接输出；F 强制 Block 10 与 B 输出/损失逐位一致（max abs 0）；G 初值 1/12、one-hot Block 10 与 B 最大差 <1e-7；F 完整周期平均损失/梯度与均匀多层监督一致；G `depth_logits` 在 optimizer 中且梯度有限非零；训练前向均只调用一次 `GeomDirectionHead`；eval 移除 12 个 hook、辅助 head 0 次调用；共享权重推理与 B/v1.9 逐位一致；训练 Params B/F 23,780,535、G 23,780,547，推理 22,725,003、FLOPs 48,070,150,144；BF16 前向/反传有限；F 采样不改变全局 RNG。
+- **TensorBoard**：保留 `train/hmap|geom_dir|geom_pos|geom_ori`；F 每 epoch 记录 `midgeom/sample_count/block01..block12`；G 每 epoch 记录 `midgeom/weight/block01..block12` 与 `midgeom/weight_entropy`（仅观察，不参与损失）；`src/train.py:TB_KEY_TAGS` 与 `src/tools/export_tensorboard.py:KEY_TAGS` 同步。
+- **风险/边界**：训练期需同时缓存 12 个 Block 输出（训练显存/耗时上升，推理不变）；F 的采样层分配不使用特征内容/损失/指标/难度；G 的融合仅作用于 training-only 几何辅助头，不进主热图头；未运行训练，尚无准确率/延迟结果，latency `missing`。
+- **启动记录（2026-12-20 15:21）**：
+  - F：GPU 0，`EXP_NAME=zznet-S_baseline_v2_midgeom_f_261220_seed2025`，配置 `configs/active/zznet-S-midgeom-f.yaml`，seed 2025，30 epochs，日志 `logs/zznet-S_baseline_v2_midgeom_f_261220_seed2025.console.log`。
+  - G：GPU 1，`EXP_NAME=zznet-S_baseline_v2_midgeom_g_261220_seed2025`，配置 `configs/active/zznet-S-midgeom-g.yaml`，seed 2025，30 epochs，日志 `logs/zznet-S_baseline_v2_midgeom_g_261220_seed2025.console.log`。
+  - 均从头加载 DeiT III IN-22K→IN-1K 预训练权重（SHA256 `7936e704…584f`），Total parameters 23,780,535（F）/ 23,780,547（G）；启动后前 75 个 batch 正常推进，无 NaN/报错，GPU 占用约 16.6/17.1 GiB。
+- **结果（2026-12-20，seed 2025 单模型探索，三域全量）**：F 训练 21:50 完成、三域测试 22:01–22:21；G 训练 22:01 完成、三域测试 22:01–22:21；记录 `experiments/baseline_s/zznet-S_baseline_v2_midgeom_{f,g}_261220_seed2025/`。
+
+| 臂（seed 2025） | lightbox E_q* / E_t* / E_pose* / fail30 | sunlamp E_q* / E_t* / E_pose* / fail30 | synthetic E_q* / fail30 |
+| --- | --- | --- | --- |
+| v1.9 D2-B | 2.8822° / 0.01541 / 0.06571 / 52 | 3.4411° / 0.01803 / 0.07809 / 23 | 0.6226° / 4 |
+| B camera (`zznet_v2`) | 2.7233° / 0.01594 / 0.06347 / 52 | 3.4839° / 0.01761 / 0.07842 / 26 | 0.5851° / 4 |
+| **F balanced** | 2.7005° / 0.01739 / 0.06453 / 55 | 3.5085° / 0.01780 / 0.07903 / 32 | 0.6117° / 4 |
+| **G learnable fusion** | 2.7960° / 0.01575 / 0.06455 / 55 | 3.4567° / 0.01792 / 0.07825 / 24 | 0.6162° / 5 |
+
+- 判读：F 相对 parent B 仅 LB E_q* −0.023° 略优，但 E_t*/E_pose* 略高、F30 52→55，SL +0.025° 且 F30 26→32，SY +0.027°；G 仅 SL E_q* −0.027°（F30 26→24），LB +0.073°、F30 52→55，SY +0.031°、F30 4→5。两者均未显示相对 B 的跨域共同收益；单 seed 探索，不据此锁定或关闭方向。
+- 机制观察：F 30 epoch 每层样本数 3,994–3,995（每 epoch 总和 47,936）；G 融合权重向深层集中（`block12` 0.112→0.939、`block11` 0.013、熵 2.46→0.37），实际接近 Block 12 归一化特征的单点监督。成本：推理 Params 22,725,003 / FLOPs 48,070,150,144 不变，训练 Params F 23,780,535 / G 23,780,547，latency `missing`。
