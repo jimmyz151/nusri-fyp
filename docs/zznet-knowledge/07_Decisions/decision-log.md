@@ -68,6 +68,7 @@ evidence_level: summary
 | 12-19 | 三维几何感知中间层深监督（MidGeom A/B）实现、训练与三域测试 | A(fixed) 仅 seed 2025，未见跨域收益；B(camera) 补齐三 seed，Lightbox E_q* 2.7444±0.0232°（较 v1.9 −0.116°，三 seed 均改善）、Sunlamp 3.4035±0.0854°（均值 −0.021°，逐 seed 方向不一致）、E_pose* 0.06439/0.07800、fail30 0.712%/0.884%；推理 Params/FLOPs 不变 |
 | 12-19 | 用户确认更新 `zznet_v2` 为当前 MidGeom-B 配方 | `configs/active/zznet-S-midgeom-camera.yaml` 标记为 `zznet_v2`（MidGeom-B）；v1.1/v1.9 保留对照；不自动进入 Stage 5 / 正式 lock |
 | 12-20 | 用户确认开启 MiDGeom-C / MiDGeom-D 两个 v2 候选实验 | C（spatially weighted direction loss，GPU 0）与 D（viewpoint-aligned direction，GPU 1）seed 2025 训练于 01:33 启动；推理路径不变；无结果前不判方向 |
+| 12-20 | MiDGeom-C / D seed 2025 训练完成并完成三域测试 | C：LB 2.8618°/F30 56，SL 3.3773°/F30 21，SY 0.6043°；D：LB 2.8664°/F30 60，SL 3.4044°/F30 24，SY 0.5852°；相对 B seed 2025 均 SL 改善、LB 退化，方向不一致；单 seed 探索，不自动锁定/关闭 |
 
 ## 当前开放决策（截至 2026-12-18）
 

@@ -115,13 +115,21 @@ evidence_level: primary
 
 - 判读：A 未显示固定方向监督的跨域收益，F30 两域略增；不补多 seed，除非用户要求。
 
-## 2026-12-20 MiDGeom-C / MiDGeom-D（v2，seed 2025 训练中）
+## 2026-12-20 MiDGeom-C / MiDGeom-D（v2，seed 2025 结果）
 
-配置：`configs/active/zznet-S-midgeom-c.yaml`（C：camera 方向 + `DIRECTION_LOSS spatially_weighted`，`L_dir = mean_(b,i) sum_(x,y) G_i^2 ||V_i - d_i||^2`）/ `zznet-S-midgeom-d.yaml`（D：`DIRECTION_FRAME viewpoint`，`d_i = Q R_object_to_camera u_i`，`Q v = e_z`、`v = c/||c||`，`DIRECTION_LOSS gaussian_target`）。两者均基于 MidGeom-B（`zznet_v2`），保持 Block 10 44 通道训练专用辅助头、网络结构与推理路径不变；仅损失形式（C）或方向参考系（D）变化。
+配置：`configs/active/zznet-S-midgeom-c.yaml`（C：camera 方向 + `DIRECTION_LOSS spatially_weighted`，`L_dir = mean_(b,i) sum_(x,y) G_i^2 ||V_i - d_i||^2`）/ `zznet-S-midgeom-d.yaml`（D：`DIRECTION_FRAME viewpoint`，`d_i = Q R_object_to_camera u_i`，`Q v = e_z`、`v = c/||c||`，`DIRECTION_LOSS gaussian_target`）。两者均基于 MidGeom-B（`zznet_v2`），保持 Block 10 44 通道训练专用辅助头、网络结构与推理路径不变；仅损失形式（C）或方向参考系（D）变化。记录：`experiments/baseline_s/zznet-S_baseline_v2_midgeom_{c,d}_261220_seed2025/`。
 
-- 工程验证：`src/tools/diagnostics/verify_midgeom_v2.py` 22/22 通过（`results/diagnostics/midgeom_v2_verify/summary.json`）：C/D 配置相对 B/v1.9 仅声明字段变化；`Q v = e_z`、正交/行列式 +1、轴上目标退化为 camera、反向视线仍为 proper rotation；C 零预测方向能量与 B 相等、精确目标损失 0、背景梯度 0、支持区非零；训练前向 `hmap + 0.1*geom_dir`、梯度只到 Block 1–10；推理跳过辅助头、共享权重输出与 v1.9 逐位一致；推理 Params 22,725,003 / FLOPs 48,070,150,144 不变、训练 Params 23,780,535。
-- 启动（2026-12-20 01:33）：C → GPU 0，`EXP_NAME=zznet-S_baseline_v2_midgeom_c_261220_seed2025`；D → GPU 1，`EXP_NAME=zznet-S_baseline_v2_midgeom_d_261220_seed2025`；均 30 epochs、seed 2025、从头加载 DeiT III 预训练权重。**训练进行中，尚无三域测试结果**；记录：`experiments/baseline_s/zznet-S_baseline_v2_midgeom_{c,d}_261220_seed2025/`。
-- 单 seed 探索，判方向后再决定是否补 seed 2026/2027；不据训练中曲线宣称收益。设计/文献见 `06_Hypotheses/middle-geometry-supervision.md` §10。
+| 臂（seed 2025） | lightbox E_q* / E_t* / E_pose* / fail30 | sunlamp E_q* / E_t* / E_pose* / fail30 | synthetic E_q* / fail30 | E_q* 相对 B seed 2025（LB / SL / SY） |
+| --- | --- | --- | --- | --- |
+| v1.9 D2-B (2025) | 2.8822° / 0.01541 / 0.06571 / 52 | 3.4411° / 0.01803 / 0.07809 / 23 | 0.6226° / 4 | +0.159 / −0.043 / +0.038 |
+| B camera (`zznet_v2`) | 2.7233° / 0.01594 / 0.06347 / 52 | 3.4839° / 0.01761 / 0.07842 / 26 | 0.5851° / 4 | 参照 |
+| **C spatially weighted** | 2.8618° / 0.01797 / 0.06791 / 56 | 3.3773° / 0.01937 / 0.07832 / 21 | 0.6043° / 3 | **+0.139 / −0.107 / +0.019** |
+| **D viewpoint-aligned** | 2.8664° / 0.02069 / 0.07071 / 60 | 3.4044° / 0.01719 / 0.07661 / 24 | 0.5852° / 3 | **+0.143 / −0.080 / +0.000** |
+
+- 判读（seed 2025 单模型探索）：C/D 均在 **Sunlamp 均值改善**（相对 B −0.107° / −0.080°；D 的 E_pose* 0.07661 为三者最低）但 **Lightbox 退化**（E_q* +0.139° / +0.143°，E_pose* 与 fail30 同步变差），synthetic C 略退、D 持平；两域方向不一致，**未显示跨域共同改善**。相对 v1.9 seed 2025，C/D 三域 E_q* 均略低但 F30 Lightbox 52→56/60，且 parent 为 B 而非 v1.9，不能据此宣称收益。
+- 成本：推理 Params 22,725,003 / FLOPs 48,070,150,144 不变，训练 Params 23,780,535；时延 `missing`。未做配对 bootstrap / 多 seed 确认；是否补 seed 2026/2027、合并为 E（C+D）或暂停该方向待用户确认。
+- 工程验证（2026-12-20）：`src/tools/diagnostics/verify_midgeom_v2.py` 22/22 通过（`results/diagnostics/midgeom_v2_verify/summary.json`）：C/D 配置相对 B/v1.9 仅声明字段变化；`Q v = e_z`、正交/行列式 +1、轴上目标退化为 camera、反向视线仍为 proper rotation；C 零预测方向能量与 B 相等、精确目标损失 0、背景梯度 0、支持区非零；训练前向 `hmap + 0.1*geom_dir`、梯度只到 Block 1–10；推理跳过辅助头、共享权重输出与 v1.9 逐位一致。
+- 单 seed 探索判方向；不据单 seed 结果锁定或正式关闭方向。设计/文献见 `06_Hypotheses/middle-geometry-supervision.md` §10。
 
 ## 关键风险与证据边界
 
@@ -137,7 +145,7 @@ evidence_level: primary
 
 - 2026-12-19 新增 Stage 4 模型候选 v1.9 `midgeom_fixed` / `midgeom_camera`（三维几何感知中间层深监督，Block 10 44 通道训练专用辅助头；A=fixed 同容量对照，B=camera 核心候选）已完成代码、两份配置与 25 项工程验证；**已按用户确认于 2026-12-19 01:33 启动 A/B 训练**（GPU 0/1，EXP_NAME 后缀 `..._v1.9_midgeom_fixed_261219_seed2025` / `..._v1.9_midgeom_camera_261219_seed2025`）；A/B 三域测试已完成，结果见 current-state 对比表与 `experiments/baseline_s/zznet-S_baseline_v1.9_midgeom_{fixed,camera}_261219_seed2025/`。方案见 `06_Hypotheses/middle-geometry-supervision.md`。
 - `zznet_v2`（MidGeom-B）已更新为当前方法线配方；是否正式锁定为最终方法、进入 Stage 5，或继续 Stage 4 迭代 / 切换主假设，待用户确认；
-- 2026-12-20 MiDGeom-C（GPU 0）与 MiDGeom-D（GPU 1）seed 2025 训练已按用户确认启动，训练中；完成后需跑三域测试并刷新记录。
+- 2026-12-20 MiDGeom-C / MiDGeom-D seed 2025 已训练完成并完成三域测试（见上节）：Sunlamp 均值改善、Lightbox 退化且 F30 变差；是否补 seed 2026/2027 确认或暂停待用户确认。
 - 若锁定，是否按协议进入 Stage 5（主表、ablation、efficiency、rescued/new failure、hard cases、negative results）；
 - 是否正式关闭/重开某些 `negative` / `paused` 方向（C1/C2、N2、N3、K1、attw、FG_LOCK、keypoints 路线等）；
 - Stage 6（Protocol B/C、SHIRT、第二目标）与论文投稿路线选择。

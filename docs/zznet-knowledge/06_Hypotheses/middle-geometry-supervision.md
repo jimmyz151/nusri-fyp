@@ -189,4 +189,15 @@ evidence_level: primary
   - D：GPU 1，`EXP_NAME=zznet-S_baseline_v2_midgeom_d_261220_seed2025`，配置 `configs/active/zznet-S-midgeom-d.yaml`，seed 2025，30 epochs。
   - 均从头加载 DeiT III IN-22K→IN-1K 预训练权重，训练中；三域测试尚未执行。记录：`experiments/baseline_s/zznet-S_baseline_v2_midgeom_{c,d}_261220_seed2025/`。
 - **潜在风险**：C 取消背景方向约束可能损失 B 的空间正则；D 在目标近光轴时 `Q≈I` 修正幅度小，普通 RoI 裁剪/缩放不能完全消除透视差异，方向表达收益未必传递到最终关键点；后续按 seed 2025 对照判定，不根据训练曲线改设计。
+- **结果（2026-12-20，seed 2025 单模型探索，三域全量）**：
+
+| 臂（seed 2025） | lightbox E_q* / E_t* / E_pose* / fail30 | sunlamp E_q* / E_t* / E_pose* / fail30 | synthetic E_q* / fail30 |
+| --- | --- | --- | --- |
+| v1.9 D2-B | 2.8822° / 0.01541 / 0.06571 / 52 | 3.4411° / 0.01803 / 0.07809 / 23 | 0.6226° / 4 |
+| B camera (`zznet_v2`) | 2.7233° / 0.01594 / 0.06347 / 52 | 3.4839° / 0.01761 / 0.07842 / 26 | 0.5851° / 4 |
+| C spatially weighted | 2.8618° / 0.01797 / 0.06791 / 56 | 3.3773° / 0.01937 / 0.07832 / 21 | 0.6043° / 3 |
+| D viewpoint-aligned | 2.8664° / 0.02069 / 0.07071 / 60 | 3.4044° / 0.01719 / 0.07661 / 24 | 0.5852° / 3 |
+
+  - C vs parent B：LB E_q* +0.139°、F30 52→56、E_pose* +0.0044；SL −0.107°、F30 26→21、E_pose* 0.07832 vs 0.07842；SY +0.019°。D vs parent B：LB +0.143°、F30 52→60、E_pose* +0.0072；SL −0.080°、F30 26→24、E_pose* 0.07661 vs 0.07842；SY 持平。
+  - 判读：两者均只在 Sunlamp 均值改善、Lightbox 明显退化且 fail30 变差，两域方向不一致；未显示跨域共同改善，单 seed 探索，未做 paired bootstrap / 多 seed 确认；是否补 seed 2026/2027、组合为 E（C+D）或暂停待用户确认。推理 Params/FLOPs 未变，latency `missing`。
 - **文献先例（用户提供，2026-12-19）**：VNect（SIGGRAPH 2017）Eq.(1) 使用 GT 热图对三维位置回归误差空间加权；GDR-Net（CVPR 2021）使用 allocentric rotation 处理放大 RoI；FastPose-ViT（WACV 2026）Apparent Rotation（Eq. 8–12）与 Table 6 SPEED cropped + relative 0.4469° vs cropped + absolute 2.3778°（直接姿态回归、不同 pipeline，不能直接迁移收益）。仅作机制参考；完整 citation chain 仍待补，novelty 暂记 `insufficient-search`。

@@ -107,6 +107,8 @@ evidence_level: primary
 | D2-A / v1.8 `d2a` | random-region local exposure | 3.1912° | 3.3857° | 0.6459° | 66/34/5 | 无多 seed；仅辅助诊断 |
 | **D2-B / v1.9 `d2b`** | surface-aligned local exposure | **2.860 ± 0.043°**（3s） | **3.425 ± 0.040°**（3s） | 0.607 ± 0.014°（3s） | 160/75/13 pooled（0.791%/0.896%/0.036%） | 3-seed confirmed，v2 parent recipe |
 | **MidGeom-B / v1.9 `midgeom_camera` = `zznet_v2`** | Block 10 3D direction middle supervision (training only) | **2.7444 ± 0.0232°**（3s） | **3.4035 ± 0.0854°**（3s） | 0.5969 ± 0.0112°（3s） | 144/74/13 pooled（0.712%/0.884%/0.036%） | 当前方法线配方（2026-12-19 更新；未正式 lock） |
+| MiDGeom-C / v2 `midgeom_c` | B + spatially weighted direction loss | 2.8618°（1s） | 3.3773°（1s） | 0.6043°（1s） | 56/21/3 | seed 2025 探索；SL 改善、LB 退化 |
+| MiDGeom-D / v2 `midgeom_d` | B + viewpoint-aligned direction | 2.8664°（1s） | 3.4044°（1s） | 0.5852°（1s） | 60/24/3 | seed 2025 探索；SL 改善、LB 退化 |
 
 ### 关键细节
 
@@ -117,6 +119,7 @@ evidence_level: primary
 - **D2-A**：两套压力集改善（辅助诊断），但干净合成/Lightbox 退化、`edge_angle>=85°` 期望未达；无多 seed。
 - **D2-B**：三 seed 确认见 `00_Index/current-state.md`；Sunlamp 逐 seed 配对 CI 均不含 0，Lightbox CI 含 0，synthetic 退化 +5.1%，压力集退化；HIL 已成为开发域；2026-12-18 用户暂缓锁定。
 - **MidGeom-B / `zznet_v2`**：基于 D2-B + Block 10 训练专用 3D 方向辅助头（A=fixed 仅 seed 2025 对照，未见跨域收益）；B 三 seed 均完成三域测试，Lightbox E_q* 逐 seed 改善、Sunlamp 均值略降但逐 seed 方向不一致、E_pose* 均值略高；推理参数/FLOPs 不变，latency missing；2026-12-19 用户确认更新为当前方法线配方。
+- **MiDGeom-C / D（v2，seed 2025）**：基于 MidGeom-B，C 改 spatially weighted direction loss，D 改 viewpoint-aligned direction；两者相对 B seed 2025 均 Sunlamp E_q* 改善（3.3773°/3.4044° vs 3.4839°）但 Lightbox 退化（2.8618°/2.8664° vs 2.7233°，F30 52→56/60），synthetic C 0.6043° 略退、D 0.5852° 持平；E_pose* LB 0.06791/0.07071、SL 0.07832/0.07661；单 seed 探索，未显示跨域共同改善，未做配对 bootstrap/多 seed 确认。
 
 ## 5. 证据路径
 
