@@ -16,6 +16,13 @@ Multi-depth modes:
 - ``learnable_fusion`` (MiDGeom-G): all depths are normalised with an
   affine-free channel LayerNorm and combined by a global softmax over one
   learnable scalar per depth before the shared head.
+- ``multi_layer_projection`` (MiDGeom-H): every block output gets its own
+  independent affine-free LayerNorm + 1x1 Conv (384->32, no bias) + GELU
+  projection; the 12 projected maps are concatenated on the channel axis and
+  fed directly into the shared 44-channel head.
+- ``deepest_projection`` (MiDGeom-I): same 12 independent projection modules as
+  H, but all of them read the single Block 12 direct output captured by the
+  backbone hook.  Used as an equal-capacity deepest-only control.
 '''
 
 from __future__ import absolute_import
@@ -30,6 +37,25 @@ import torch.nn.functional as F
 
 from ..layers import LayerNorm2d
 from ..loss import build_loss
+
+# Number of independent 32-channel projections used by H / I (12 layers).
+MULTI_PROJECTION_DEPTH = 12
+
+
+class DepthProjection(nn.Module):
+    """Independent per-depth projection: LayerNorm(no affine) -> 1x1 Conv -> GELU."""
+
+    def __init__(self, in_channels, out_channels=32):
+        super(DepthProjection, self).__init__()
+        self.norm = nn.LayerNorm(in_channels, elementwise_affine=False)
+        self.proj = nn.Conv2d(in_channels, out_channels, kernel_size=1, bias=False)
+        self.act = nn.GELU()
+
+    def forward(self, x):
+        x = x.permute(0, 2, 3, 1)
+        x = self.norm(x)
+        x = x.permute(0, 3, 1, 2)
+        return self.act(self.proj(x))
 
 
 class GeomDirectionHead(nn.Module):
@@ -48,7 +74,9 @@ class GeomDirectionHead(nn.Module):
         self.loss_tag = 'geom_dir'
         self.supervision_mode = str(supervision_mode)
         if self.supervision_mode not in ('single', 'balanced',
-                                         'learnable_fusion'):
+                                         'learnable_fusion',
+                                         'multi_layer_projection',
+                                         'deepest_projection'):
             raise ValueError(
                 f'unknown geom_dir supervision mode: {self.supervision_mode!r}')
         if self.supervision_mode == 'single':
@@ -58,6 +86,17 @@ class GeomDirectionHead(nn.Module):
             if not self.block_indices:
                 raise ValueError(
                     f'geom_dir mode {self.supervision_mode!r} needs block_indices')
+        if self.supervision_mode == 'multi_layer_projection':
+            if len(self.block_indices) != MULTI_PROJECTION_DEPTH:
+                raise ValueError(
+                    'multi_layer_projection expects '
+                    f'{MULTI_PROJECTION_DEPTH} block indices, got '
+                    f'{len(self.block_indices)}')
+        elif self.supervision_mode == 'deepest_projection':
+            if len(self.block_indices) != 1:
+                raise ValueError(
+                    'deepest_projection expects exactly one block index for the '
+                    f'shared Block 12 input, got {len(self.block_indices)}')
         self.num_layers = len(self.block_indices)
         self.sampling_seed = int(seed or 0)
 
@@ -92,6 +131,13 @@ class GeomDirectionHead(nn.Module):
             # Global scalar fusion weight per depth; zero init -> softmax 1/L.
             self.depth_logits = nn.Parameter(
                 torch.zeros(self.num_layers, dtype=torch.float32))
+        elif self.supervision_mode in ('multi_layer_projection',
+                                       'deepest_projection'):
+            # 12 independent modules in both H and I, constructed in the same
+            # order so a shared seed gives corresponding modules equal weights.
+            self.depth_projections = nn.ModuleList([
+                DepthProjection(in_channels, out_channels=32)
+                for _ in range(MULTI_PROJECTION_DEPTH)])
 
     # ------------------------------------------------------------------ #
     # Depth feature selection / fusion
@@ -182,6 +228,11 @@ class GeomDirectionHead(nn.Module):
                 fused = fused + term
         return fused
 
+    def _project_concat(self, layer_features):
+        projected = [module(feat) for module, feat in
+                     zip(self.depth_projections, layer_features)]
+        return torch.cat(projected, dim=1)
+
     def _decode_map(self, x):
         if x.ndim != 4:
             raise ValueError('geom_dir input feature must be [B, C, H, W]')
@@ -199,11 +250,24 @@ class GeomDirectionHead(nn.Module):
                     f'geom_dir head expects block feature at index '
                     f'{self.feature_index}, got {len(features)} feature maps')
             return self._decode_map(features[self.feature_index])
-        layer_features = self._layer_features(features)
-        if self.supervision_mode == 'balanced':
-            x = self._select_balanced(layer_features)
+        if self.supervision_mode == 'multi_layer_projection':
+            layer_features = self._layer_features(features)
+            x = self._project_concat(layer_features)
+        elif self.supervision_mode == 'deepest_projection':
+            if len(features) <= self.feature_index:
+                raise ValueError(
+                    f'geom_dir head expects block feature at index '
+                    f'{self.feature_index}, got {len(features)} feature maps')
+            feat = features[self.feature_index]
+            if feat.ndim != 4:
+                raise ValueError('geom_dir input feature must be [B, C, H, W]')
+            x = self._project_concat([feat] * MULTI_PROJECTION_DEPTH)
         else:
-            x = self._fuse_learnable(layer_features)
+            layer_features = self._layer_features(features)
+            if self.supervision_mode == 'balanced':
+                x = self._select_balanced(layer_features)
+            else:
+                x = self._fuse_learnable(layer_features)
         return self._decode_map(x)
 
     def pop_epoch_tb_metrics(self):

@@ -234,3 +234,28 @@ evidence_level: primary
 
 - 判读：F 相对 parent B 仅 LB E_q* −0.023° 略优，但 E_t*/E_pose* 略高、F30 52→55，SL +0.025° 且 F30 26→32，SY +0.027°；G 仅 SL E_q* −0.027°（F30 26→24），LB +0.073°、F30 52→55，SY +0.031°、F30 4→5。两者均未显示相对 B 的跨域共同收益；单 seed 探索，不据此锁定或关闭方向。
 - 机制观察：F 30 epoch 每层样本数 3,994–3,995（每 epoch 总和 47,936）；G 融合权重向深层集中（`block12` 0.112→0.939、`block11` 0.013、熵 2.46→0.37），实际接近 Block 12 归一化特征的单点监督。成本：推理 Params 22,725,003 / FLOPs 48,070,150,144 不变，训练 Params F 23,780,535 / G 23,780,547，latency `missing`。
+
+## 12. 2026-12-20/21 MiDGeom-H / MiDGeom-I（v2 多深度独立投影）
+
+> 均以 MidGeom-B（`zznet_v2`）为直接对照，保持同一几何监督形式（camera 方向 `d_i = R u_i`、`gaussian_target`、`L_total = L_main + 0.1 * L_aux`）、D2-B 增强、优化器/预算/初始化与推理路径不变，从原始 DeiT III 预训练权重训练（不从 B/F/G 续训）；目标是验证不同深度 Transformer 特征是否具有真实几何互补价值。配置 `configs/active/zznet-S-midgeom-h.yaml` / `zznet-S-midgeom-i.yaml`，`EXP_NAME` 为 `zznet-S_baseline_v2_midgeom_{h,i}_261220_seed2025`。
+
+| 方法 | `MIDDLE_SUPERVISION.MODE` | 辅助特征获取 | 投影模块 |
+| --- | --- | --- | --- |
+| **H** | `multi_layer_projection` | `BLOCK_INDICES [0..11]`：Block 1–12 直接输出（Final LayerNorm 前，去 CLS，384×28×28） | 每层独立：无仿射通道 LayerNorm → `1×1 Conv 384→32 (bias=False)` → GELU；`Z = Concat(Z_1..Z_12)` 为 `[B,384,28,28]` 直入原 44 通道 `GeomDirectionHead`；不共享参数、无额外融合卷积/softmax/attention/层权重/熵正则/stop-gradient/随机屏蔽 |
+| **I** | `deepest_projection` | `BLOCK_INDICES [11]`：只捕获 Block 12 直接输出一次 | 与 H 完全相同的 12 个独立投影模块、初始化与拼接；全部输入 Block 12 特征（`Z_l = GELU(W_l LN(F_12))`），在辅助头内部复用同一特征，不通过重复索引实现 |
+
+- 理论新增训练参数：`12 × 384 × 32 = 147,456`（H 与 I 相同）；实测训练参数均为 23,927,991（辅助头 1,202,988 = 原 B 1,055,532 + 147,456），推理参数 22,725,003、FLOPs 48,070,150,144 不变。
+- 工程检查（无训练）：H/I 配置相对 F 仅声明字段变化，H vs I 仅 `EXP_NAME` / `MODE` / `BLOCK_INDICES` 不同；同 seed 下 H/I 公共模块与对应投影模块初始权重逐位一致；H 辅助输出/损失梯度覆盖 Block 1–12，I 仅覆盖 Block 12；eval 移除 12/1 个 hook 且与基线逐位一致；BF16 前向/反传有限；非法长度/重复索引配置被拒绝。
+- 运行记录：H（GPU 0）与 I（GPU 1）于 2026-12-20 23:35:56 启动，分别于 2026-12-21 06:36:14 / 06:29:03 完成 30 epochs（每 epoch 约 450–545 ms/batch，H 约 7h00m / I 约 6h53m，峰值显存 13,832 / 13,684 MiB）；06:36–06:51 三域全量测试；记录 `experiments/baseline_s/zznet-S_baseline_v2_midgeom_{h,i}_261220_seed2025/`。
+- 结果（seed 2025 单模型探索，三域全量）：
+
+| 臂（seed 2025） | lightbox E_q* / E_t* / E_pose* / fail30 | sunlamp E_q* / E_t* / E_pose* / fail30 | synthetic E_q* / fail30 |
+| --- | --- | --- | --- |
+| v1.9 D2-B | 2.8822° / 0.01541 / 0.06571 / 52 | 3.4411° / 0.01803 / 0.07809 / 23 | 0.6226° / 4 |
+| B camera (`zznet_v2`) | 2.7233° / 0.01594 / 0.06347 / 52 | 3.4839° / 0.01761 / 0.07842 / 26 | 0.5851° / 4 |
+| F balanced | 2.7005° / 0.01739 / 0.06453 / 55 | 3.5085° / 0.01780 / 0.07903 / 32 | 0.6117° / 4 |
+| G learnable fusion | 2.7960° / 0.01575 / 0.06455 / 55 | 3.4567° / 0.01792 / 0.07825 / 24 | 0.6162° / 5 |
+| **H all-12 projection** | **2.7395° / 0.01530 / 0.06312 / 50** | **3.2610° / 0.01791 / 0.07482 / 19** | 0.5964° / 5 |
+| **I Block-12 same-capacity** | 2.8907° / 0.01674 / 0.06719 / 57 | 3.6129° / 0.01764 / 0.08070 / 24 | 0.6054° / 4 |
+
+- 判读：（1）**H 三域 E_q* 均优于同容量最深对照 I**（LB −0.151°、SL −0.352°、SY −0.009°），E_pose* 两域更低、LB/SL fail30 更少，支持多深度输入优于最深层同容量输入；（2）相对 parent B，H 的 Sunlamp 明显改善（E_q* −0.223°、E_pose* −0.0036、fail30 26→19），但 Lightbox E_q* 略高 +0.016°（E_pose* −0.0004、fail30 52→50）、synthetic +0.011° 且 fail30 4→5，未同时降低两域平均旋转误差；（3）相对 F/G，H 的 Sunlamp、E_pose*、fail30 最好，LB E_q* 略差于 F（+0.039°）但 E_pose*/fail30 更好，优于 G；（4）多深度方向存在可继续验证的互补价值（H 为 B/F/G/H/I 中唯一在 SL 与 fail30 同时明显改善的臂），latency `missing`；单 seed 仅作方向判断，不宣称统计显著性，不自动锁定/关闭。

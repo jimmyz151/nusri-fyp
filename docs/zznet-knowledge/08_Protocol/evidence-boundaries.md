@@ -6,7 +6,7 @@ type: protocol
 status: active
 language: zh
 created: 2026-12-18
-updated: 2026-12-19
+updated: 2026-12-21
 audience: [human, agent]
 tags: [evidence-boundary, data-roles, HIL, GT-RoI, SHIRT, disclosure, provenance]
 sources:
@@ -78,3 +78,5 @@ evidence_level: primary
 - ❌ 任何 first/novel/SOTA claim（未系统检索）。
 - ❌ 全图系统/on-orbit/跨目标（Protocol C/SHIRT/第二目标未完成）。
 - ❌ `E_t*` 是独立 full-image translation 指标。
+- ❌ MiDGeom-H 的“多深度互补收益”已确立或两域同时显著改善（仅 seed 2025 单模型探索；Lightbox `E_q*` 相对 B 略高、synthetic 略退；未做 paired bootstrap / 多 seed 确认）。
+- ❌ 仅凭 MiDGeom-H/I 的 seed 2025 结果锁定方法或正式关闭多深度/其他 MidGeom 方向。

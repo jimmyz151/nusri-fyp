@@ -6,7 +6,7 @@ type: note
 status: active
 language: zh
 created: 2026-12-18
-updated: 2026-12-20
+updated: 2026-12-21
 audience: [human, agent]
 tags: [status, zznet_v1.1, D2-B, fail30, E_q, evidence-boundary]
 sources:
@@ -145,6 +145,22 @@ evidence_level: primary
 - 机制观察：F 采样 30 epoch 每层样本数 3,994–3,995（每 epoch 总和 47,936），均衡覆盖正常；G 的融合权重向深层集中，`midgeom/weight/block12` 0.112→0.939、`block11` 0.013、熵 2.46→0.37，实际接近 Block 12 逐层 LayerNorm 后的单点几何监督。
 - 成本：推理 Params 22,725,003 / FLOPs 48,070,150,144 不变；训练 Params F 23,780,535 / G 23,780,547；latency `missing`。未做配对 bootstrap / 多 seed 确认。
 
+## 2026-12-21 MiDGeom-H / MiDGeom-I（v2 多深度投影分支，seed 2025 结果）
+
+配置：`configs/active/zznet-S-midgeom-h.yaml`（H：`MODE multi_layer_projection`，12 层直接输出各自独立无仿射 LayerNorm + 1×1 Conv 384→32(bias=False) + GELU，通道拼接为 384 后直入原 44 通道 `GeomDirectionHead`）/ `configs/active/zznet-S-midgeom-i.yaml`（I：`MODE deepest_projection`，与 H 完全相同的 12 个独立投影模块与初始化，全部读取 Block 12 直接输出，在辅助头内复用）。两者 parent 均为 MidGeom-B（`zznet_v2`），保持 camera 方向、`gaussian_target`、`L_total=L_main+0.1*L_aux`、D2-B 增强/预算/初始化与推理路径不变；从原始预训练权重训练，不从 B/F/G 续训。记录：`experiments/baseline_s/zznet-S_baseline_v2_midgeom_{h,i}_261220_seed2025/`。
+
+| 臂（seed 2025） | lightbox E_q* / E_t* / E_pose* / fail30 | sunlamp E_q* / E_t* / E_pose* / fail30 | synthetic E_q* / fail30 | E_q* 相对 B seed 2025（LB / SL / SY） |
+| --- | --- | --- | --- | --- |
+| B camera (`zznet_v2`) | 2.7233° / 0.01594 / 0.06347 / 52 | 3.4839° / 0.01761 / 0.07842 / 26 | 0.5851° / 4 | 参照 |
+| F balanced | 2.7005° / 0.01739 / 0.06453 / 55 | 3.5085° / 0.01780 / 0.07903 / 32 | 0.6117° / 4 | −0.023 / +0.025 / +0.027 |
+| G learnable fusion | 2.7960° / 0.01575 / 0.06455 / 55 | 3.4567° / 0.01792 / 0.07825 / 24 | 0.6162° / 5 | +0.073 / −0.027 / +0.031 |
+| **H all-12 projection** | **2.7395° / 0.01530 / 0.06312 / 50** | **3.2610° / 0.01791 / 0.07482 / 19** | 0.5964° / 5 | **+0.016 / −0.223 / +0.011** |
+| **I Block-12 same-capacity** | 2.8907° / 0.01674 / 0.06719 / 57 | 3.6129° / 0.01764 / 0.08070 / 24 | 0.6054° / 4 | +0.167 / +0.129 / +0.020 |
+
+- 判读（seed 2025 单模型探索）：**H 三域 E_q* 均优于同容量最深对照 I**（LB −0.151°、SL −0.352°、SY −0.009°），E_pose* 两域更低、LB/SL `fail30` 更少（50/19 vs 57/24），支持多深度输入相对最深层同容量输入的真实几何互补价值。相对 parent B：Sunlamp 显著改善（E_q* −0.223°、fail30 26→19、E_pose* −0.0036），Lightbox E_q* 略高 +0.016° 但 E_pose* 更低、fail30 52→50，synthetic +0.011° 且 fail30 4→5。相对 F/G：H 的 Sunlamp/E_pose*/fail30 均最好；LB E_q* 略差于 F（+0.039°）但 E_pose*/fail30 更好，且优于 G。
+- 成本：推理 Params 22,725,003 / FLOPs 48,070,150,144 不变；训练 Params 23,927,991（辅助头 1,202,988，较 B 多 147,456 投影参数）；训练峰值显存 H 13,832 MiB / I 13,684 MiB，训练耗时 H 约 7h00m / I 约 6h53m；latency `missing`。工程验证：H/I 初始权重一致、单 seed 下投影输出/损失一致；eval 无 aux hook 且与基线逐位一致；BF16 有限；梯度覆盖（H 全 12 层、I Block 12）。
+- 单 seed 探索，未做 paired bootstrap / 多 seed 确认；是否补 seed 2026/2027、继续多深度研究或锁定待用户确认。
+
 ## 关键风险与证据边界
 
 0. **`zznet_v2`（MidGeom-B）证据边界**：Lightbox 三 seed 均改善；Sunlamp 相对 v1.9 均值仅 −0.021°、逐 seed 方向不一致（+0.043/+0.034/−0.140°）、`E_pose*` 均值 0.07800 vs 0.07721 略高；synthetic 0.5969° vs v1.9 0.6069° 逐 seed 混合（−0.038/−0.005/+0.013）；未做 paired bootstrap / 5-seed 扩展；不宣称两域稳定共同改善。
@@ -161,6 +177,7 @@ evidence_level: primary
 - `zznet_v2`（MidGeom-B）已更新为当前方法线配方；是否正式锁定为最终方法、进入 Stage 5，或继续 Stage 4 迭代 / 切换主假设，待用户确认；
 - 2026-12-20 MiDGeom-C / MiDGeom-D seed 2025 已训练完成并完成三域测试（见上节）：Sunlamp 均值改善、Lightbox 退化且 F30 变差；是否补 seed 2026/2027 确认或暂停待用户确认。
 - 2026-12-20 MiDGeom-F / MiDGeom-G seed 2025 已完成训练（15:21 启动，F 21:50 / G 22:01 完成）与三域全量测试（22:01–22:21）：F 仅 LB `E_q*` −0.023°、G 仅 SL `E_q*` −0.027°，两者 `fail30` 与另一域均未优于 parent B；是否补 seed 2026/2027、做消融或暂停待用户确认。设计/验证见 `src/tools/diagnostics/verify_midgeom_fg.py`（20/20，`results/diagnostics/midgeom_fg_verify/summary.json`）与 `06_Hypotheses/middle-geometry-supervision.md` §11。
+- 2026-12-21 MiDGeom-H / MiDGeom-I seed 2025 已完成训练（23:35 启动，I 06:29 / H 06:36 完成）与三域全量测试（06:36–06:51）：H 三域 E_q* 均优于同容量最深对照 I，Sunlamp E_q* −0.223° / fail30 26→19 相对 parent B 明显改善，Lightbox E_q* +0.016° 但 E_pose* 与 fail30 改善，synthetic +0.011°；是否补 seed 2026/2027 确认、继续多深度方向或锁定待用户确认。
 - 若锁定，是否按协议进入 Stage 5（主表、ablation、efficiency、rescued/new failure、hard cases、negative results）；
 - 是否正式关闭/重开某些 `negative` / `paused` 方向（C1/C2、N2、N3、K1、attw、FG_LOCK、keypoints 路线等）；
 - Stage 6（Protocol B/C、SHIRT、第二目标）与论文投稿路线选择。

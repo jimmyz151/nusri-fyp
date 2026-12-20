@@ -281,10 +281,13 @@ _C.MIDDLE_SUPERVISION = CN()
 _C.MIDDLE_SUPERVISION.ENABLE = False                        # False keeps the baseline path bit-identical
 _C.MIDDLE_SUPERVISION.MODE = 'single'                       # 'single' = A/B/C/D fixed Block_INDEX;
                                                             # 'balanced' = MiDGeom-F batch-balanced sampling over BLOCK_INDICES;
-                                                            # 'learnable_fusion' = MiDGeom-G softmax-weighted depth fusion
+                                                            # 'learnable_fusion' = MiDGeom-G softmax-weighted depth fusion;
+                                                            # 'multi_layer_projection' = MiDGeom-H 12 independent 384->32 projections + concat;
+                                                            # 'deepest_projection' = MiDGeom-I 12 independent projections of Block 12
 _C.MIDDLE_SUPERVISION.BLOCK_INDEX = 9                       # 0-based ViT block index: Block 10 = 9
 _C.MIDDLE_SUPERVISION.BLOCK_INDICES = []                    # Multi-depth modes: strictly increasing 0-based block indices
-                                                            # (direct block outputs before the final LayerNorm)
+                                                            # (direct block outputs before the final LayerNorm); H uses
+                                                            # [0..11], I uses [11] (replicated inside the auxiliary head)
 _C.MIDDLE_SUPERVISION.DIRECTION_FRAME = 'camera'            # 'fixed' = object-frame unit directions (A);
                                                             # 'camera' = GT camera-frame R_object_to_camera @ u_i (B/C);
                                                             # 'viewpoint' = Q @ R_object_to_camera @ u_i, Q maps the
@@ -629,9 +632,12 @@ def update_config(cfg, args):
             or not isinstance(ms.BLOCK_INDEX, int)
             or ms.BLOCK_INDEX < 0):
         raise ValueError('MIDDLE_SUPERVISION.BLOCK_INDEX must be a nonnegative integer')
-    if str(ms.MODE) not in ('single', 'balanced', 'learnable_fusion'):
+    if str(ms.MODE) not in ('single', 'balanced', 'learnable_fusion',
+                            'multi_layer_projection', 'deepest_projection'):
         raise ValueError(
-            "MIDDLE_SUPERVISION.MODE must be 'single', 'balanced' or 'learnable_fusion'")
+            "MIDDLE_SUPERVISION.MODE must be 'single', 'balanced', "
+            "'learnable_fusion', 'multi_layer_projection' or "
+            "'deepest_projection'")
     raw_indices = ms.BLOCK_INDICES
     if (not isinstance(raw_indices, (list, tuple))
             or any(isinstance(i, bool) or not isinstance(i, int) for i in raw_indices)
@@ -649,6 +655,14 @@ def update_config(cfg, args):
     elif not ms.BLOCK_INDICES:
         raise ValueError(
             f"MIDDLE_SUPERVISION.MODE {ms.MODE!r} requires non-empty BLOCK_INDICES")
+    if str(ms.MODE) == 'multi_layer_projection' and len(ms.BLOCK_INDICES) != 12:
+        raise ValueError(
+            "MIDDLE_SUPERVISION.MODE 'multi_layer_projection' requires 12 "
+            'strictly increasing BLOCK_INDICES (Blocks 1-12)')
+    if str(ms.MODE) == 'deepest_projection' and len(ms.BLOCK_INDICES) != 1:
+        raise ValueError(
+            "MIDDLE_SUPERVISION.MODE 'deepest_projection' requires exactly one "
+            'BLOCK_INDICES entry (Block 12); the head replicates it internally')
     if str(ms.DIRECTION_FRAME) not in ('fixed', 'camera', 'viewpoint'):
         raise ValueError(
             "MIDDLE_SUPERVISION.DIRECTION_FRAME must be 'fixed', 'camera' or 'viewpoint'")
