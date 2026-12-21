@@ -177,6 +177,20 @@ evidence_level: primary
 - 判读：H 的 Sunlamp 改善在三 seed 上方向一致；Lightbox 未显示稳定改善，且 `fail30` / `E_pose*` 均值略差。H vs I 的同容量对照仍只有 seed 2025。未做 paired bootstrap；不自动锁定或关闭方向。
 - 成本：推理 Params 22,725,003 / FLOPs 48,070,150,144；训练 Params 23,927,991；latency `missing`。
 
+## 2026-12-21/22 MiDGeom-M / MiDGeom-N（v2 多深度单机制，seed 2025 结果）
+
+配置：`configs/active/zznet-S-midgeom-m.yaml`（M：`MODE mean_delta_projection`，12 层直接输出在 FP32 下分解为 `X_1 = F_avg`、`X_2..X_12 = F_l - F_(l-1)` 后送入 H 相同的 12 个独立投影 `GELU(W_i LN(X_i))` 再通道拼接，训练参数 23,927,991 与 H 相同）/ `zznet-S-midgeom-n.yaml`（N：H 前向/特征/投影/损失完全不变 + `MIDDLE_SUPERVISION.GRAD_PROJECTION True`，训练期对 Block 1–12 及共享输入参数组做主任务引导辅助梯度投影，`g_aux` 已含 0.1 权重）。两者均以 H 为直接对照、从原始 DeiT III 预训练权重独立训练（seed 2025，不从 H 续训，本轮禁止 M+N 组合），D2-B 增强/30 epochs/batch 32/AdamW+cosine/BF16/全局裁剪 1.0 与推理路径不变。工程验证 `src/tools/diagnostics/verify_midgeom_mn.py` 13/13 通过（`results/diagnostics/midgeom_mn_verify/summary.json`）。记录：`experiments/baseline_s/zznet-S_baseline_v2_midgeom_{m,n}_261221_seed2025/`。
+
+| 臂（seed 2025） | lightbox E_q* / E_t* / E_pose* / fail30 | sunlamp E_q* / E_t* / E_pose* / fail30 | synthetic E_q* / E_t* / E_pose* / fail30 | E_q* 相对 H（LB / SL / SY） |
+| --- | --- | --- | --- | --- |
+| **H all-12 projection**（对照） | 2.7395° / 0.01530 / 0.06312 / 50 (0.742%) | 3.2610° / 0.01791 / 0.07482 / 19 (0.681%) | 0.5964° / 0.00393 / 0.01434 / 5 (0.042%) | 参照 |
+| **M mean+delta** | 2.7845° / 0.01643 / 0.06502 / 51 (0.757%) | 3.7302° / 0.01787 / 0.08297 / 32 (1.147%) | 0.6193° / 0.00410 / 0.01491 / 4 (0.033%) | **+0.045 / +0.469 / +0.023** |
+| **N grad projection** | 2.8393° / 0.01606 / 0.06561 / 53 (0.786%) | 3.4561° / 0.01897 / 0.07929 / 27 (0.967%) | 0.6149° / 0.00421 / 0.01494 / 4 (0.033%) | **+0.100 / +0.195 / +0.019** |
+
+- 判读（seed 2025 单模型探索，三域全量，reject 0）：M 与 N 相对直接对照 H **三域 `E_q*` 均退化**，两真实域 `E_pose*` 更高、`fail30` 更多（M LB 50→51、SL 19→32；N LB 50→53、SL 19→27）；M 的 LB `E_t*` 变差（0.01530→0.01643），N 两真实域 `E_t*` 均变差；两者仅在 synthetic `fail30` 各少 1 帧（5→4）。相对 parent B（LB 2.7233°/0.06347/F30 52、SL 3.4839°/0.07842/F30 26、SY 0.5851°/F30 4）也无共同收益：M 三域 `E_q*` 均更高（LB +0.061°、SL +0.246°、SY +0.034°）；N LB `E_q*` +0.116°、`E_pose*` 0.06347→0.06561、fail30 52→53；N 的 SL `E_q*` 3.4561° 仅比 B 低 0.028°，但 `E_pose*` 0.07842→0.07929、`E_t*` 0.01761→0.01897、fail30 26→27 均更差。状态：`negative`（单 seed 探索，不正式关闭）。
+- 机制观察（N）：梯度冲突仅出现在第 1 个 epoch，冲突批次比例随机组深度升高（input 3.7%、block01 3.6%、block06 4.5%、block10 11.1%、block12 18.0%），第 2–30 epoch 13 个参数组冲突比例全部为 0；主辅 cosine 由 ep1 约 0.15–0.58 升至 ep30 约 0.92–0.99，辅助/主梯度范数比由约 0.03 升至约 0.07–0.10，投影后范数与加权辅助范数几乎相同（后段投影基本不触发）。该模式说明 H 训练中后段主/辅梯度已在同向一侧，初期投影不足以改变最终轨迹。
+- 成本：推理 Params 22,725,003 / FLOPs 48,070,150,144 不变；训练 Params 23,927,991（M/N 均同 H）；latency `missing`。训练耗时：H 约 7h00m（后台 TB 30 epoch 累计 6.92 h）、M 6h05m（5.99 h，峰值显存 12,790 MiB / reserved 24,862）、N 6h50m（6.75 h，峰值显存 13,401 MiB / reserved 25,016）；同日同机并发对照（ep1–26）M 714 s/epoch vs N 823 s/epoch，N 每 epoch 约 +15.2%（多一次反向梯度计算）；N vs H 墙钟相近但受并发/环境波动影响，不能将相同轮数表述为相同计算成本；N 显存 reserved 较 H +616 MiB。
+
 ## 关键风险与证据边界
 
 0. **`zznet_v2`（MidGeom-B）证据边界**：Lightbox 三 seed 均改善；Sunlamp 相对 v1.9 均值仅 −0.021°、逐 seed 方向不一致（+0.043/+0.034/−0.140°）、`E_pose*` 均值 0.07800 vs 0.07721 略高；synthetic 0.5969° vs v1.9 0.6069° 逐 seed 混合（−0.038/−0.005/+0.013）；未做 paired bootstrap / 5-seed 扩展；不宣称两域稳定共同改善。
@@ -194,6 +208,7 @@ evidence_level: primary
 - 2026-12-20 MiDGeom-C / MiDGeom-D seed 2025 已训练完成并完成三域测试（见上节）：Sunlamp 均值改善、Lightbox 退化且 F30 变差；是否补 seed 2026/2027 确认或暂停待用户确认。
 - 2026-12-20 MiDGeom-F / MiDGeom-G seed 2025 已完成训练（15:21 启动，F 21:50 / G 22:01 完成）与三域全量测试（22:01–22:21）：F 仅 LB `E_q*` −0.023°、G 仅 SL `E_q*` −0.027°，两者 `fail30` 与另一域均未优于 parent B；是否补 seed 2026/2027、做消融或暂停待用户确认。设计/验证见 `src/tools/diagnostics/verify_midgeom_fg.py`（20/20，`results/diagnostics/midgeom_fg_verify/summary.json`）与 `06_Hypotheses/middle-geometry-supervision.md` §11。
 - 2026-12-21 MiDGeom-H / MiDGeom-I seed 2025 已完成训练与三域测试：H 三域 E_q* 均优于同容量最深对照 I。H 已补齐 seed 2026/2027（08:08 启动，14:45 / 14:53 完成，14:54–15:06 三域测试）：Sunlamp 三 seed 均优于同 seed B（均值 3.299° vs 3.403°，fail30 64 vs 74），Lightbox 仅 seed 2026 的 E_q* 改善、三 seed 均值 2.759° vs 2.744° 且 fail30 154 vs 144。是否做 paired bootstrap、补 I 的多 seed、继续多深度方向或锁定待用户确认。
+- 2026-12-21/22 MiDGeom-M / MiDGeom-N seed 2025 已完成训练（M 17:08 启动、23:13 完成；N 17:08 启动、23:58 完成）与三域全量测试（23:58–00:11）：两者相对直接对照 H 三域 E_q* 均退化、两真实域 E_pose*/fail30 更差；N 的梯度冲突仅第 1 epoch 出现（block12 18.0%），第 2–30 epoch 全为 0。是否补 M/N 其他 seed、做 M+N 组合、暂停该方向或锁定待用户确认；本轮不自动补 seed、不运行 M+N 组合、不关闭方向。
 - 若锁定，是否按协议进入 Stage 5（主表、ablation、efficiency、rescued/new failure、hard cases、negative results）；
 - 是否正式关闭/重开某些 `negative` / `paused` 方向（C1/C2、N2、N3、K1、attw、FG_LOCK、keypoints 路线等）；
 - Stage 6（Protocol B/C、SHIRT、第二目标）与论文投稿路线选择。

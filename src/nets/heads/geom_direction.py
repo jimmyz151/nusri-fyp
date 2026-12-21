@@ -23,6 +23,10 @@ Multi-depth modes:
 - ``deepest_projection`` (MiDGeom-I): same 12 independent projection modules as
   H, but all of them read the single Block 12 direct output captured by the
   backbone hook.  Used as an equal-capacity deepest-only control.
+- ``mean_delta_projection`` (MiDGeom-M): the 12 block outputs are decomposed
+  in FP32 into the all-layer mean F_avg and eleven adjacent-layer increments
+  F_l - F_(l-1); the resulting 12 maps go through the same independent
+  projection modules as H before channel concatenation.
 '''
 
 from __future__ import absolute_import
@@ -76,7 +80,8 @@ class GeomDirectionHead(nn.Module):
         if self.supervision_mode not in ('single', 'balanced',
                                          'learnable_fusion',
                                          'multi_layer_projection',
-                                         'deepest_projection'):
+                                         'deepest_projection',
+                                         'mean_delta_projection'):
             raise ValueError(
                 f'unknown geom_dir supervision mode: {self.supervision_mode!r}')
         if self.supervision_mode == 'single':
@@ -86,10 +91,11 @@ class GeomDirectionHead(nn.Module):
             if not self.block_indices:
                 raise ValueError(
                     f'geom_dir mode {self.supervision_mode!r} needs block_indices')
-        if self.supervision_mode == 'multi_layer_projection':
+        if self.supervision_mode in ('multi_layer_projection',
+                                     'mean_delta_projection'):
             if len(self.block_indices) != MULTI_PROJECTION_DEPTH:
                 raise ValueError(
-                    'multi_layer_projection expects '
+                    f'{self.supervision_mode} expects '
                     f'{MULTI_PROJECTION_DEPTH} block indices, got '
                     f'{len(self.block_indices)}')
         elif self.supervision_mode == 'deepest_projection':
@@ -132,9 +138,10 @@ class GeomDirectionHead(nn.Module):
             self.depth_logits = nn.Parameter(
                 torch.zeros(self.num_layers, dtype=torch.float32))
         elif self.supervision_mode in ('multi_layer_projection',
-                                       'deepest_projection'):
-            # 12 independent modules in both H and I, constructed in the same
-            # order so a shared seed gives corresponding modules equal weights.
+                                       'deepest_projection',
+                                       'mean_delta_projection'):
+            # 12 independent modules in H/I/M, constructed in the same order so
+            # a shared seed gives corresponding modules equal weights.
             self.depth_projections = nn.ModuleList([
                 DepthProjection(in_channels, out_channels=32)
                 for _ in range(MULTI_PROJECTION_DEPTH)])
@@ -233,6 +240,25 @@ class GeomDirectionHead(nn.Module):
                      zip(self.depth_projections, layer_features)]
         return torch.cat(projected, dim=1)
 
+    def _mean_delta_inputs(self, layer_features):
+        """MiDGeom-M: FP32 mean + 11 adjacent-layer increments.
+
+        Returns [F_avg, F_2-F_1, F_3-F_2, ..., F_12-F_11] in that fixed order.
+        No detach, normalization, scaling or weighting is applied.
+        """
+        fp32_layers = [feat.float() for feat in layer_features]
+        total = fp32_layers[0]
+        for feat in fp32_layers[1:]:
+            total = total + feat
+        avg = total / float(len(fp32_layers))
+        inputs = [avg]
+        for idx in range(1, len(fp32_layers)):
+            inputs.append(fp32_layers[idx] - fp32_layers[idx - 1])
+        return inputs
+
+    def _mean_delta_concat(self, layer_features):
+        return self._project_concat(self._mean_delta_inputs(layer_features))
+
     def _decode_map(self, x):
         if x.ndim != 4:
             raise ValueError('geom_dir input feature must be [B, C, H, W]')
@@ -253,6 +279,9 @@ class GeomDirectionHead(nn.Module):
         if self.supervision_mode == 'multi_layer_projection':
             layer_features = self._layer_features(features)
             x = self._project_concat(layer_features)
+        elif self.supervision_mode == 'mean_delta_projection':
+            layer_features = self._layer_features(features)
+            x = self._mean_delta_concat(layer_features)
         elif self.supervision_mode == 'deepest_projection':
             if len(features) <= self.feature_index:
                 raise ValueError(

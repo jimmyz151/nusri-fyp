@@ -119,6 +119,14 @@ class SPNv2(nn.Module):
         self.consistency_weight = 0.0
         self.last_terms = None
         self.last_distill_terms = None
+        # MiDGeom-N: keep connected per-term losses for the trainer's gradient
+        # projection step.  False keeps the historical training graph identical.
+        self.grad_projection = bool(
+            self.mode == 'research'
+            and getattr(cfg, 'MIDDLE_SUPERVISION', None) is not None
+            and cfg.MIDDLE_SUPERVISION.ENABLE
+            and bool(getattr(cfg.MIDDLE_SUPERVISION, 'GRAD_PROJECTION', False)))
+        self.last_grad_terms = None
         if self.mode == 'research' and cfg.CONSISTENCY.ENABLE:
             self.consistency = ConsistencyLoss(cfg)
             self.consistency_weight = float(cfg.CONSISTENCY.WEIGHT)
@@ -136,6 +144,9 @@ class SPNv2(nn.Module):
             loss = 0
             losses = {}
             self.last_distill_terms = None
+            self.last_grad_terms = None
+            grad_main = None
+            grad_aux = None
             context = {} if self.use_context else None
             for i, head in enumerate(self.heads):
                 # --- Supervised loss if specified --- #
@@ -155,6 +166,12 @@ class SPNv2(nn.Module):
                     # Append individual loss
                     factor = self.loss_factors[self.loss_h_idx.index(i)]
                     loss = loss + factor * loss_i
+                    if self.grad_projection:
+                        head_name = self.head_names[i]
+                        if head_name == 'heatmap':
+                            grad_main = factor * loss_i
+                        elif head_name == 'geom_dir':
+                            grad_aux = factor * loss_i
                     losses = {**losses, **loss_items}
                     terms = getattr(head, 'last_loss_terms', None)
                     if terms and terms.get('gt') is not None:
@@ -185,8 +202,18 @@ class SPNv2(nn.Module):
                     weighted_cons.detach()
                     / (heatmap_term.detach() + self.consistency_eps))
 
+            if self.grad_projection:
+                if grad_main is None or grad_aux is None:
+                    raise RuntimeError(
+                        'MIDDLE_SUPERVISION.GRAD_PROJECTION needs connected '
+                        'heatmap and geom_dir losses')
+                self.last_grad_terms = {
+                    'main': grad_main,      # L_main
+                    'aux': grad_aux,        # already includes the 0.1 factor
+                }
             return loss, losses
         else:
+            self.last_grad_terms = None
             if self.use_context:
                 # Research: run every non-training-only head so an internal
                 # head can feed the heatmap head; return only the solver input

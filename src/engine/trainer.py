@@ -19,6 +19,12 @@ from torch.nn.utils import clip_grad_norm_
 from utils.utils     import AverageMeter, ProgressMeter
 from utils.visualize import *
 from nets.heads      import head_loss_tag
+from engine.grad_projection import (
+    apply_grad_projection,
+    build_grad_groups,
+    finalize_grad_projection_stats,
+    make_grad_projection_accumulator,
+)
 
 logger = logging.getLogger("Training")
 
@@ -175,6 +181,25 @@ def do_train(epoch, cfg, model, data_loader, optimizer, log_dir=None,
     limit = cfg.TRAIN.CLIP_GRAD_NORM
     grad_norms = []
     consistency_grads = {}
+
+    # MiDGeom-N: per-block gradient conflict projection replaces total_loss.
+    # backward(); off by default so the historical path is untouched.
+    base_model = model.module if hasattr(model, 'module') else model
+    grad_projection = bool(
+        getattr(cfg, 'MIDDLE_SUPERVISION', None) is not None
+        and cfg.MIDDLE_SUPERVISION.ENABLE
+        and getattr(cfg.MIDDLE_SUPERVISION, 'GRAD_PROJECTION', False))
+    grad_groups = None
+    grad_acc = None
+    if grad_projection:
+        if scaler is not None:
+            raise RuntimeError(
+                'MIDDLE_SUPERVISION.GRAD_PROJECTION uses the BF16 no-scaler path')
+        if not getattr(base_model, 'grad_projection', False):
+            raise RuntimeError(
+                'Model was built without MIDDLE_SUPERVISION.GRAD_PROJECTION')
+        grad_groups = build_grad_groups(base_model)
+        grad_acc = make_grad_projection_accumulator(grad_groups)
     if device.type == 'cuda':
         try:
             torch.cuda.reset_peak_memory_stats(device)
@@ -239,7 +264,6 @@ def do_train(epoch, cfg, model, data_loader, optimizer, log_dir=None,
 
         # Consistency gradient diagnostics: once early and once late, on the
         # last shared backbone block, before the normal backward consumes the graph.
-        base_model = model.module if hasattr(model, 'module') else model
         if cfg.CONSISTENCY.ENABLE and getattr(base_model, 'consistency', None) is not None:
             probe_idx = min(4, max(0, len(data_loader) - 1))
             is_early = (epoch == 0 and idx == probe_idx)
@@ -279,14 +303,26 @@ def do_train(epoch, cfg, model, data_loader, optimizer, log_dir=None,
                         values['distill_grad_norm_kd'])
 
         # Compute & update gradient
-        if scaler is not None:
-            # Use mixed-precision
-            scaler.scale(loss).backward()
-
-            # Unscale before clipping
-            scaler.unscale_(optimizer)
+        if grad_projection:
+            terms = getattr(base_model, 'last_grad_terms', None)
+            if not terms or terms.get('main') is None or terms.get('aux') is None:
+                raise RuntimeError(
+                    'MiDGeom-N connected L_main / weighted L_geo terms are missing')
+            apply_grad_projection(
+                base_model, terms['main'], terms['aux'],
+                groups=grad_groups, accumulators=grad_acc)
+            # Release the current-batch graph references promptly.
+            base_model.last_grad_terms = None
+            del loss, terms
         else:
-            loss.backward()
+            if scaler is not None:
+                # Use mixed-precision
+                scaler.scale(loss).backward()
+
+                # Unscale before clipping
+                scaler.unscale_(optimizer)
+            else:
+                loss.backward()
         if getattr(base_model, 'last_terms', None) is not None:
             base_model.last_terms = None
         if getattr(base_model, 'last_distill_terms', None) is not None:
@@ -330,6 +366,25 @@ def do_train(epoch, cfg, model, data_loader, optimizer, log_dir=None,
         stats['roi_outside'] = outside / seen
         logger.info('RoI outside before target encoding: %d/%d', outside, seen)
     stats['clip_fraction'] = float((norms > limit).float().mean()) if limit else 0.0
+    if grad_projection and grad_acc is not None:
+        gp_stats, gp_rows = finalize_grad_projection_stats(grad_acc)
+        stats.update(gp_stats)
+        for name, row in gp_rows.items():
+            logger.info(
+                'MiDGeom-N gradproj %s: cos %s, conflict %s, main_norm %s, '
+                'aux_norm %s, proj_aux_norm %s, aux/main %s '
+                '(valid %d/%d, cos_valid %d, ratio_valid %d)',
+                name,
+                'na' if 'cosine' not in row else f"{row['cosine']:.5g}",
+                'na' if 'conflict_ratio' not in row else f"{row['conflict_ratio']:.5g}",
+                'na' if 'main_norm' not in row else f"{row['main_norm']:.5g}",
+                'na' if 'aux_norm' not in row else f"{row['aux_norm']:.5g}",
+                'na' if 'projected_aux_norm' not in row
+                else f"{row['projected_aux_norm']:.5g}",
+                'na' if 'aux_main_ratio' not in row
+                else f"{row['aux_main_ratio']:.5g}",
+                row['valid'], len(data_loader),
+                row['cos_valid'], row['ratio_valid'])
     if device.type == 'cuda':
         try:
             stats['peak_memory_mb'] = float(

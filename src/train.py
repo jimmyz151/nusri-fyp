@@ -318,6 +318,13 @@ def main(cfg):
     args = parse_args()
     update_config(cfg, args)
 
+    if bool(cfg.MIDDLE_SUPERVISION.ENABLE
+            and getattr(cfg.MIDDLE_SUPERVISION, 'GRAD_PROJECTION', False)):
+        if args.world_size > 1 or cfg.DIST.MULTIPROCESSING_DISTRIBUTED:
+            raise RuntimeError(
+                'MIDDLE_SUPERVISION.GRAD_PROJECTION is verified on a single '
+                'process / single GPU only')
+
     if cfg.MODEL.BACKBONE.NAME == 'vitpose_vits16':
         if not cfg.MODEL.BACKBONE.PRETRAINED:
             raise ValueError('zznet-S training requires the verified pretrained backbone')

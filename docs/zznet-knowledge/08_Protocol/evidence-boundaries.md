@@ -80,3 +80,4 @@ evidence_level: primary
 - ❌ `E_t*` 是独立 full-image translation 指标。
 - ❌ MiDGeom-H 已在两域同时稳定改善（H 三 seed：Sunlamp `E_q*` 逐 seed 均优于同 seed B；Lightbox 仅 seed 2026 改善，三 seed 均值与 `fail30` 略差于 B；未做 paired bootstrap）。
 - ❌ 仅凭 MiDGeom-H 三 seed 或 H/I seed 2025 结果锁定方法或正式关闭多深度/其他 MidGeom 方向。H vs I 同容量对照仍只有 seed 2025。
+- ❌ 仅凭 MiDGeom-M / N seed 2025 单模型结果（均相对 H 退化）就正式关闭“多深度信息冗余”或“辅助梯度冲突”方向、宣称 M+N 组合必然无效，或反之宣称投影机制无普遍价值；N 的投影仅约束原始梯度空间方向关系，不保证 AdamW 更新后主任务下降，其冲突统计只来自单个 seed/一次训练轨迹。

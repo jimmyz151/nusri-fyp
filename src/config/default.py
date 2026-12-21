@@ -283,7 +283,12 @@ _C.MIDDLE_SUPERVISION.MODE = 'single'                       # 'single' = A/B/C/D
                                                             # 'balanced' = MiDGeom-F batch-balanced sampling over BLOCK_INDICES;
                                                             # 'learnable_fusion' = MiDGeom-G softmax-weighted depth fusion;
                                                             # 'multi_layer_projection' = MiDGeom-H 12 independent 384->32 projections + concat;
-                                                            # 'deepest_projection' = MiDGeom-I 12 independent projections of Block 12
+                                                            # 'deepest_projection' = MiDGeom-I 12 independent projections of Block 12;
+                                                            # 'mean_delta_projection' = MiDGeom-M mean feature + 11 adjacent-layer deltas
+                                                            # through the same 12 independent projections
+_C.MIDDLE_SUPERVISION.GRAD_PROJECTION = False               # MiDGeom-N training-only per-block gradient conflict projection
+                                                            # (only with MODE 'multi_layer_projection'; default False
+                                                            # keeps the historical backward path bit-identical)
 _C.MIDDLE_SUPERVISION.BLOCK_INDEX = 9                       # 0-based ViT block index: Block 10 = 9
 _C.MIDDLE_SUPERVISION.BLOCK_INDICES = []                    # Multi-depth modes: strictly increasing 0-based block indices
                                                             # (direct block outputs before the final LayerNorm); H uses
@@ -633,11 +638,14 @@ def update_config(cfg, args):
             or ms.BLOCK_INDEX < 0):
         raise ValueError('MIDDLE_SUPERVISION.BLOCK_INDEX must be a nonnegative integer')
     if str(ms.MODE) not in ('single', 'balanced', 'learnable_fusion',
-                            'multi_layer_projection', 'deepest_projection'):
+                            'multi_layer_projection', 'deepest_projection',
+                            'mean_delta_projection'):
         raise ValueError(
             "MIDDLE_SUPERVISION.MODE must be 'single', 'balanced', "
-            "'learnable_fusion', 'multi_layer_projection' or "
-            "'deepest_projection'")
+            "'learnable_fusion', 'multi_layer_projection', "
+            "'deepest_projection' or 'mean_delta_projection'")
+    if not isinstance(ms.GRAD_PROJECTION, bool):
+        raise ValueError('MIDDLE_SUPERVISION.GRAD_PROJECTION must be boolean')
     raw_indices = ms.BLOCK_INDICES
     if (not isinstance(raw_indices, (list, tuple))
             or any(isinstance(i, bool) or not isinstance(i, int) for i in raw_indices)
@@ -655,9 +663,10 @@ def update_config(cfg, args):
     elif not ms.BLOCK_INDICES:
         raise ValueError(
             f"MIDDLE_SUPERVISION.MODE {ms.MODE!r} requires non-empty BLOCK_INDICES")
-    if str(ms.MODE) == 'multi_layer_projection' and len(ms.BLOCK_INDICES) != 12:
+    if str(ms.MODE) in ('multi_layer_projection',
+                        'mean_delta_projection') and len(ms.BLOCK_INDICES) != 12:
         raise ValueError(
-            "MIDDLE_SUPERVISION.MODE 'multi_layer_projection' requires 12 "
+            f"MIDDLE_SUPERVISION.MODE {ms.MODE!r} requires 12 "
             'strictly increasing BLOCK_INDICES (Blocks 1-12)')
     if str(ms.MODE) == 'deepest_projection' and len(ms.BLOCK_INDICES) != 1:
         raise ValueError(
@@ -681,6 +690,29 @@ def update_config(cfg, args):
         geo_idx = cfg.MODEL.HEAD.LOSS_HEADS.index('geom_dir')
         if float(cfg.MODEL.HEAD.LOSS_FACTORS[geo_idx]) <= 0:
             raise ValueError('geom_dir loss factor must be positive (auxiliary loss weight)')
+        if ms.GRAD_PROJECTION:
+            if str(ms.MODE) != 'multi_layer_projection':
+                raise ValueError(
+                    'MIDDLE_SUPERVISION.GRAD_PROJECTION requires MODE '
+                    "'multi_layer_projection' (MiDGeom-N)")
+            if (cfg.MODEL.HEAD.NAMES != ['heatmap', 'geom_dir']
+                    or cfg.MODEL.HEAD.LOSS_HEADS != ['heatmap', 'geom_dir']):
+                raise ValueError(
+                    'MIDDLE_SUPERVISION.GRAD_PROJECTION expects MAIN/aux heads '
+                    "['heatmap', 'geom_dir']")
+            if ([float(v) for v in cfg.MODEL.HEAD.LOSS_FACTORS]
+                    != [1.0, 0.1]):
+                raise ValueError(
+                    'MIDDLE_SUPERVISION.GRAD_PROJECTION expects LOSS_FACTORS '
+                    '[1.0, 0.1]')
+            if cfg.DIST.MULTIPROCESSING_DISTRIBUTED:
+                raise ValueError(
+                    'MIDDLE_SUPERVISION.GRAD_PROJECTION is single-process only '
+                    '(DDP gradient sync path is not verified)')
+            if cfg.CONSISTENCY.ENABLE or cfg.DISTILL.ENABLE:
+                raise ValueError(
+                    'MIDDLE_SUPERVISION.GRAD_PROJECTION is isolated from '
+                    'CONSISTENCY and DISTILL')
         if ('vitpose' not in cfg.MODEL.BACKBONE.NAME
                 or cfg.MODEL.BACKBONE.VIT_BACKEND != 'timm'):
             raise ValueError('MIDDLE_SUPERVISION requires a timm ViT backbone')
@@ -693,6 +725,9 @@ def update_config(cfg, args):
                 or 'geom_dir' in cfg.MODEL.HEAD.LOSS_HEADS):
             raise ValueError(
                 "head 'geom_dir' requires MIDDLE_SUPERVISION.ENABLE True")
+        if ms.GRAD_PROJECTION:
+            raise ValueError(
+                'MIDDLE_SUPERVISION.GRAD_PROJECTION requires MIDDLE_SUPERVISION.ENABLE True')
 
     # Model-design permission.  The registry names are imported lazily so the
     # config module stays importable without torch.

@@ -270,3 +270,28 @@ evidence_level: primary
 | B mean ± std | 2.744 ± 0.023° / 0.01649 / 0.06439 / 144 pooled | 3.403 ± 0.085° / 0.01860 / 0.07800 / 74 pooled | 0.597 ± 0.011° / 13 pooled |
 
 - 三 seed 判读：相对 B，H 的 Sunlamp `E_q*` 逐 seed 均改善（−0.223/−0.037/−0.053°），`fail30` 74→64，`E_pose*` 与 `E_t*` 均值均下降；Lightbox 仅 seed 2026 的 `E_q*` 改善，三 seed 均值 +0.015°，`fail30` 144→154，seed 2026 Lightbox `E_t*` 0.02085 偏高。H vs I 同容量对照仍只有 seed 2025。未做 paired bootstrap，不自动锁定/关闭。
+
+## 13. 2026-12-21 MiDGeom-M / MiDGeom-N（v2：多深度特征冗余 vs 辅助梯度冲突）
+
+> 均以 MiDGeom-H 为直接对照，只各改一个机制，本轮禁止 M+N 组合；均从原始 DeiT III IN-22K→IN-1K 预训练权重独立训练，保持 D2-B 增强、30 epochs / batch 32 / AdamW+cosine / 原始 warmup、BF16 autocast（无 GradScaler）、全局梯度裁剪 1.0、12 层直接输出 `[B,384,28,28]`、12 个独立投影、camera 方向、`gaussian_target`、44 通道 `GeomDirectionHead`、`L_total = L_main + 0.1*L_geo`（`L_geo = 0.5*(L_pos+L_dir)`）与推理路径完全一致；不补其他 seed，不运行 Probe/诊断/子集测试，不改 README。
+
+| 方法 | `MIDDLE_SUPERVISION` | 机制 | 相对 H 的改动 |
+| --- | --- | --- | --- |
+| **M** | `MODE: mean_delta_projection` | 12 层直接输出在 FP32 下分解为 `X_1 = F_avg = (F_1+...+F_12)/12` 与 `X_2..X_12 = F_l - F_(l-1)`；按 `[avg, Δ_2, ..., Δ_12]` 固定顺序送入 H 相同的 12 个独立投影 `GELU(W_i LN(X_i))` 后通道拼接 | 仅输入特征构造；无 detach、无额外归一化/尺度补偿/加权、无新增参数（训练参数仍 23,927,991，投影 147,456） |
+| **N** | `MODE: multi_layer_projection` + `GRAD_PROJECTION: True` | 前向、特征、投影、损失与 H 完全一致；训练期对 Block 1–12 及共享输入参数组（patch embed / pos embed / CLS）按 FP32 计算 `s_l = <g_main, g_aux>`、`d_l = ||g_main||²`，当 `s_l < 0` 且 `d_l > 1e-12` 时 `g_aux_proj = g_aux - (s_l/d_l) g_main`，最终 `g_final = g_main + g_aux_proj`；主任务专属（final LN、heatmap 头）与辅助专属（geom_dir 头及投影）分别只用本侧梯度 | 仅训练期共享 Backbone 梯度合并；`g_aux` 已含 0.1，不再乘 0.1；每 epoch 记录按 Block 的 cosine、冲突比例、主/加权辅/投影后辅梯度范数、辅助/主范数比及有效统计数 |
+
+- 设计边界（来自用户方案）：M 的分解在 LayerNorm/投影前线性可逆，但不保证投影后无损或增量独立；M 同时改变前向表示与反向路径，收益不能全归因于消除冗余。N 的投影只约束原始梯度空间方向关系，不保证 AdamW 更新后主任务下降，也不直接证明真实域泛化改善来自梯度冲突消除；单 seed 仅作方向判断。
+- 工程验证（无训练/无原始数据）：`src/tools/diagnostics/verify_midgeom_mn.py` 13/13 通过（`results/diagnostics/midgeom_mn_verify/summary.json`）；既有 `verify_middle_geometry.py` 25/25、`verify_midgeom_v2.py` 22/22、`verify_midgeom_fg.py` 20/20 仍通过。覆盖：M 平均/差分维度与公式、BF16 输入仍以 FP32 计算、由分解重建 12 层原始特征、12 层两端梯度与 12 投影参数独立、无新增参数；N 冲突投影与主梯度内积≈0（5.96e-7）、非冲突不变、零/极小主梯度安全、手动参考梯度逐参数一致、主/辅专属梯度精确、单次 projection/clip/step 无额外 backward、关闭时历史路径不变；eval 移除 hook 且跳过辅助头与投影，共享权重推理与 baseline/v1.9 逐位一致。
+- TensorBoard：`src/train.py` `TB_KEY_TAGS` 暂未加入 N 的 `gradproj/*` 逐 Block 曲线（日志已按 epoch 输出；`export_tensorboard.py:KEY_TAGS` 仍与 `TB_KEY_TAGS` 一致），如后续需要再同步 key 集合。
+- 启动记录（2026-12-21 17:08）：M 配置 `configs/active/zznet-S-midgeom-m.yaml`，`EXP_NAME=zznet-S_baseline_v2_midgeom_m_261221_seed2025`，GPU 0；N 配置 `configs/active/zznet-S-midgeom-n.yaml`，`EXP_NAME=zznet-S_baseline_v2_midgeom_n_261221_seed2025`，GPU 1；均从头加载 DeiT III 预训练权重（SHA256 `7936e704…584f`），Total parameters 23,927,991。M 于 23:13:26 完成、N 于 23:58:21 完成 30 epochs；三域全量测试 2026-12-21 23:58–2026-12-22 00:11（reject 0，n=6740/2791/11994）。
+- **结果（seed 2025 单模型探索，三域全量）**：记录 `experiments/baseline_s/zznet-S_baseline_v2_midgeom_{m,n}_261221_seed2025/`。
+
+| 臂（seed 2025） | lightbox E_q* / E_t* / E_pose* / fail30 | sunlamp E_q* / E_t* / E_pose* / fail30 | synthetic E_q* / E_t* / E_pose* / fail30 |
+| --- | --- | --- | --- |
+| **H all-12 projection（直接对照）** | 2.7395° / 0.01530 / 0.06312 / 50 | 3.2610° / 0.01791 / 0.07482 / 19 | 0.5964° / 0.00393 / 0.01434 / 5 |
+| **M mean+delta** | 2.7845° / 0.01643 / 0.06502 / 51 | 3.7302° / 0.01787 / 0.08297 / 32 | 0.6193° / 0.00410 / 0.01491 / 4 |
+| **N grad projection** | 2.8393° / 0.01606 / 0.06561 / 53 | 3.4561° / 0.01897 / 0.07929 / 27 | 0.6149° / 0.00421 / 0.01494 / 4 |
+
+- 判读：（1）M 相对 H 三域 `E_q*` 均退化（LB +0.045°、SL +0.469°、SY +0.023°），两真实域 `E_pose*` 更高、fail30 更差（LB 50→51、SL 19→32），LB `E_t*` 变差；（2）N 相对 H 三域 `E_q*` 均退化（LB +0.100°、SL +0.195°、SY +0.019°），两真实域 `E_pose*` 与 fail30 均更差（LB 50→53、SL 19→27），两域 `E_t*` 均变差；（3）两者仅 synthetic fail30 5→4；相对 parent B 也无共同收益（M 三域 `E_q*` 均更高；N 仅 SL `E_q*` 略低 0.028° 但 `E_pose*`/`E_t*`/fail30 更差）。单 seed 探索，不宣称统计显著性，不自动锁定或关闭。
+- N 机制观察：梯度冲突仅出现在第 1 个 epoch（冲突批次比例 input 3.7%、block01 3.6%、block06 4.5%、block10 11.1%、block12 18.0%，随深度升高），第 2–30 epoch 13 组全部为 0；主辅 cosine 由 ep1 约 0.15–0.58 升至 ep30 约 0.92–0.99，辅助/主范数比由约 0.03 升至约 0.07–0.10；投影后范数与加权辅助范数几乎相同（后段投影基本不触发）。即 H 训练中后段主/辅梯度方向已一致，冲突投影只在初期起作用且不足以改变最终轨迹；这不证明梯度冲突在其他设置下不重要，也不等价于 AdamW 更新后主任务一定下降。
+- 成本：推理 Params 22,725,003 / FLOPs 48,070,150,144 / latency `missing` 不变；训练 Params 23,927,991（M/N 均同 H）。训练耗时：H 约 7h00m（TB 累计 6.92 h、峰值显存 13,832 MiB / reserved 24,400）、M 6h05m（5.99 h、峰值显存 12,790 MiB / reserved 24,862）、N 6h50m（6.75 h、峰值显存 13,401 MiB / reserved 25,016）；同日同机并发（ep1–26）M 714 s/epoch vs N 823 s/epoch，N 每 epoch 约 +15.2%（两次 autograd.grad 反向），reserved 显存较 H +616 MiB；不能用相同 30 epochs 表述相同计算成本。

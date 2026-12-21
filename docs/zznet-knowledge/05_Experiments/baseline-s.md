@@ -109,6 +109,8 @@ evidence_level: primary
 | **MidGeom-B / v1.9 `midgeom_camera` = `zznet_v2`** | Block 10 3D direction middle supervision (training only) | **2.7444 ± 0.0232°**（3s） | **3.4035 ± 0.0854°**（3s） | 0.5969 ± 0.0112°（3s） | 144/74/13 pooled（0.712%/0.884%/0.036%） | 当前方法线配方（2026-12-19 更新；未正式 lock） |
 | MiDGeom-C / v2 `midgeom_c` | B + spatially weighted direction loss | 2.8618°（1s） | 3.3773°（1s） | 0.6043°（1s） | 56/21/3 | seed 2025 探索；SL 改善、LB 退化 |
 | MiDGeom-D / v2 `midgeom_d` | B + viewpoint-aligned direction | 2.8664°（1s） | 3.4044°（1s） | 0.5852°（1s） | 60/24/3 | seed 2025 探索；SL 改善、LB 退化 |
+| MiDGeom-M / v2 `midgeom_m` | H + 全层平均与相邻层增量分解输入 | 2.7845°（1s） | 3.7302°（1s） | 0.6193°（1s） | 51/32/4 | seed 2025 探索；相对 H 三域退化 |
+| MiDGeom-N / v2 `midgeom_n` | H + 训练期分层辅助梯度冲突投影 | 2.8393°（1s） | 3.4561°（1s） | 0.6149°（1s） | 53/27/4 | seed 2025 探索；相对 H 三域退化 |
 
 ### 关键细节
 
@@ -120,6 +122,7 @@ evidence_level: primary
 - **D2-B**：三 seed 确认见 `00_Index/current-state.md`；Sunlamp 逐 seed 配对 CI 均不含 0，Lightbox CI 含 0，synthetic 退化 +5.1%，压力集退化；HIL 已成为开发域；2026-12-18 用户暂缓锁定。
 - **MidGeom-B / `zznet_v2`**：基于 D2-B + Block 10 训练专用 3D 方向辅助头（A=fixed 仅 seed 2025 对照，未见跨域收益）；B 三 seed 均完成三域测试，Lightbox E_q* 逐 seed 改善、Sunlamp 均值略降但逐 seed 方向不一致、E_pose* 均值略高；推理参数/FLOPs 不变，latency missing；2026-12-19 用户确认更新为当前方法线配方。
 - **MiDGeom-C / D（v2，seed 2025）**：基于 MidGeom-B，C 改 spatially weighted direction loss，D 改 viewpoint-aligned direction；两者相对 B seed 2025 均 Sunlamp E_q* 改善（3.3773°/3.4044° vs 3.4839°）但 Lightbox 退化（2.8618°/2.8664° vs 2.7233°，F30 52→56/60），synthetic C 0.6043° 略退、D 0.5852° 持平；E_pose* LB 0.06791/0.07071、SL 0.07832/0.07661；单 seed 探索，未显示跨域共同改善，未做配对 bootstrap/多 seed 确认。
+- **MiDGeom-M / N（v2，seed 2025，直接对照 H）**：H seed 2025 = LB 2.7395°/F30 50、SL 3.2610°/F30 19、SY 0.5964°/F30 5。M 三域 E_q* 均退化（+0.045/+0.469/+0.023°），LB/SL E_pose* 0.06502/0.08297、F30 51/32；N 三域 E_q* 均退化（+0.100/+0.195/+0.019°），E_pose* 0.06561/0.07929、F30 53/27；两者均未显示相对 H 的跨域收益（单 seed，未关闭）。N 的梯度冲突仅第 1 epoch 出现（block12 18.0%、block10 11.1%、block01 3.6%），第 2–30 epoch 全为 0。
 
 ## 5. 证据路径
 
