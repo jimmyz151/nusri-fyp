@@ -243,7 +243,11 @@ def main():
             written.append(label)
         if tb_figures.write_inference(writer, cfg, logger, images, targets,
                                       pred=pred, step=0):
-            written.append('pipeline/inference')
+            written.extend([
+                'pipeline/inference/points',
+                'pipeline/inference/heatmaps',
+                'pipeline/inference/errors',
+            ])
 
         figures = tb_figures.prediction_figures(
             pred, images, targets['keypoints'], targets['imgpath'], cfg, step=0)

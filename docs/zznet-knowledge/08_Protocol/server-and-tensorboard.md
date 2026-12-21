@@ -199,7 +199,7 @@ Port 6006 busy 用 6007；单实验加 `--logdir_spec name:results/tensorboard/<
 ### Image panels
 
 - Gate：`TRAIN.TB_IMAGES`（default False；active configs off）与 `TRAIN.TB_IMAGE_SAMPLES`；图像不影响报告 metrics / weight selection。
-- `viz/augment_stages`：startup 首个 val crop 的一次流水线；`pipeline/stages`、`pipeline/inference`：首个 val epoch 写入（原图→GT RoI→448 input→11 heatmaps→UDP peaks+EPnP；inference 放大 decode 细节 + per-point error bar）；`viz/val/sampleNN` 每 val epoch 重写同 fixed crops；`viz/final/sampleNN` 由 `tb_annotate.py` 从 reported weight 写 step 0。
+- `viz/augment_stages`：startup 首个 val crop 的一次流水线；`pipeline/stages`、`pipeline/inference/{points,heatmaps,errors}`：首个 val epoch 写入（原图→GT RoI→448 input→11 heatmaps→UDP peaks+EPnP；inference 拆成四层点、11 个热图切片、逐点误差三张大图）；`viz/val/sampleNN` 每 val epoch 重写同 fixed crops；`viz/final/sampleNN` 由 `tb_annotate.py` 从 reported weight 写 step 0。
 - 图像只来自 synthetic validation；绝不读 HIL 图像做 panel；不得让 panel 选权重/改指标；`TRAIN.TB_IMAGE_SAMPLES` 不超过 `TEST.IMAGES_PER_GPU`；关闭 images 不能禁用 scalar path。
 
 ### Panel tags
@@ -212,7 +212,9 @@ Port 6006 busy 用 6007；单实验加 `--logdir_spec name:results/tensorboard/<
 | `panel/run_summary` | full-test table copied from `metrics.csv` |
 | HPARAMS | backbone/input/head/sigma/lr/scheduler/epochs/batch/seed/protocol |
 | `pipeline/stages` | 同一样本原图（GT 点+框+1.2×裁剪+放大窗）→448→11 heatmaps→UDP peaks+EPnP |
-| `pipeline/inference` | GT/argmax/DARK/EPnP reprojection 四层点 + 11 heatmap 25×25 邻域 + per-point errors |
+| `pipeline/inference/points` | GT/argmax/DARK/EPnP reprojection 四层点 |
+| `pipeline/inference/heatmaps` | 11 heatmap 25×25 邻域 |
+| `pipeline/inference/errors` | per-point peak / DARK / reprojection errors |
 | `viz/val/sampleNN` | fixed val samples across epochs |
 | `viz/augment_stages` | one crop through RC_mix→CAE→style→Table1→normalization |
 | `viz/final/sampleNN` | final weight samples written by `tb_annotate.py` at step 0 |

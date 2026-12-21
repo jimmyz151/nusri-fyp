@@ -259,3 +259,14 @@ evidence_level: primary
 | **I Block-12 same-capacity** | 2.8907° / 0.01674 / 0.06719 / 57 | 3.6129° / 0.01764 / 0.08070 / 24 | 0.6054° / 4 |
 
 - 判读：（1）**H 三域 E_q* 均优于同容量最深对照 I**（LB −0.151°、SL −0.352°、SY −0.009°），E_pose* 两域更低、LB/SL fail30 更少，支持多深度输入优于最深层同容量输入；（2）相对 parent B，H 的 Sunlamp 明显改善（E_q* −0.223°、E_pose* −0.0036、fail30 26→19），但 Lightbox E_q* 略高 +0.016°（E_pose* −0.0004、fail30 52→50）、synthetic +0.011° 且 fail30 4→5，未同时降低两域平均旋转误差；（3）相对 F/G，H 的 Sunlamp、E_pose*、fail30 最好，LB E_q* 略差于 F（+0.039°）但 E_pose*/fail30 更好，优于 G；（4）多深度方向存在可继续验证的互补价值（H 为 B/F/G/H/I 中唯一在 SL 与 fail30 同时明显改善的臂），latency `missing`；单 seed 仅作方向判断，不宣称统计显著性，不自动锁定/关闭。
+- **H 三 seed 确认（2026-12-21，用户确认补 seed 2026/2027）**：同一 `configs/active/zznet-S-midgeom-h.yaml`，命令行覆盖 `EXP_NAME`/`SEED`；seed 2026/2027 于 08:08 启动，分别于 14:44:53 / 14:53:13 完成，14:54–15:06 三域全量测试；记录 `experiments/baseline_s/zznet-S_baseline_v2_midgeom_h_261220_seed{2026,2027}/`。
+
+| 臂（seed） | lightbox E_q* / E_t* / E_pose* / fail30 | sunlamp E_q* / E_t* / E_pose* / fail30 | synthetic E_q* / fail30 |
+| --- | --- | --- | --- |
+| H 2025 | 2.7395° / 0.01530 / 0.06312 / 50 | 3.2610° / 0.01791 / 0.07482 / 19 | 0.5964° / 5 |
+| H 2026 | 2.7229° / 0.02085 / 0.06837 / 49 | 3.3761° / 0.01624 / 0.07517 / 24 | 0.5950° / 3 |
+| H 2027 | 2.8152° / 0.01594 / 0.06508 / 55 | 3.2608° / 0.01732 / 0.07423 / 21 | 0.6077° / 6 |
+| H mean ± std (ddof=1) | 2.759 ± 0.049° / 0.01736 / 0.06552 / 154 pooled | 3.299 ± 0.067° / 0.01716 / 0.07474 / 64 pooled | 0.600 ± 0.007° / 14 pooled |
+| B mean ± std | 2.744 ± 0.023° / 0.01649 / 0.06439 / 144 pooled | 3.403 ± 0.085° / 0.01860 / 0.07800 / 74 pooled | 0.597 ± 0.011° / 13 pooled |
+
+- 三 seed 判读：相对 B，H 的 Sunlamp `E_q*` 逐 seed 均改善（−0.223/−0.037/−0.053°），`fail30` 74→64，`E_pose*` 与 `E_t*` 均值均下降；Lightbox 仅 seed 2026 的 `E_q*` 改善，三 seed 均值 +0.015°，`fail30` 144→154，seed 2026 Lightbox `E_t*` 0.02085 偏高。H vs I 同容量对照仍只有 seed 2025。未做 paired bootstrap，不自动锁定/关闭。

@@ -29,13 +29,15 @@ _STD = np.array([0.229, 0.224, 0.225], dtype=np.float32)
 
 _INK = '#1b2b40'
 _INK_SOFT = '#475569'
-_GT = '#16a34a'
+_GT = '#00d4ff'          # GT 空心圆：青色，避开误差色里的绿
 _PRED = '#dc2626'
 _REFINED = '#ea580c'
 _REPROJ = '#0284c7'
+_HM_MARK = '#fff200'     # 热图叉号：饱和黄，比浅青更醒目
+_MARK_EDGE = '#111111'
 
-# 关键点误差分级着色：与常见位姿仓库一致，绿=准、橙=偏、红=错。
-_ERR_OK = '#16a34a'
+# 关键点误差分级着色：绿=准、橙=偏、红=错。GT 不再用绿色，避免和准点叉号混在一起。
+_ERR_OK = '#22c55e'
 _ERR_MID = '#f59e0b'
 _ERR_BAD = '#dc2626'
 _ERR_KNOTS = (4.0, 12.0)   # crop 像素
@@ -315,8 +317,7 @@ def pipeline_figure(cfg, frame: Optional[np.ndarray], crop_img, gt_px: np.ndarra
                    va='top', fontsize=6.4, color='white', zorder=5,
                    path_effects=_HALO)
     if pred_px is not None:
-        ax_hm.scatter(pred_px[:, 0], pred_px[:, 1], s=26, c='#67e8f9',
-                      marker='x', linewidths=1.2, zorder=6)
+        _draw_crosses(ax_hm, pred_px, _HM_MARK, size=54, lw=2.4)
     ax_hm.set_box_aspect(1.0)
     ax_hm.set_title('3 · 11 heatmaps, 112 x 112, sigma 2',
                     fontsize=8.6, color=_INK, pad=5)
@@ -389,7 +390,7 @@ def write_pipeline(writer, cfg, logger, frame, images, targets,
 
 
 # ---------------------------------------------------------------------------
-# 推理细节：逐点热图切片 + 三段误差 + 重投影
+# 推理细节：四层点 / 热图切片 / 三段误差，各一张大图
 # ---------------------------------------------------------------------------
 def _heatmap_scale(cfg, heatmap) -> Tuple[float, float]:
     """热图 1 像素在 crop 像素里对应的步长（与 UDP 解码一致）。"""
@@ -415,15 +416,22 @@ def legend_line(color, marker, label):
                   markersize=5.0, label=label)
 
 
-def inference_figure(cfg, crop_img, gt_px: np.ndarray, pred: Dict[str, Any],
-                     heatmap=None, title: Optional[str] = None,
-                     footnote: Optional[str] = None, dpi: int = 110) -> Figure:
-    """推理细节：同一帧的四层标注 + 11 个热图切片 + 逐点三段误差。
+_INFERENCE_FOOTNOTE = (
+    'strict spnv3: every heatmap peak, UDP/DARK sub-pixel, '
+    'plain EPnP on all 11 points, no filtering, no RANSAC')
 
-    对齐常见位姿仓库的读图习惯：GT 实心圆带索引、预测叉号、误差分级着色；
-    热图用 inferno 并给出每点切片，便于判断是「峰没了」还是「峰偏了」。
-    """
-    in_w, in_h = [float(v) for v in cfg.DATASET.INPUT_SIZE]
+
+def _as_heatmap(heatmap) -> Optional[np.ndarray]:
+    if heatmap is None:
+        return None
+    if isinstance(heatmap, torch.Tensor):
+        return heatmap.detach().float().cpu().numpy()
+    return np.asarray(heatmap, dtype=np.float32)
+
+
+def _inference_bundle(cfg, crop_img, gt_px: np.ndarray, pred: Dict[str, Any],
+                      heatmap=None) -> Dict[str, Any]:
+    """同一帧推理细节的共用中间量；三张大图都从这里取。"""
     peak = np.asarray(pred['peaks'][0], dtype=np.float64)
     refined = pred.get('refined', [None])[0]
     reproj = pred.get('reproj', [None])[0]
@@ -434,38 +442,66 @@ def inference_figure(cfg, crop_img, gt_px: np.ndarray, pred: Dict[str, Any],
     err_reproj = (np.linalg.norm(reproj - refined, axis=1)
                   if (reproj is not None and refined is not None)
                   else np.full(len(peak), np.nan))
+    return {
+        'crop': crop_img,
+        'gt_px': np.asarray(gt_px, dtype=np.float64),
+        'peak': peak,
+        'refined': refined,
+        'reproj': reproj,
+        'pose': pose,
+        'err_peak': err_peak,
+        'err_dark': err_dark,
+        'err_reproj': err_reproj,
+        'heatmap': _as_heatmap(heatmap),
+        'cfg': cfg,
+    }
 
-    fig = Figure(figsize=(19.6, 6.5), dpi=dpi)
-    gs = fig.add_gridspec(1, 3, width_ratios=[1.02, 1.62, 1.0],
-                          left=0.008, right=0.992, top=0.845, bottom=0.135,
-                          wspace=0.10)
-    ax = fig.add_subplot(gs[0, 0])
+
+def _inference_header(fig, title: str, footnote: Optional[str] = None) -> None:
+    fig.text(0.018, 0.965, title, fontsize=13.0, color=_INK,
+             fontweight='bold', va='center')
+    fig.text(0.018, 0.028, footnote or _INFERENCE_FOOTNOTE,
+             fontsize=8.4, color=_INK_SOFT, va='center')
+
+
+def inference_points_figure(bundle: Dict[str, Any], title: Optional[str] = None,
+                            footnote: Optional[str] = None,
+                            dpi: int = 130) -> Figure:
+    """大图 1：crop 上的 GT / argmax / DARK / EPnP 重投影四层点。"""
+    gt_px = bundle['gt_px']
+    peak = bundle['peak']
+    refined = bundle['refined']
+    reproj = bundle['reproj']
+    pose = bundle['pose']
+    err_peak = bundle['err_peak']
+    err_dark = bundle['err_dark']
+
+    fig = Figure(figsize=(10.4, 10.8), dpi=dpi)
+    ax = fig.add_axes([0.06, 0.12, 0.88, 0.78])
     ax.set_axis_off()
-
-    # ---------- 左：四层标注 ----------
-    ax.imshow(hwc01(crop_img), interpolation='nearest')
-    ax.scatter(gt_px[:, 0], gt_px[:, 1], s=30, facecolors='none',
-               edgecolors=_GT, linewidths=1.3, zorder=5)
-    _point_labels(ax, gt_px, _GT)
-    ax.scatter(peak[:, 0], peak[:, 1], s=24, c=_PRED, marker='x',
-               linewidths=1.2, zorder=6)
+    ax.imshow(hwc01(bundle['crop']), interpolation='nearest')
+    ax.scatter(gt_px[:, 0], gt_px[:, 1], s=78, facecolors='none',
+               edgecolors=_GT, linewidths=1.8, zorder=5)
+    _point_labels(ax, gt_px, _GT, size=9.0, offset=(5.0, 4.0))
+    ax.scatter(peak[:, 0], peak[:, 1], s=62, c=_PRED, marker='x',
+               linewidths=1.7, zorder=6)
     if refined is not None:
-        ax.scatter(refined[:, 0], refined[:, 1], s=16, c=_REFINED, marker='+',
-                   linewidths=1.1, zorder=7)
+        ax.scatter(refined[:, 0], refined[:, 1], s=48, c=_REFINED, marker='+',
+                   linewidths=1.5, zorder=7)
     if reproj is not None:
-        ax.scatter(reproj[:, 0], reproj[:, 1], s=20, facecolors='none',
-                   edgecolors=_REPROJ, marker='^', linewidths=1.0, zorder=8)
+        ax.scatter(reproj[:, 0], reproj[:, 1], s=56, facecolors='none',
+                   edgecolors=_REPROJ, marker='^', linewidths=1.4, zorder=8)
     handles = [
         legend_line(_GT, 'o', 'GT (expected)'),
         legend_line(_PRED, 'x', 'argmax peak'),
         legend_line(_REFINED, '+', 'after UDP/DARK'),
         legend_line(_REPROJ, '^', 'EPnP reprojection'),
     ]
-    ax.legend(handles=handles, loc='upper left', bbox_to_anchor=(0.0, -0.02),
-              ncol=2, fontsize=7.0, frameon=False, handletextpad=0.3,
-              columnspacing=1.0, borderpad=0.2, labelspacing=0.35)
+    ax.legend(handles=handles, loc='upper left', bbox_to_anchor=(0.0, -0.015),
+              ncol=4, fontsize=9.0, frameon=False, handletextpad=0.35,
+              columnspacing=1.2, borderpad=0.2, labelspacing=0.35)
     ax.set_title('per-point reasoning (crop px, all 11 points kept)',
-                 fontsize=8.6, color=_INK, pad=5)
+                 fontsize=11.0, color=_INK, pad=8)
 
     summary = (f'peak  mean {np.nanmean(err_peak):.2f} / max {np.nanmax(err_peak):.2f} px\n'
                f'DARK  mean {np.nanmean(err_dark):.2f} px')
@@ -473,21 +509,38 @@ def inference_figure(cfg, crop_img, gt_px: np.ndarray, pred: Dict[str, Any],
         summary += f"\nE_q* {pose['Eq']:.2f} deg"
         if 'Et' in pose and np.isfinite(pose.get('Et', float('nan'))):
             summary += f"   E_t* {pose['Et']:.4f}"
-    ax.text(0.02, 0.98, summary, transform=ax.transAxes, va='top', fontsize=7.2,
+    ax.text(0.02, 0.98, summary, transform=ax.transAxes, va='top', fontsize=10.0,
             color=_INK, zorder=9, linespacing=1.4,
-            bbox=dict(fc='white', ec='#cbd5e1', lw=0.4, alpha=0.9,
-                      boxstyle='round,pad=0.35'))
+            bbox=dict(fc='white', ec='#cbd5e1', lw=0.5, alpha=0.92,
+                      boxstyle='round,pad=0.4'))
+    _inference_header(fig, title or 'inference detail · points', footnote)
+    return fig
 
-    # ---------- 中：11 个热图切片 ----------
-    gs_tiles = gs[0, 1].subgridspec(3, 4, wspace=0.12, hspace=0.30)
-    if heatmap is not None:
-        hm = np.asarray(heatmap, dtype=np.float32)
+
+def inference_heatmaps_figure(bundle: Dict[str, Any], title: Optional[str] = None,
+                              footnote: Optional[str] = None,
+                              dpi: int = 130) -> Figure:
+    """大图 2：11 个 argmax 周围 25×25 热图切片。"""
+    peak = bundle['peak']
+    refined = bundle['refined']
+    err_peak = bundle['err_peak']
+    hm = bundle['heatmap']
+    cfg = bundle['cfg']
+
+    fig = Figure(figsize=(14.2, 11.4), dpi=dpi)
+    gs = fig.add_gridspec(3, 4, left=0.03, right=0.985, top=0.88, bottom=0.07,
+                          wspace=0.10, hspace=0.28)
+    if hm is None:
+        fig.text(0.5, 0.5, 'heatmaps unavailable', ha='center', va='center',
+                 fontsize=12.0, color=_INK_SOFT)
+    else:
         step_x, step_y = _heatmap_scale(cfg, hm)
         idx = _peak_index(hm)
         pad = 12
-        for k in range(min(hm.shape[0], 12)):
+        n_tiles = min(int(hm.shape[0]), 12)
+        for k in range(n_tiles):
             row, col = divmod(k, 4)
-            tile = fig.add_subplot(gs_tiles[row, col])
+            tile = fig.add_subplot(gs[row, col])
             cx, cy = idx[k]
             y0, y1 = max(cy - pad, 0), min(cy + pad + 1, hm.shape[-2])
             x0, x1 = max(cx - pad, 0), min(cx + pad + 1, hm.shape[-1])
@@ -495,31 +548,38 @@ def inference_figure(cfg, crop_img, gt_px: np.ndarray, pred: Dict[str, Any],
             tile.imshow(patch, cmap='inferno', interpolation='nearest',
                         extent=(x0 * step_x, x1 * step_x, y1 * step_y, y0 * step_y),
                         aspect='equal')
-            tile.scatter([peak[k, 0]], [peak[k, 1]], s=26, c='#67e8f9',
-                         marker='x', linewidths=1.1, zorder=4)
+            _draw_crosses(tile, peak[k], _HM_MARK, size=90, lw=2.6)
             if refined is not None:
-                tile.scatter([refined[k, 0]], [refined[k, 1]], s=18, c='#f8fafc',
-                             marker='+', linewidths=1.0, zorder=5)
+                tile.scatter([refined[k, 0]], [refined[k, 1]], s=70, c='#f8fafc',
+                             marker='+', linewidths=2.2, zorder=6,
+                             edgecolors=_MARK_EDGE)
             tile.set_xticks([])
             tile.set_yticks([])
-            tile.set_title(f'k{k}   {err_peak[k]:.1f} px', fontsize=7.1,
-                           color=error_color(err_peak[k]), pad=2.5)
+            tile.set_title(f'k{k}   {err_peak[k]:.1f} px', fontsize=11.0,
+                           color=error_color(err_peak[k]), pad=4)
             for side in tile.spines.values():
-                side.set_linewidth(0.5)
+                side.set_linewidth(1.1)
                 side.set_edgecolor(error_color(err_peak[k]))
-        for k in range(min(hm.shape[0], 12), 12):
-            fig.add_subplot(gs_tiles[k // 4, k % 4]).set_axis_off()
-    if heatmap is not None:
-        note = fig.text(0.365, 0.878,
-                        'each tile: 25 x 25 patch around the argmax, '
-                        'x = integer peak, + = after DARK',
-                        fontsize=7.2, color=_INK_SOFT, ha='left', va='center')
-    else:
-        fig.text(0.42, 0.5, 'heatmaps unavailable', ha='center', va='center',
-                 fontsize=8.5, color=_INK_SOFT)
+        for k in range(n_tiles, 12):
+            fig.add_subplot(gs[k // 4, k % 4]).set_axis_off()
+        fig.text(0.03, 0.915,
+                 'each tile: 25 x 25 patch around the argmax, '
+                 'x = integer peak, + = after DARK',
+                 fontsize=9.4, color=_INK_SOFT, ha='left', va='center')
+    _inference_header(fig, title or 'inference detail · heatmaps', footnote)
+    return fig
 
-    # ---------- 右：逐点三段误差 ----------
-    ax_bar = fig.add_subplot(gs[0, 2])
+
+def inference_errors_figure(bundle: Dict[str, Any], title: Optional[str] = None,
+                            footnote: Optional[str] = None,
+                            dpi: int = 130) -> Figure:
+    """大图 3：逐点 peak / DARK / 重投影三段误差。"""
+    err_peak = bundle['err_peak']
+    err_dark = bundle['err_dark']
+    err_reproj = bundle['err_reproj']
+
+    fig = Figure(figsize=(11.6, 8.6), dpi=dpi)
+    ax_bar = fig.add_axes([0.10, 0.12, 0.84, 0.76])
     k = len(err_peak)
     ys = np.arange(k)
     h = 0.26
@@ -528,33 +588,46 @@ def inference_figure(cfg, crop_img, gt_px: np.ndarray, pred: Dict[str, Any],
     ax_bar.barh(ys + h, err_reproj, height=h, color=_REPROJ,
                 label='EPnP reprojection')
     ax_bar.set_yticks(ys)
-    ax_bar.set_yticklabels([f'k{i}' for i in range(k)], fontsize=7.0)
+    ax_bar.set_yticklabels([f'k{i}' for i in range(k)], fontsize=11.0)
     ax_bar.invert_yaxis()
-    ax_bar.tick_params(axis='x', labelsize=7.0, length=2)
-    ax_bar.set_xlabel('error in crop pixels', fontsize=7.8, color=_INK_SOFT)
+    ax_bar.tick_params(axis='x', labelsize=10.0, length=3)
+    ax_bar.set_xlabel('error in crop pixels', fontsize=11.0, color=_INK_SOFT)
     for knot in _ERR_KNOTS:
-        ax_bar.axvline(knot, color='#94a3b8', linewidth=0.6, linestyle=(0, (3, 3)))
-    ax_bar.grid(axis='x', color='#e2e8f0', linewidth=0.6, alpha=0.8)
+        ax_bar.axvline(knot, color='#94a3b8', linewidth=0.9, linestyle=(0, (3, 3)))
+    ax_bar.grid(axis='x', color='#e2e8f0', linewidth=0.8, alpha=0.8)
     ax_bar.set_axisbelow(True)
     for side in ('top', 'right'):
         ax_bar.spines[side].set_visible(False)
-    ax_bar.legend(fontsize=6.9, frameon=False, loc='lower right')
+    ax_bar.legend(fontsize=10.0, frameon=False, loc='lower right')
     ax_bar.set_title('per-point error: localisation vs reprojection',
-                     fontsize=8.6, color=_INK, pad=5)
-
-    fig.text(0.008, 0.955, title or 'inference detail', fontsize=10.5,
-             color=_INK, fontweight='bold', va='center')
-    fig.text(0.62, 0.030,
-             footnote or ('strict spnv3: every heatmap peak, UDP/DARK sub-pixel, '
-                          'plain EPnP on all 11 points, no filtering, no RANSAC'),
-             fontsize=7.2, color=_INK_SOFT, va='center')
+                     fontsize=11.0, color=_INK, pad=8)
+    _inference_header(fig, title or 'inference detail · errors', footnote)
     return fig
 
 
+def inference_figures(cfg, crop_img, gt_px: np.ndarray, pred: Dict[str, Any],
+                      heatmap=None, title: Optional[str] = None,
+                      footnote: Optional[str] = None,
+                      dpi: int = 130) -> List[Tuple[str, Figure]]:
+    """推理细节拆成三张大图：四层点、热图切片、逐点误差。"""
+    bundle = _inference_bundle(cfg, crop_img, gt_px, pred, heatmap=heatmap)
+    base = title or 'inference detail'
+    return [
+        ('pipeline/inference/points',
+         inference_points_figure(bundle, title=f'{base} · points',
+                                 footnote=footnote, dpi=dpi)),
+        ('pipeline/inference/heatmaps',
+         inference_heatmaps_figure(bundle, title=f'{base} · heatmaps',
+                                   footnote=footnote, dpi=dpi)),
+        ('pipeline/inference/errors',
+         inference_errors_figure(bundle, title=f'{base} · errors',
+                                 footnote=footnote, dpi=dpi)),
+    ]
+
+
 def write_inference(writer, cfg, logger, images, targets,
-                    pred: Optional[Dict[str, Any]] = None, step: int = 0,
-                    tag: str = 'pipeline/inference') -> bool:
-    """写推理细节面板（与 pipeline 用同一张样本）。"""
+                    pred: Optional[Dict[str, Any]] = None, step: int = 0) -> bool:
+    """写三张推理细节大图（与 pipeline 用同一张样本）。"""
     if pred is None or pred.get('pose') is None:
         return False
     try:
@@ -562,13 +635,17 @@ def write_inference(writer, cfg, logger, images, targets,
         title = 'inference detail'
         if 'imgpath' in targets:
             title = f'inference detail on {short_name(targets["imgpath"][0])} (epoch {step})'
-        fig = inference_figure(cfg, images[0], gt_px, pred,
-                               heatmap=pred['heatmaps'][0], title=title)
+        figures = inference_figures(cfg, images[0], gt_px, pred,
+                                    heatmap=pred['heatmaps'][0], title=title)
     except Exception as exc:  # noqa: BLE001
         if logger is not None:
             logger.warning(f'TensorBoard inference figure skipped: {exc}')
         return False
-    return safe_write(logger, tag, writer.add_figure, tag, fig, step)
+    ok = True
+    for tag, fig in figures:
+        if not safe_write(logger, tag, writer.add_figure, tag, fig, step):
+            ok = False
+    return ok
 
 
 # ---------------------------------------------------------------------------
@@ -627,8 +704,9 @@ def metrics_guide_text() -> str:
         '',
         '**图像**　默认关闭（`TRAIN.TB_IMAGES False`），只保留标量曲线用于训练监督；需要时再显式打开。'
         '打开后 `pipeline/stages` 把同一张验证样本按 原图→GT 裁剪→448 输入→11 张热图→峰值与 EPnP '
-        '四级画在一起；`pipeline/inference` 拆到逐点：11 个热图切片、argmax/DARK 后/重投影三段误差、'
-        '逐点误差条形图；`viz/augment_stages` 是同一张图的增强各阶段；`viz/val/sampleNN` 是固定验证样本'
+        '四级画在一起；`pipeline/inference/points`、`pipeline/inference/heatmaps`、'
+        '`pipeline/inference/errors` 分别是四层点、11 个热图切片、逐点三段误差；'
+        '`viz/augment_stages` 是同一张图的增强各阶段；`viz/val/sampleNN` 是固定验证样本'
         '随 epoch 的预测演变（拖动 step 查看）；`viz/final/sampleNN` 是上报权重补的最终帧。'
         '全部只来自合成验证集，不读取任何 HIL 图像。',
     ])
@@ -831,9 +909,47 @@ def _draw_points(ax, keypoints, color, marker, label=None, size=30, connect=None
             ax.plot([x0, x1], [y0, y1], color=color, linewidth=0.6, alpha=0.7, zorder=3)
 
 
+def _draw_gt_rings(ax, keypoints, label=None, size=52):
+    """GT 用空心青圈加黑边，和实心误差叉号分开。"""
+    if keypoints is None:
+        return
+    kp = np.asarray(keypoints, dtype=np.float64).reshape(-1, 2)
+    ax.scatter(kp[:, 0], kp[:, 1], s=size + 16, facecolors='none',
+               edgecolors=_MARK_EDGE, linewidths=2.8, marker='o', zorder=5)
+    ax.scatter(kp[:, 0], kp[:, 1], s=size, facecolors='none',
+               edgecolors=_GT, linewidths=1.9, marker='o', label=label, zorder=6)
+
+
+def _draw_crosses(ax, keypoints, colours, label=None, size=64, lw=2.6):
+    """解码叉号加粗，并先垫一层黑边，暗底和亮底都能看见。"""
+    if keypoints is None:
+        return
+    kp = np.asarray(keypoints, dtype=np.float64).reshape(-1, 2)
+    if isinstance(colours, str):
+        colours = [colours] * len(kp)
+    ax.scatter(kp[:, 0], kp[:, 1], s=size, c=_MARK_EDGE, marker='x',
+               linewidths=lw + 1.5, zorder=6)
+    ax.scatter(kp[:, 0], kp[:, 1], s=size, c=list(colours), marker='x',
+               linewidths=lw, zorder=7, label=label)
+
+
+def crop_px_to_heatmap(points, crop_size, heatmap_size, udp: bool = True) -> np.ndarray:
+    """crop 像素 → 热图像素，和 ``heatmap_to_input_pixel`` 互逆。"""
+    pts = np.asarray(points, dtype=np.float64).reshape(-1, 2)
+    in_w, in_h = float(crop_size[0]), float(crop_size[1])
+    hm_w, hm_h = float(heatmap_size[0]), float(heatmap_size[1])
+    if udp:
+        x = pts[:, 0] * (hm_w - 1.0) / max(in_w - 1.0, 1.0)
+        y = pts[:, 1] * (hm_h - 1.0) / max(in_h - 1.0, 1.0)
+    else:
+        x = pts[:, 0] / max(in_w, 1.0) * hm_w
+        y = pts[:, 1] / max(in_h, 1.0) * hm_h
+    return np.stack((x, y), axis=-1)
+
+
 def render_prediction(image, gt_kp=None, pred_kp=None, heatmap=None,
                       title: Optional[str] = None, footnote: Optional[str] = None,
-                      colour=None, dpi: int = 110) -> Figure:
+                      colour=None, dpi: int = 110, udp: bool = True) -> Figure:
     """单帧：输入 crop + GT/解码点（crop 像素）；给了 heatmap 时右侧补最大投影图。
 
     ``colour`` 是每个点的误差，用来按分级着色；不传时统一用预测色。
@@ -845,7 +961,7 @@ def render_prediction(image, gt_kp=None, pred_kp=None, heatmap=None,
     ax = fig.add_subplot(1, ncols, 1)
     ax.imshow(img, interpolation='nearest')
     ax.set_axis_off()
-    _draw_points(ax, gt_kp, _GT, 'o', 'GT', size=36)
+    _draw_gt_rings(ax, gt_kp, label='GT', size=52)
     if pred_kp is not None:
         pts = np.asarray(pred_kp, dtype=np.float64).reshape(-1, 2)
         colours = ([error_color(float(e)) for e in colour] if colour is not None
@@ -853,11 +969,10 @@ def render_prediction(image, gt_kp=None, pred_kp=None, heatmap=None,
         if gt_kp is not None:
             gt = np.asarray(gt_kp, dtype=np.float64).reshape(-1, 2)
             for (gx, gy), (px, py), c in zip(gt, pts, colours):
-                ax.plot([gx, px], [gy, py], color=c, linewidth=0.9, alpha=0.95,
+                ax.plot([gx, px], [gy, py], color=c, linewidth=1.2, alpha=0.95,
                         zorder=3)
-        ax.scatter(pts[:, 0], pts[:, 1], s=34, c=colours, marker='x',
-                   linewidths=1.2, zorder=4, label='decoded')
-        _point_labels(ax, pts, 'white', offset=(3.5, -9.5))
+        _draw_crosses(ax, pts, colours, label='decoded', size=70, lw=2.6)
+        _point_labels(ax, pts, 'white', offset=(7.0, -11.0))
     if gt_kp is not None:
         ax.legend(loc='lower right', fontsize=6.4, framealpha=0.5,
                   handletextpad=0.3)
@@ -871,7 +986,13 @@ def render_prediction(image, gt_kp=None, pred_kp=None, heatmap=None,
         im = ax2.imshow(hm, cmap='inferno', interpolation='nearest')
         ax2.set_axis_off()
         ax2.set_title('heatmap: max over 11 channels', fontsize=7.6, color=_INK_SOFT)
-        _draw_points(ax2, pred_kp, '#67e8f9', 'x', size=26)
+        if pred_kp is not None:
+            hm_pts = crop_px_to_heatmap(
+                pred_kp, (img.shape[1], img.shape[0]), (hm.shape[1], hm.shape[0]),
+                udp=udp)
+            _draw_crosses(ax2, hm_pts, _HM_MARK, size=58, lw=2.5)
+        ax2.set_xlim(-0.5, hm.shape[1] - 0.5)
+        ax2.set_ylim(hm.shape[0] - 0.5, -0.5)
         cbar = fig.colorbar(im, ax=ax2, fraction=0.046, pad=0.02)
         cbar.ax.tick_params(labelsize=5.5, length=1.5)
         cbar.outline.set_linewidth(0.4)
@@ -1082,9 +1203,9 @@ def prediction_figures(pred: Dict[str, Any], images, keypoints, titles,
         gt = keypoints_to_pixels(keypoints[k], cfg.DATASET.INPUT_SIZE)
         point = refined[k] if refined[k] is not None else peaks[k]
         err = np.linalg.norm(point - gt, axis=1)
-        note = (f'green o = GT keypoint (crop px)   coloured x = decoded point '
+        note = (f'cyan o = GT keypoint (crop px)   coloured x = decoded point '
                 f'(green <= {_ERR_KNOTS[0]:.0f} px, amber <= {_ERR_KNOTS[1]:.0f} px, red beyond)   '
-                f'right: max over 11 heatmap channels')
+                f'right: max over 11 heatmap channels, yellow x = decoded point')
         title = (f'{short_name(titles[k])}  ·  epoch {step}  ·  '
                  f'mean err {err.mean():.1f} px (max {err.max():.1f}, '
                  f'> {_ERR_KNOTS[1]:.0f} px: {int((err > _ERR_KNOTS[1]).sum())}/11)')
@@ -1093,7 +1214,8 @@ def prediction_figures(pred: Dict[str, Any], images, keypoints, titles,
             title += f'  ·  E_q* {pose["Eq"]:.2f} deg'
         fig = render_prediction(images[k], gt_kp=gt, pred_kp=point,
                                 heatmap=pred['heatmaps'][k], title=title,
-                                footnote=note, colour=err)
+                                footnote=note, colour=err,
+                                udp=bool(cfg.DATASET.UDP))
         out.append((f'viz/val/sample{k:02d}', fig))
     return out
 

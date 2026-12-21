@@ -78,5 +78,5 @@ evidence_level: primary
 - ❌ 任何 first/novel/SOTA claim（未系统检索）。
 - ❌ 全图系统/on-orbit/跨目标（Protocol C/SHIRT/第二目标未完成）。
 - ❌ `E_t*` 是独立 full-image translation 指标。
-- ❌ MiDGeom-H 的“多深度互补收益”已确立或两域同时显著改善（仅 seed 2025 单模型探索；Lightbox `E_q*` 相对 B 略高、synthetic 略退；未做 paired bootstrap / 多 seed 确认）。
-- ❌ 仅凭 MiDGeom-H/I 的 seed 2025 结果锁定方法或正式关闭多深度/其他 MidGeom 方向。
+- ❌ MiDGeom-H 已在两域同时稳定改善（H 三 seed：Sunlamp `E_q*` 逐 seed 均优于同 seed B；Lightbox 仅 seed 2026 改善，三 seed 均值与 `fail30` 略差于 B；未做 paired bootstrap）。
+- ❌ 仅凭 MiDGeom-H 三 seed 或 H/I seed 2025 结果锁定方法或正式关闭多深度/其他 MidGeom 方向。H vs I 同容量对照仍只有 seed 2025。

@@ -39,7 +39,9 @@ evidence_level: summary
 ## 2. TensorBoard panels（可重生成）
 
 - `pipeline/stages`：同一样本 原图（GT 点+框+1.2×裁剪+放大窗）→448→11 heatmaps→UDP peaks+EPnP。
-- `pipeline/inference`：GT/argmax/DARK/EPnP reprojection 四层点、11 heatmap 25×25 patches、per-point 三段误差。
+- `pipeline/inference/points`：GT/argmax/DARK/EPnP reprojection 四层点。
+- `pipeline/inference/heatmaps`：11 heatmap 25×25 patches。
+- `pipeline/inference/errors`：per-point 三段误差。
 - `viz/augment_stages`：RC_mix→CAE→style→Table-1→normalization。
 - `viz/val/sampleNN`：fixed val samples across epochs；`viz/final/sampleNN`：final weight step0（由 `tb_annotate.py` 写）。
 - `panel/metrics_guide`、`panel/run_summary`、HPARAMS、`ref/*` annotations。
