@@ -6,7 +6,7 @@ type: note
 status: active
 language: zh
 created: 2026-12-18
-updated: 2026-12-19
+updated: 2026-12-22
 audience: [human, agent]
 tags: [model-comparison, SPNv3-S, SPNv3-M, SPNv3-B, Church-Nikolian, PRG-GDRNet, comparable-protocol]
 sources:
@@ -33,7 +33,7 @@ evidence_level: primary
 | SPNv3-S (paper Table 8) | 22.7M | 3.044° | 4.371° | 0.069 | 0.097 | GT RoI star values；三次 single-model training mean |
 | SPNv3-M (paper Table 8) | 39.6M | 2.595° | 4.158° | missing | missing | 不同 scale |
 | SPNv3-B (paper Table 8) | 86.3M | 2.183° | 3.612° | missing | missing | 不同 scale |
-| **zznet-S-baseline（3-seed）** | **22.725M** | **3.088 ± 0.106°** | **4.062 ± 0.090°** | 0.0715 ± 0.0029 | 0.0916 ± 0.0003 | frozen control；vs paper +1.44% / −7.1% |
+| **zznet-S-baseline（3-seed, ddof=0）** | **22.725M** | **3.088 ± 0.106°** | **4.062 ± 0.090°** | 0.0715 ± 0.0029 | 0.0916 ± 0.0003 | frozen control；vs paper +1.44% / −7.1%（`ddof=1`：`E_q*` ±0.130° / ±0.110°） |
 | zznet_baseline（B 线, ViT-B/16） | ~86M | 2.654°（eR） | 3.645°（eR） | 0.06139（final_pose） | 0.08228（final_pose） | historical；`model_best`；不与 S 线混表 |
 | **zznet_v1.1（3-seed mean）** | 22.725M | **2.9423 ± 0.1173°** | **3.9679 ± 0.1719°** | 0.06709 ± 0.00246 | 0.08982 ± 0.00478 | frozen baseline + noflip + shift |
 | **D2-B / v1.9（3-seed mean）** | 22.725M | **2.860 ± 0.043°** | **3.425 ± 0.040°** | 0.06666 | 0.07721 | surface local exposure；待 lock；Sunlamp 稳健、Lightbox CI 含 0 |

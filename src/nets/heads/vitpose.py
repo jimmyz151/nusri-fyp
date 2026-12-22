@@ -103,6 +103,13 @@ class ViTPoseHead(nn.Module):
                         'teacher_heatmap target is missing; K1 distillation '
                         'requires the frozen teacher heatmap')
                 loss = self.loss(heatmap, targets[self.target_key], teacher)
+            elif getattr(self.loss, 'uses_keypoints', False):
+                if 'keypoints' not in targets:
+                    raise KeyError(
+                        'keypoints target is missing; the Joint-Q loss needs '
+                        'the normalized crop keypoints from the data adapter')
+                loss = self.loss(heatmap, targets[self.target_key],
+                                 targets['keypoints'])
             else:
                 loss = self.loss(heatmap, targets[self.target_key])
             loss_item = {self.loss_tag: loss.detach()}

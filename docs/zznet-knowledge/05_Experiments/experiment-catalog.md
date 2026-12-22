@@ -6,7 +6,7 @@ type: catalog
 status: active
 language: zh
 created: 2026-12-18
-updated: 2026-12-19
+updated: 2026-12-22
 audience: [human, agent]
 tags: [catalog, experiments, metrics, probes, legacy]
 sources:
@@ -24,7 +24,7 @@ evidence_level: primary
 
 列顺序：lightbox / sunlamp / synthetic。
 
-## zznet-S 主线（冻结基线、方法臂、三 seed 确认）（`experiments/baseline_s/`，19 条）
+## zznet-S 主线（冻结基线、方法臂、三 seed 确认）（`experiments/baseline_s/`，35 条）
 
 | EXP_NAME | 日期 | lightbox | sunlamp | synthetic | 结论 / 状态 |
 | --- | --- | --- | --- | --- | --- |
@@ -47,6 +47,22 @@ evidence_level: primary
 | `zznet-S_baseline_v1_noflip_shift_261213_seed2026` | 2026-12-16 10:11–16:05 训练，16:44–16:58 测试 | 3.046 / 0.0692 / 0.82% | 3.964 / 0.0897 / 1.36% | 0.576 / 0.0139 / 0.03% | 相对同 seed 冻结基线：lightbox E_q* +0.0909°（退化）、sunlamp −0.0447°、synthetic −0.0206°；F30 55/38/4 对 62/39/3。 |
 | `zznet-S_baseline_v1_noflip_shift_261213_seed2027` | 2026-12-16 10:11–16:05 训练，16:44–16:59 测试 | 2.966 / 0.0676 / 0.89% | 4.142 / 0.0947 / 1.29% | 0.578 / 0.0140 / 0.03% | 相对同 seed 冻结基线：lightbox E_q* −0.2495°、sunlamp +0.1536°（退化）、synthetic −0.0205°；F30 60/36/4 对 64/39/3。 |
 | `zznet-S_baseline_v1_shift_261213_seed2025` | 2026-12-14 19:59 ~ 2026-12-15 01:44 | 2.962 / 0.0692 / 0.82% | 3.957 / 0.0923 / 1.25% | 0.604 / 0.0145 / 0.04% | 同 seed 对照（B0 seed 2025）：lightbox E_q* 3.0934 → 2.9617（−4.3%），sunlamp 4.1879 → 3.9568（−5.5%）；F30 69→55、42→35... |
+| `zznet-S_baseline_v1.9_midgeom_fixed_261219_seed2025` | 2026-12-19 | 2.834 / 0.0656 / 0.82% | 3.451 / 0.0772 / 1.00% | 0.586 / 0.0141 / 0.04% | MidGeom-A（fixed 方向同容量对照）：相对同 seed v1.9 无跨域收益（F30 55/28/5）；仅 seed 2025，不补多 seed。 |
+| `zznet-S_baseline_v1.9_midgeom_camera_261219_seed2025` | 2026-12-19 | 2.723 / 0.0635 / 0.77% | 3.484 / 0.0784 / 0.93% | 0.585 / 0.0140 / 0.03% | MidGeom-B（`zznet_v2`，seed 2025）：三 seed 之一；相对 v1.9 LB 改善、SL 略退；三 seed 均值 LB 2.744 ± 0.023° / SL 3.403 ± 0.085°（ddof=1）。 |
+| `zznet-S_baseline_v1.9_midgeom_camera_261219_seed2026` | 2026-12-19 | 2.741 / 0.0641 / 0.67% | 3.413 / 0.0799 / 0.90% | 0.598 / 0.0143 / 0.03% | MidGeom-B（`zznet_v2`，seed 2026）：三 seed 确认之一；LB E_q* 同 seed v1.9 −0.1466°。 |
+| `zznet-S_baseline_v1.9_midgeom_camera_261219_seed2027` | 2026-12-19 | 2.769 / 0.0656 / 0.70% | 3.314 / 0.0756 / 0.82% | 0.607 / 0.0146 / 0.04% | MidGeom-B（`zznet_v2`，seed 2027）：三 seed 确认之一；SL E_q* 同 seed v1.9 −0.1403°。 |
+| `zznet-S_baseline_v2_midgeom_c_261220_seed2025` | 2026-12-20 | 2.862 / 0.0679 / 0.83% | 3.377 / 0.0783 / 0.75% | 0.604 / 0.0145 / 0.03% | MiDGeom-C（B + spatially weighted direction loss）：相对 B SL −0.107°、LB +0.139°，方向不一致；单 seed 探索。 |
+| `zznet-S_baseline_v2_midgeom_d_261220_seed2025` | 2026-12-20 | 2.866 / 0.0707 / 0.89% | 3.404 / 0.0766 / 0.86% | 0.585 / 0.0141 / 0.03% | MiDGeom-D（B + viewpoint-aligned direction）：相对 B SL −0.080°、LB +0.143°，方向不一致；单 seed 探索。 |
+| `zznet-S_baseline_v2_midgeom_f_261220_seed2025` | 2026-12-20 | 2.701 / 0.0645 / 0.82% | 3.508 / 0.0790 / 1.15% | 0.612 / 0.0148 / 0.03% | MiDGeom-F（balanced 12 层共享 head）：仅 LB E_q* −0.023°，SL +0.025° 且 fail30 26→32；单 seed 探索。 |
+| `zznet-S_baseline_v2_midgeom_g_261220_seed2025` | 2026-12-20 | 2.796 / 0.0645 / 0.82% | 3.457 / 0.0783 / 0.86% | 0.616 / 0.0147 / 0.04% | MiDGeom-G（12 层可学习融合）：仅 SL E_q* −0.027°，LB +0.073°，融合权重向 Block 12 集中；单 seed 探索。 |
+| `zznet-S_baseline_v2_midgeom_h_261220_seed2025` | 2026-12-21 | 2.740 / 0.0631 / 0.74% | 3.261 / 0.0748 / 0.68% | 0.596 / 0.0143 / 0.04% | MiDGeom-H（12 层独立投影）：相对 B SL E_q* −0.223°、F30 26→19；三 seed 确认之一。 |
+| `zznet-S_baseline_v2_midgeom_h_261220_seed2026` | 2026-12-21 | 2.723 / 0.0684 / 0.73% | 3.376 / 0.0752 / 0.86% | 0.595 / 0.0144 / 0.03% | MiDGeom-H（seed 2026）：三 seed 确认之一；SL 优于同 seed B，LB 仅本 seed E_q* 改善。 |
+| `zznet-S_baseline_v2_midgeom_h_261220_seed2027` | 2026-12-21 | 2.815 / 0.0651 / 0.82% | 3.261 / 0.0742 / 0.75% | 0.608 / 0.0147 / 0.05% | MiDGeom-H（seed 2027）：三 seed 确认之一；三 seed 均值 LB 2.759 ± 0.049° / SL 3.299 ± 0.067°（ddof=1）。 |
+| `zznet-S_baseline_v2_midgeom_i_261220_seed2025` | 2026-12-21 | 2.891 / 0.0672 / 0.85% | 3.613 / 0.0807 / 0.86% | 0.605 / 0.0146 / 0.03% | MiDGeom-I（Block 12 同容量最深对照）：H 三域 E_q* 均优于 I；单 seed 探索。 |
+| `zznet-S_baseline_v2_midgeom_m_261221_seed2025` | 2026-12-21/22 | 2.784 / 0.0650 / 0.76% | 3.730 / 0.0830 / 1.15% | 0.619 / 0.0149 / 0.03% | MiDGeom-M（mean+delta projection）：相对 H 三域 E_q* 均退化（+0.045/+0.469/+0.023°）；单 seed 探索，negative。 |
+| `zznet-S_baseline_v2_midgeom_n_261221_seed2025` | 2026-12-21/22 | 2.839 / 0.0656 / 0.79% | 3.456 / 0.0793 / 0.97% | 0.615 / 0.0149 / 0.03% | MiDGeom-N（grad projection）：相对 H 三域 E_q* 均退化（+0.100/+0.195/+0.019°）；单 seed 探索，negative。 |
+| `zznet-S_baseline_v2_midgeom_o_261222_seed2025` | 2026-12-22 | 2.992 / 0.0688 / 0.86% | 3.475 / 0.0815 / 0.82% | 0.592 / 0.0144 / 0.03% | MiDGeom-O（global outer-product）：相对 H 两真实域全指标退化、仅 SY 略好；单 seed 探索，negative。 |
+| `zznet-S_baseline_v3_dense_p_261222_seed2025` | 2026-12-22 | 7.721 / 0.1699 / 4.23% | 10.731 / 0.2310 / 6.09% | 4.696 / 0.1118 / 2.73% | dense P（单图表面碎片对应 + `dense_pnp` 扩展）：相对同 seed H 三域大幅退化，reject 18/14/71，coverage 0.994–0.997；negative。 |
 
 ## 历史 B 线（ViT-B/16）（`experiments/baseline_b/`，1 条）
 
@@ -135,7 +151,7 @@ evidence_level: primary
 
 ## 计数说明
 
-- `baseline_s` 19 条含：冻结基线 1 + `zznet_v1.1` 三 seed（含 seed 2025 的 noflip_shift）3 + Stage 3 其余单变量/强对照 5（noflip/keep/shift/attw/attw12）+ Stage 4 臂 10（C1/C2、N2、N3、K1×2、D2-A、D2-B×3）。
+- `baseline_s` 35 条含：冻结基线 1 + `zznet_v1.1` 三 seed（含 seed 2025 的 noflip_shift）3 + Stage 3 其余单变量/强对照 5（noflip/keep/shift/attw/attw12）+ Stage 4 臂 26（C1/C2、N2、N3、K1×2、D2-A、D2-B×3、MidGeom A×1、B×3、C/D、F/G、H×3、I、M/N、O、dense P）。
 - `baseline_b` 目录下仅保留 `zznet_baseline` 之一条；14 个历史单变量对照记录在 `configs/archive/baseline_b/`、历史 review 与结果表中，具体见 `10_Archive/history/`。
 - `legacy_spnv3` 13 条中 `v4.3_N`、`v4.4_eps` 无 `metrics.csv`（未训练/未测），保留 notes 作为负/未完成记录。
 - `line_keypoints` 22 条中部分只有 `metrics.csv`（notes 在旧文档/本知识库汇总），`v9.2_dinos16` 无结果（source dir cleaned before merge）。

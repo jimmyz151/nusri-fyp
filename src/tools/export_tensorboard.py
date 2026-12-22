@@ -32,6 +32,21 @@ KEY_TAGS = {
     'train/hmap',
     'train/hmap_gt',
     'train/hmap_kd',
+    'train/r_main',
+    'train/r_pair',
+    'train/r_assign',
+    'train/r_pair_weighted',
+    'train/r_assign_weighted',
+    'train/r_valid_pairs',
+    'train/r_empty_pool_ratio',
+    'train/r_assign_entropy',
+    'train/q_mse',
+    'train/q_joint',
+    'train/q_joint_weighted',
+    'train/q_active_points',
+    'train/q_valid_points',
+    'train/q_multi_rate',
+    'train/q_joint_over_mse',
     'train/dense',
     'train/dense_fg',
     'train/dense_frag',
@@ -197,6 +212,14 @@ def parse_log(fp: str) -> List[Dict[str, Any]]:
             for key, value in re.findall(
                     rf'\|\s*(geom_[A-Za-z0-9_]+)\s+({NUM})', raw):
                 pending['train_' + key] = _f(value)
+            # R pair head loss/components from the epoch summary line.
+            for key, value in re.findall(
+                    rf'\|\s*(r_[A-Za-z0-9_]+)\s+({NUM})', raw):
+                pending['train_' + key] = _f(value)
+            # Joint-Q per-epoch components (q_*).
+            for key, value in re.findall(
+                    rf'\|\s*(q_[A-Za-z0-9_]+)\s+({NUM})', raw):
+                pending['train_' + key] = _f(value)
             mm = re.search(rf'({NUM})\s*ms/batch', raw)
             if mm:
                 pending['train_ms'] = _f(mm.group(1))
@@ -322,9 +345,16 @@ def export(exp: str) -> bool:
     for r in rows:
         step = r['epoch']
         for k in ('train_hmap', 'train_cls', 'train_box', 'train_pose', 'train_seg',
+                  'train_q_mse', 'train_q_joint', 'train_q_joint_weighted',
+                  'train_q_active_points', 'train_q_valid_points',
+                  'train_q_multi_rate', 'train_q_joint_over_mse',
                   'train_geom_dir', 'train_geom_pos', 'train_geom_ori',
                   'train_geom_global', 'train_geom_global_weighted',
                   'train_geom_ori_mixed', 'train_geom_net_delta',
+                  'train_r_main', 'train_r_pair', 'train_r_assign',
+                  'train_r_pair_weighted', 'train_r_assign_weighted',
+                  'train_r_valid_pairs', 'train_r_empty_pool_ratio',
+                  'train_r_assign_entropy',
                   'val_heat_eR', 'val_effi_eT', 'val_final', 'lr', 'train_ms'):
             v = r.get(k)
             if isinstance(v, (int, float)):

@@ -6,7 +6,7 @@ type: note
 status: active
 language: zh
 created: 2026-12-18
-updated: 2026-12-19
+updated: 2026-12-22
 audience: [human, agent]
 tags: [zznet-S, baseline, zznet_v1.1, noflip, shift, D2-B, C1, C2, N2, N3, K1, attw]
 sources:
@@ -46,6 +46,8 @@ evidence_level: primary
 | Weight | `model_final.pth.tar`（第 30 轮） |
 
 ### 三 seed 复现结果（`model_final`，strict spnv3，reject 0）
+
+> std 口径为旧表 `ddof=0`（与 `experiments/baseline_s/zznet-S_baseline_v1_261213/notes.md` 一致）；`ddof=1` 重算：`E_q*` LB 0.130° / SL 0.110°，`E_pose*` LB 0.0035 / SL 0.0004。后续 v1.1 / D2-B / `zznet_v2` 表均为 `ddof=1`。
 
 | Domain | n | `E_q*` [deg] | `E_t*` | `E_pose*` | `fail30` | median |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -107,6 +109,11 @@ evidence_level: primary
 | D2-A / v1.8 `d2a` | random-region local exposure | 3.1912° | 3.3857° | 0.6459° | 66/34/5 | 无多 seed；仅辅助诊断 |
 | **D2-B / v1.9 `d2b`** | surface-aligned local exposure | **2.860 ± 0.043°**（3s） | **3.425 ± 0.040°**（3s） | 0.607 ± 0.014°（3s） | 160/75/13 pooled（0.791%/0.896%/0.036%） | 3-seed confirmed，v2 parent recipe |
 | **MidGeom-B / v1.9 `midgeom_camera` = `zznet_v2`** | Block 10 3D direction middle supervision (training only) | **2.7444 ± 0.0232°**（3s） | **3.4035 ± 0.0854°**（3s） | 0.5969 ± 0.0112°（3s） | 144/74/13 pooled（0.712%/0.884%/0.036%） | 当前方法线配方（2026-12-19 更新；未正式 lock） |
+| MiDGeom-A / v1.9 `midgeom_fixed` | fixed-direction same-capacity control | 2.8336°（1s） | 3.4509°（1s） | 0.5864°（1s） | 55/28/5 | seed 2025 对照；未见跨域收益 |
+| MiDGeom-F / v2 `midgeom_f` | balanced 12-layer shared head | 2.7005°（1s） | 3.5085°（1s） | 0.6117°（1s） | 55/32/4 | seed 2025 探索；仅 LB `E_q*` 略优 |
+| MiDGeom-G / v2 `midgeom_g` | learnable 12-layer fusion | 2.7960°（1s） | 3.4567°（1s） | 0.6162°（1s） | 55/24/5 | seed 2025 探索；仅 SL `E_q*` 略优 |
+| **MiDGeom-H / v2 `midgeom_h`** | 12-layer independent projection | **2.759 ± 0.049°**（3s） | **3.299 ± 0.067°**（3s） | 0.600 ± 0.007°（3s） | 154/64/14 pooled（0.762%/0.764%/0.039%） | 3-seed confirmed；SL 三 seed 均改善、LB 均值略差于 B；未 lock |
+| MiDGeom-I / v2 `midgeom_i` | Block-12 same-capacity projection control | 2.8907°（1s） | 3.6129°（1s） | 0.6054°（1s） | 57/24/4 | seed 2025 探索；H 三域 `E_q*` 均优于 I |
 | MiDGeom-C / v2 `midgeom_c` | B + spatially weighted direction loss | 2.8618°（1s） | 3.3773°（1s） | 0.6043°（1s） | 56/21/3 | seed 2025 探索；SL 改善、LB 退化 |
 | MiDGeom-D / v2 `midgeom_d` | B + viewpoint-aligned direction | 2.8664°（1s） | 3.4044°（1s） | 0.5852°（1s） | 60/24/3 | seed 2025 探索；SL 改善、LB 退化 |
 | MiDGeom-M / v2 `midgeom_m` | H + 全层平均与相邻层增量分解输入 | 2.7845°（1s） | 3.7302°（1s） | 0.6193°（1s） | 51/32/4 | seed 2025 探索；相对 H 三域退化 |
@@ -124,6 +131,7 @@ evidence_level: primary
 - **D2-A**：两套压力集改善（辅助诊断），但干净合成/Lightbox 退化、`edge_angle>=85°` 期望未达；无多 seed。
 - **D2-B**：三 seed 确认见 `00_Index/current-state.md`；Sunlamp 逐 seed 配对 CI 均不含 0，Lightbox CI 含 0，synthetic 退化 +5.1%，压力集退化；HIL 已成为开发域；2026-12-18 用户暂缓锁定。
 - **MidGeom-B / `zznet_v2`**：基于 D2-B + Block 10 训练专用 3D 方向辅助头（A=fixed 仅 seed 2025 对照，未见跨域收益）；B 三 seed 均完成三域测试，Lightbox E_q* 逐 seed 改善、Sunlamp 均值略降但逐 seed 方向不一致、E_pose* 均值略高；推理参数/FLOPs 不变，latency missing；2026-12-19 用户确认更新为当前方法线配方。
+- **MiDGeom-A/F/G/H/I**：A（fixed，seed 2025）相对 B 未见跨域收益；F/G（seed 2025）分别仅 LB / SL 的 `E_q*` 略优，另一域与 fail30 未优于 B；H 三 seed Sunlamp 三 seed 均改善（3.299° vs B 3.403°，fail30 64 vs 74），Lightbox 仅 seed 2026 改善（均值 2.759° vs 2.744°，fail30 154 vs 144）；H 三域 `E_q*` 均优于同容量最深对照 I（仅 seed 2025）；未做 paired bootstrap，不自动锁定或关闭。成本见 `00_Index/current-state.md` 与 `06_Hypotheses/middle-geometry-supervision.md`。
 - **MiDGeom-C / D（v2，seed 2025）**：基于 MidGeom-B，C 改 spatially weighted direction loss，D 改 viewpoint-aligned direction；两者相对 B seed 2025 均 Sunlamp E_q* 改善（3.3773°/3.4044° vs 3.4839°）但 Lightbox 退化（2.8618°/2.8664° vs 2.7233°，F30 52→56/60），synthetic C 0.6043° 略退、D 0.5852° 持平；E_pose* LB 0.06791/0.07071、SL 0.07832/0.07661；单 seed 探索，未显示跨域共同改善，未做配对 bootstrap/多 seed 确认。
 - **MiDGeom-M / N（v2，seed 2025，直接对照 H）**：H seed 2025 = LB 2.7395°/F30 50、SL 3.2610°/F30 19、SY 0.5964°/F30 5。M 三域 E_q* 均退化（+0.045/+0.469/+0.023°），LB/SL E_pose* 0.06502/0.08297、F30 51/32；N 三域 E_q* 均退化（+0.100/+0.195/+0.019°），E_pose* 0.06561/0.07929、F30 53/27；两者均未显示相对 H 的跨域收益（单 seed，未关闭）。N 的梯度冲突仅第 1 epoch 出现（block12 18.0%、block10 11.1%、block01 3.6%），第 2–30 epoch 全为 0。
 

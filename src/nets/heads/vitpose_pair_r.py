@@ -1,0 +1,339 @@
+'''
+Approximate-symmetric pair R heatmap head (research only).
+
+Replaces only the D2-B heatmap-head output representation.  The two-stage
+ViTPose decoder and its original 1x1 Conv(128 -> 11) are kept; the 11 channels
+are split into S[4] (shared pair-position regression), D0[4] (local identity
+assignment logits) and A[3] (the three attachment heatmaps, indices 8-10).
+A context branch pools *predicted* attachment maps (weights detached) together
+with the global mean of V, projects to U[4, 32], and produces the dynamic
+assignment term D = D0 + einsum('bkc,bchw->bkhw', U, Z) / sqrt(32) with
+Z = Conv1x1(128 -> 32, bias=False)(F).  The reconstruction is
+
+    P = sigmoid(D)
+    H_I = S * P,  H_J = S * (1 - P),  H_8:11 = A
+
+for fixed body pairs I=[0,1,4,5], J=[2,3,6,7], reordered back to the original
+11-channel index order before leaving the head.  S and A stay linear real
+outputs (no spatial softmax / clipping / saturating activation).
+
+All new parameter counts (first version): LayerNorm(768, affine) 1,536 +
+Linear(768 -> 128) 98,432 + Linear(128 -> 128) 16,512 + Conv1x1(128 -> 32,
+bias=False) 4,096 = 120,576.
+
+Training adds L_total = L_main + R_PAIR_WEIGHT * L_pair +
+R_ASSIGN_WEIGHT * L_assign.  L_main is the original LossHeatmapMSE on all 11
+channels.  Inference returns the reconstructed 11-channel heatmap tensor; the
+training-only targets (heatmap, keypoints) are read only in the loss path.
+'''
+
+from __future__ import absolute_import
+from __future__ import division
+from __future__ import print_function
+
+import math
+
+import torch
+import torch.nn as nn
+import torch.nn.functional as F
+
+from .vitpose import ViTPoseHead
+
+# Fixed Tango3Dpoints.T zero-based body pairs and attachments (11 unique ids).
+PAIR_I = (0, 1, 4, 5)
+PAIR_J = (2, 3, 6, 7)
+ATTACHMENT_INDICES = (8, 9, 10)
+# Channel order produced by cat([H_I, H_J, A], dim=1); applying this same
+# index list restores the original keypoint order [0,1,2,3,4,5,6,7,8,9,10].
+GROUPED_ORDER = (0, 1, 4, 5, 2, 3, 6, 7, 8, 9, 10)
+R_CONTEXT_DIM = 32
+EPS = 1e-6
+
+
+def _check_index_layout():
+    all_indices = PAIR_I + PAIR_J + ATTACHMENT_INDICES
+    if (len(all_indices) != 11 or len(set(all_indices)) != 11
+            or sorted(all_indices) != list(range(11))):
+        raise ValueError('R pair layout must cover 11 unique keypoint indices')
+    if sorted(GROUPED_ORDER) != list(range(11)):
+        raise ValueError('R grouped-to-original channel permutation is invalid')
+
+
+_check_index_layout()
+
+
+def reconstruct_heatmaps(S, P, A):
+    """Build the 11 ordered heatmaps from S[B,4], P[B,4,h,w], A[B,3,h,w]."""
+    h_i = S * P
+    h_j = S * (1.0 - P)
+    grouped = torch.cat((h_i, h_j, A), dim=1)
+    return grouped[:, list(GROUPED_ORDER)]
+
+
+def pool_attachment_features(F_map, A):
+    """Pool F with detached relu(A)^2 weights; [B,3,128] plus nonempty mask.
+
+    The pooling weights never carry a gradient into A; F still receives the
+    gradient.  An all-nonpositive attachment map has zero weights and returns
+    a zero pooled vector (denominator floors at 1e-6).
+    """
+    relu_sq = torch.relu(A.detach()).square()
+    sums = relu_sq.sum(dim=(2, 3), keepdim=True)
+    nonempty = sums > 0.0
+    weights = relu_sq / torch.clamp(sums, min=EPS)
+    b, c, h, w = F_map.shape
+    # [B,3,HW] @ [B,HW,C] -> [B,3,C], attachment order 8, 9, 10 preserved.
+    pooled = torch.bmm(
+        weights.reshape(b, 3, h * w),
+        F_map.reshape(b, c, h * w).transpose(1, 2),
+    )
+    return pooled, nonempty.squeeze(-1).squeeze(-1)
+
+
+class ViTPosePairRHead(ViTPoseHead):
+    """ViTPose decoder + pair-R reconstruction (research heatmap head)."""
+
+    def __init__(self, in_channels, num_keypoints, mid_channels=128, act='relu',
+                 deconv_kernel=2, deconv_bias=True, init='torch',
+                 target_key='heatmap', loss_name='mse', loss_tag='hmap',
+                 loss_kwargs=None, pair_weight=0.10, assign_weight=0.25,
+                 context_dim=R_CONTEXT_DIM):
+        if loss_name != 'mse':
+            raise ValueError("R head keeps the original 'mse' main loss")
+        if int(num_keypoints) != 11 or int(in_channels) != 384 \
+                or int(mid_channels) != 128:
+            raise ValueError(
+                'R head expects 11 keypoints, in_channels=384 and mid_channels=128')
+        if int(context_dim) != R_CONTEXT_DIM:
+            raise ValueError(f'R context dimension is fixed to {R_CONTEXT_DIM}')
+        if loss_kwargs:
+            raise ValueError('R head keeps unweighted LossHeatmapMSE (no point_weights)')
+        for value, name in ((pair_weight, 'pair_weight'),
+                            (assign_weight, 'assign_weight')):
+            if isinstance(value, bool) or not isinstance(value, (int, float)) \
+                    or not math.isfinite(float(value)) or float(value) < 0.0:
+                raise ValueError(f'{name} must be finite and nonnegative')
+
+        # Original deconv/LayerNorm/GELU/1x1 Conv and ViTPose init happen here.
+        super(ViTPosePairRHead, self).__init__(
+            in_channels, num_keypoints, mid_channels=mid_channels, act=act,
+            deconv_kernel=deconv_kernel, deconv_bias=deconv_bias, init=init,
+            target_key=target_key, loss_name=loss_name, loss_tag=loss_tag,
+            loss_kwargs=None)
+
+        self.pair_weight = float(pair_weight)
+        self.assign_weight = float(assign_weight)
+        self.context_dim = int(context_dim)
+        self.num_pairs = len(PAIR_I)
+        self.num_keypoints_r = int(num_keypoints)
+
+        # Construct and initialize new layers after the original modules and
+        # restore the CPU RNG state so the common/backbone/data stream is not
+        # disturbed relative to the parent recipe.
+        rng_state = torch.random.get_rng_state()
+        try:
+            context_in = int(in_channels) + 3 * int(mid_channels)  # 768
+            self.context_norm = nn.LayerNorm(context_in, elementwise_affine=True)
+            self.context_fc1 = nn.Linear(context_in, 128)
+            self.context_fc2 = nn.Linear(128, 128)
+            self.context_act = nn.GELU()
+            self.local_proj = nn.Conv2d(
+                int(mid_channels), self.context_dim, kernel_size=1, bias=False)
+
+            nn.init.ones_(self.context_norm.weight)
+            nn.init.zeros_(self.context_norm.bias)
+            nn.init.xavier_uniform_(self.context_fc1.weight)
+            nn.init.zeros_(self.context_fc1.bias)
+            nn.init.xavier_uniform_(self.context_fc2.weight)
+            nn.init.zeros_(self.context_fc2.bias)
+            nn.init.xavier_uniform_(self.local_proj.weight)
+        finally:
+            torch.random.set_rng_state(rng_state)
+
+        self.i_idx = list(PAIR_I)
+        self.j_idx = list(PAIR_J)
+        self.group_order = list(GROUPED_ORDER)
+        self.last_loss_terms = None
+
+    # ------------------------------------------------------------------ #
+    # Forward geometry / representation
+    # ------------------------------------------------------------------ #
+    def _forward_parts(self, features):
+        """Single shared decode + FP32 R reconstruction for train and inference."""
+        if not isinstance(features, (list, tuple)) or len(features) == 0:
+            raise ValueError('R head expects features[0] from the backbone')
+        V = features[0]
+
+        # Original ViTPose two-stage decoder, LayerNorm2d + act, then one 1x1
+        # Conv(128 -> 11).  Conv output is split once: S[4], D0[4], A[3].
+        x = self.act1(self.norm1(self.deconv1(V)))
+        F_map = self.act2(self.norm2(self.deconv2(x)))
+        raw = self.head(F_map)
+        S = raw[:, 0:4]
+        D0 = raw[:, 4:8]
+        A = raw[:, 8:11]
+        Z = self.local_proj(F_map)
+
+        device_type = V.device.type
+        with torch.autocast(device_type=device_type, enabled=False):
+            V32 = V.float()
+            F32 = F_map.float()
+            S32 = S.float()
+            D0_32 = D0.float()
+            A32 = A.float()
+            Z32 = Z.float()
+
+            pooled, nonempty = pool_attachment_features(F32, A32)
+            b = V32.shape[0]
+            global_feat = V32.mean(dim=(2, 3))          # [B,384]
+            pooled_flat = pooled.reshape(b, -1)          # [B,384], order 8,9,10
+            context = torch.cat((global_feat, pooled_flat), dim=1)  # [B,768]
+            context = self.context_norm(context)
+            context = self.context_fc1(context)
+            context = self.context_act(context)
+            context = self.context_fc2(context)
+            U = context.reshape(b, self.num_pairs, self.context_dim)  # [B,4,32]
+
+            dyn = torch.einsum('bkc,bchw->bkhw', U, Z32) / math.sqrt(self.context_dim)
+            D = D0_32 + dyn
+            P = torch.sigmoid(D)
+            H = reconstruct_heatmaps(S32, P, A32)
+
+        return {
+            'V': V32, 'F': F32, 'S': S32, 'D0': D0_32, 'A': A32, 'Z': Z32,
+            'pooled': pooled, 'nonempty': nonempty, 'U': U, 'D': D, 'P': P,
+            'H': H,
+        }
+
+    def decode(self, features):
+        return self._forward_parts(features)['H']
+
+    # ------------------------------------------------------------------ #
+    # Training loss (training-only target access stays here)
+    # ------------------------------------------------------------------ #
+    def _validate_targets(self, heatmap, keypoints, expected_shape):
+        if not torch.is_tensor(heatmap) or not torch.is_tensor(keypoints):
+            raise ValueError('R training needs tensor heatmap and keypoints targets')
+        if heatmap.ndim != 4:
+            raise ValueError(f'heatmap target must be [B,11,H,W], got {tuple(heatmap.shape)}')
+        if keypoints.ndim != 3 or keypoints.shape[1:] != (self.num_keypoints_r, 2):
+            raise ValueError(
+                f'keypoints target must be [B,11,2], got {tuple(keypoints.shape)}')
+        if heatmap.shape[1] != self.num_keypoints_r:
+            raise ValueError(
+                f'heatmap target has {heatmap.shape[1]} channels, expected 11')
+        if tuple(heatmap.shape) != tuple(expected_shape):
+            raise ValueError(
+                f'heatmap target shape {tuple(heatmap.shape)} does not match '
+                f'prediction {tuple(expected_shape)}')
+        if keypoints.shape[0] != heatmap.shape[0]:
+            raise ValueError('keypoints and heatmap batch sizes differ')
+        if not torch.isfinite(heatmap).all():
+            raise ValueError('heatmap target contains non-finite values')
+        if not torch.isfinite(keypoints).all():
+            raise ValueError('keypoints target contains non-finite values')
+        return heatmap.float(), keypoints.float()
+
+    def _training_loss(self, parts, heatmap, keypoints):
+        # New-loss arithmetic always runs in FP32 with autocast disabled, even
+        # when the trainer's outer BF16 autocast wraps model(...).
+        device_type = parts['H'].device.type
+        with torch.autocast(device_type=device_type, enabled=False):
+            return self._training_loss_fp32(parts, heatmap, keypoints)
+
+    def _training_loss_fp32(self, parts, heatmap, keypoints):
+        G, p = self._validate_targets(heatmap, keypoints, parts['H'].shape)
+        device = G.device
+
+        i_idx = torch.as_tensor(self.i_idx, dtype=torch.long, device=device)
+        j_idx = torch.as_tensor(self.j_idx, dtype=torch.long, device=device)
+
+        # Explicit center validity v: both raw normalized coordinates inside
+        # [0,1] and the GT channel has positive energy.  Out-of-frame tails may
+        # still be nonzero, so G.sum()>0 alone is not sufficient.
+        in_bounds = ((p[..., 0] >= 0.0) & (p[..., 0] <= 1.0)
+                     & (p[..., 1] >= 0.0) & (p[..., 1] <= 1.0))
+        energy = G.sum(dim=(2, 3))
+        v = in_bounds & (energy > 0.0)                      # [B,11]
+
+        # Main loss: original unweighted LossHeatmapMSE on all 11 channels.
+        l_main = self.loss(parts['H'], G)
+
+        G_i = G.index_select(1, i_idx)                      # [B,4,h,w]
+        G_j = G.index_select(1, j_idx)
+        T = G_i + G_j
+
+        # Shared-position regression with spatial-sum / pair-mean / batch-mean;
+        # keeps one- or two-out-of-frame tails.
+        l_pair = (parts['S'] - T).square().sum(dim=(2, 3)).mean()
+
+        # Stable T-weighted soft-label BCEWithLogits form (avoid dividing by
+        # tiny per-pixel T):
+        #   ell = sum_xy[G_i * softplus(-D) + G_j * softplus(D)] / max(sum_xy T, 1e-6)
+        D = parts['D']
+        ell_num = (G_i * F.softplus(-D) + G_j * F.softplus(D)).sum(dim=(2, 3))
+        t_sum = T.sum(dim=(2, 3))
+        ell = ell_num / torch.clamp(t_sum, min=EPS)         # [B,4]
+
+        valid = (v.index_select(1, i_idx) & v.index_select(1, j_idx))  # [B,4]
+        valid_f = valid.float()
+        valid_count = valid_f.sum(dim=1)                    # [B]
+        per_image = (ell * valid_f).sum(dim=1) / torch.clamp(valid_count, min=1.0)
+        l_assign = per_image.mean()                         # differentiably 0 if empty
+
+        total = (l_main + self.pair_weight * l_pair
+                 + self.assign_weight * l_assign)
+
+        # Detached diagnostics only; no graph is kept across batches.
+        with torch.no_grad():
+            empty_ratio = 1.0 - parts['nonempty'].float().mean()
+            # Binary predictive entropy weighted by GT support T, restricted to
+            # valid pairs; zero when a frame has no valid support pair.
+            D_det = D.detach()
+            P_det = torch.sigmoid(D_det)
+            entropy = F.softplus(D_det) - P_det * D_det   # [B,4,h,w]
+            ent_pair = ((T.detach() * entropy).sum(dim=(2, 3))
+                        / torch.clamp(t_sum.detach(), min=EPS))
+            ent_image = ((ent_pair * valid_f).sum(dim=1)
+                         / torch.clamp(valid_count, min=1.0))
+            entropy_mean = ent_image.mean()
+            valid_pairs_mean = valid_count.mean()
+
+        terms = {
+            self.loss_tag: total.detach(),
+            'r_main': l_main.detach(),
+            'r_pair': l_pair.detach(),
+            'r_assign': l_assign.detach(),
+            'r_pair_weighted': (self.pair_weight * l_pair).detach(),
+            'r_assign_weighted': (self.assign_weight * l_assign).detach(),
+            'r_valid_pairs': valid_pairs_mean.detach(),
+            'r_empty_pool_ratio': empty_ratio.detach(),
+            'r_assign_entropy': entropy_mean.detach(),
+        }
+        self.last_loss_terms = None
+        return total, terms
+
+    def forward(self, features, context=None, **targets):
+        parts = self._forward_parts(features)
+        if targets:
+            if self.target_key not in targets:
+                raise KeyError(
+                    f'{self.target_key!r} target is missing for the R heatmap head')
+            if 'keypoints' not in targets:
+                raise KeyError(
+                    "'keypoints' target is missing for the R training loss")
+            return self._training_loss(
+                parts, targets[self.target_key], targets['keypoints'])
+        return parts['H']
+
+
+__all__ = [
+    'ViTPosePairRHead',
+    'PAIR_I',
+    'PAIR_J',
+    'ATTACHMENT_INDICES',
+    'GROUPED_ORDER',
+    'R_CONTEXT_DIM',
+    'reconstruct_heatmaps',
+    'pool_attachment_features',
+]

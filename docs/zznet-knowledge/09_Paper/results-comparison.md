@@ -6,7 +6,7 @@ type: note
 status: active
 language: zh
 created: 2026-12-18
-updated: 2026-12-19
+updated: 2026-12-22
 audience: [human, agent]
 tags: [results, comparison, SPNv3-S, D2-B, zznet_v1.1, baseline, external-anchors]
 sources:
@@ -30,12 +30,12 @@ evidence_level: primary
 | Arm | Params | Lightbox `E_q*` ↓ | Sunlamp `E_q*` ↓ | Lightbox `E_pose*` ↓ | Sunlamp `E_pose*` ↓ | `fail30` LB / SL ↓ | 状态 |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |
 | SPNv3-S paper Table 8 | 22.7M | 3.044° | 4.371° | 0.069 | 0.097 | missing | 公开参照 |
-| zznet-S-baseline（3 seeds） | 22.725M | 3.088 ± 0.106° | 4.062 ± 0.090° | 0.0715 ± 0.0029 | 0.0916 ± 0.0003 | 0.964% / 1.433% | frozen control |
+| zznet-S-baseline（3 seeds, ddof=0；ddof=1 见注） | 22.725M | 3.088 ± 0.106° | 4.062 ± 0.090° | 0.0715 ± 0.0029 | 0.0916 ± 0.0003 | 0.964% / 1.433% | frozen control |
 | `zznet_v1.1`（3 seeds, ddof=1） | 22.725M | 2.9423 ± 0.1173° | 3.9679 ± 0.1719° | 0.06709 ± 0.00246 | 0.08982 ± 0.00478 | 0.816% / 1.230% | reference（逐 seed 不一致） |
 | D2-B / v1.9（3 seeds, ddof=1） | 22.725M | 2.860 ± 0.043° | 3.425 ± 0.040° | 0.06666 | 0.07721 | 0.791% / 0.896% | 3-seed confirmed；pending lock |
 | **`zznet_v2` / MidGeom-B**（3 seeds, ddof=1） | 22.725M | **2.7444 ± 0.0232°** | **3.4035 ± 0.0854°** | **0.06439** | 0.07800 | **0.712% / 0.884%** | 当前方法线配方（2026-12-19 更新；未正式 lock） |
 
-补充：`zznet_v1.1` `E_t*` LB/SL = 0.01573 / 0.02057；D2-B `E_t*` = 0.01674 / 0.01743；`zznet_v2`（MidGeom-B）`E_t*` = 0.01649 / 0.01860、`E_pose*` = 0.06439 / 0.07800、synthetic `E_q*` 0.5969 ± 0.0112°。`zznet_v2` 相对 D2-B 三 seed：LB `E_q*` −0.116°（三 seed 均改善）、SL −0.021°（逐 seed 方向不一致 +0.043/+0.034/−0.140°，`E_pose*` 均值略高）、synthetic −0.010°（逐 seed 混合）；未做 paired bootstrap。D2-B 相对 v1.1 三 seed：LB −2.8%（汇总 −0.082° [−0.196,+0.030]，CI 含 0）；SL −13.7%（−0.543° [−0.835,−0.285]，CI 不含 0）；clean synthetic +5.1%（+0.030° [0.018,0.041]）。
+注：frozen baseline 行 std 为旧口径 `ddof=0`；`ddof=1` 重算为 `E_q*` ±0.130° / ±0.110°、`E_pose*` ±0.0035 / ±0.0004，不与其余 `ddof=1` 行直接比较。补充：`zznet_v1.1` `E_t*` LB/SL = 0.01573 / 0.02057；D2-B `E_t*` = 0.01674 / 0.01743；`zznet_v2`（MidGeom-B）`E_t*` = 0.01649 / 0.01860、`E_pose*` = 0.06439 / 0.07800、synthetic `E_q*` 0.5969 ± 0.0112°。`zznet_v2` 相对 D2-B 三 seed：LB `E_q*` −0.116°（三 seed 均改善）、SL −0.021°（逐 seed 方向不一致 +0.043/+0.034/−0.140°，`E_pose*` 均值略高）、synthetic −0.010°（逐 seed 混合）；未做 paired bootstrap。D2-B 相对 v1.1 三 seed：LB −2.8%（汇总 −0.082° [−0.196,+0.030]，CI 含 0）；SL −13.7%（−0.543° [−0.835,−0.285]，CI 不含 0）；clean synthetic +5.1%（+0.030° [0.018,0.041]）。
 
 ## 2. D2-B 逐 seed 细节
 

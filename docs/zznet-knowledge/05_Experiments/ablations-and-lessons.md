@@ -6,7 +6,7 @@ type: note
 status: active
 language: zh
 created: 2026-12-18
-updated: 2026-12-19
+updated: 2026-12-22
 audience: [human, agent]
 tags: [ablations, controls, lessons, negative-results, reproduction-experience]
 sources:
@@ -36,7 +36,7 @@ evidence_level: summary
 | `attw` / `attw12` | attachment loss weight 3.0 / 1.2 | 3.0 三域退化；1.2 LB 显著退化（+0.295° CI>0） | negative；不追加 1.05/1.1 |
 | D2-A | random-region local exposure | 压力集改善，干净合成/HIL LB 退化 | 仅辅助诊断优势，无多 seed |
 | D2-B | surface-aligned local exposure | 3-seed Sunlamp −13.7%（稳健）、LB −2.8%（CI 含 0）、SY +5.1%、压力集退化 | 待 lock 决定 |
-| C1/C2 | surface cross-illumination consistency | C2/C1 两域无改善、SN E_pose 变差 | negative |
+| C1/C2 | surface cross-illumination consistency | C2/C1 两域无改善、SL E_pose 变差 | negative |
 | N2 | multi-depth residual fusion | 三域全退化（+0.146/+0.200/+0.015°） | negative |
 | N3 | multi-depth pyramid head | LB +0.306°、SL −0.068°、SY +0.026°；E_pose/E_t 两域变差 | negative |
 | K1-A/B | weak-teacher KD λ=0.1/0.3 | HIL 两域退化、SY 仅 −0.01° | paused |

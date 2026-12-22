@@ -117,6 +117,20 @@ class SPNv2(nn.Module):
             self.head_target_keys = _DENSE_TARGETS
         else:
             self.head_target_keys = _RESEARCH_TARGETS if self.use_context else _BASELINE_TARGETS
+            # R head training loss needs keypoints [B,11,2]; attach it once at
+            # instance level without widening the global research whitelist.
+            if (self.mode == 'research'
+                    and bool(getattr(cfg.MODEL.HEAD, 'R_ENABLE', False))
+                    and 'keypoints' not in self.head_target_keys):
+                self.head_target_keys = tuple(self.head_target_keys) + ('keypoints',)
+        # Joint-Q is the only loss that reads the normalized crop keypoints.
+        # Extend the instance-level training whitelist once; keep the global
+        # _RESEARCH_TARGETS tuple unchanged for every other research head.
+        if self.mode == 'research' and any(
+                getattr(getattr(head, 'loss', None), 'uses_keypoints', False)
+                for head in self.heads):
+            if 'keypoints' not in self.head_target_keys:
+                self.head_target_keys = tuple(self.head_target_keys) + ('keypoints',)
 
         # Training-only cross-lighting feature consistency (research mode).
         # Off by default; no parameters are added, so inference is identical.

@@ -8,6 +8,7 @@ from __future__ import absolute_import
 from __future__ import division
 from __future__ import print_function
 
+import math
 import re
 from os.path import join
 from pathlib import Path
@@ -348,6 +349,7 @@ _C.TEST.POSE_PROTOCOL = 'spnv2'                             # 'spnv2': 阈值筛
                                                             # 'spnv3': 论文口径（全热图峰值 + Huang UDP + EPnP，不拒识）
 _C.TEST.BBOX_THRESHOLD    = 0.5                             # Legacy bbox threshold, unused after the cleanup
 _C.TEST.TEST_CSV = 'lightbox/splits/lightbox.csv'           # CSV file to containing images to test on
+_C.TEST.PAIR_DIAGNOSTIC = False                             # Offline diagnostic only: also save fixed/swap body-pair costs from existing crop refined/gt; R enables it automatically; never changes prediction or solve
 
 # - Thresholds for SPEED metric (SPEED+ lightbox, sunlamp)
 _C.TEST.SPEED_THRESHOLD_Q = 0.169    # [deg]
@@ -423,7 +425,14 @@ _C.MODEL.HEAD.HEATMAP_FUSE = 'none'                         # Research heatmap-h
                                                             # 'msfuse' (N3 multi-scale pyramid, v1.5) or
                                                             # 'msfuse2' (N3 revised deep-main path, v1.6).
 _C.MODEL.HEAD.HEATMAP_LOSS = 'mse'                          # Heatmap loss registry name (research: any registered loss)
+_C.MODEL.HEAD.Q_MARGIN = 0.20                               # Joint-Q interval margin m [linear heatmap units]; mse_joint_q only
+_C.MODEL.HEAD.Q_RADIUS_SIGMA = 3.0                          # Joint-Q far-competition radius in sigma; radius = Q_RADIUS_SIGMA * SIGMA
+_C.MODEL.HEAD.Q_WEIGHT = 1.0                                # Joint-Q loss weight; 0 = original MSE fallback (no extra term)
 _C.MODEL.HEAD.ATTACHMENT_LOSS_WEIGHT = 1.0                  # Research: relative MSE weight for attachment keypoints 8-10; mean-preserving, 1.0 = baseline
+_C.MODEL.HEAD.R_ENABLE = False                              # Research only: approximate-symmetric pair R head (shared S[4] + assignment D0[4] + A[3]); False keeps the original ViTPose head path
+_C.MODEL.HEAD.R_PAIR_WEIGHT = 0.10                          # R: weight of shared-position L_pair; finite and nonnegative
+_C.MODEL.HEAD.R_ASSIGN_WEIGHT = 0.25                        # R: weight of soft-label identity L_assign; finite and nonnegative
+_C.MODEL.HEAD.R_CONTEXT_DIM = 32                            # R: per-pair context width (first version fixed to 32; 4*32=128)
 _C.MODEL.HEAD.VITPOSE_ACT = 'gelu'                          # ViTPose head activation: 'relu' or 'gelu'
 _C.MODEL.HEAD.VITPOSE_DECONV_KERNEL = 4                     # transposed-conv kernel: 2 (pad 0) or 4 (pad 1)
                                                             # 4 matches the paper's 22.7M parameter count
@@ -543,6 +552,87 @@ def update_config(cfg, args):
 
     if float(cfg.MODEL.HEAD.ATTACHMENT_LOSS_WEIGHT) <= 0:
         raise ValueError('MODEL.HEAD.ATTACHMENT_LOSS_WEIGHT must be positive')
+
+    rh = cfg.MODEL.HEAD
+    if not isinstance(rh.R_ENABLE, bool):
+        raise ValueError('MODEL.HEAD.R_ENABLE must be boolean')
+    if not isinstance(cfg.TEST.PAIR_DIAGNOSTIC, bool):
+        raise ValueError('TEST.PAIR_DIAGNOSTIC must be boolean')
+    for key in ('R_PAIR_WEIGHT', 'R_ASSIGN_WEIGHT'):
+        value = getattr(rh, key)
+        if isinstance(value, bool) or not isinstance(value, (int, float)) \
+                or not math.isfinite(float(value)) or float(value) < 0.0:
+            raise ValueError(
+                f'MODEL.HEAD.{key} must be a finite nonnegative number')
+    if isinstance(rh.R_CONTEXT_DIM, bool) or not isinstance(rh.R_CONTEXT_DIM, int):
+        raise ValueError('MODEL.HEAD.R_CONTEXT_DIM must be the fixed integer 32')
+    if int(rh.R_CONTEXT_DIM) != 32:
+        raise ValueError('MODEL.HEAD.R_CONTEXT_DIM is fixed to 32 for the first R version')
+    if rh.R_ENABLE:
+        # R replaces only the D2-B heatmap-head output representation under the
+        # strict protocol; it may not be stacked with another research scheme.
+        if cfg.MODE != 'research':
+            raise ValueError('MODEL.HEAD.R_ENABLE requires MODE research')
+        if cfg.DATASET.NUM_KEYPOINTS != 11:
+            raise ValueError('R head expects the 11-keypoint set')
+        if list(cfg.DATASET.INPUT_SIZE) != [448, 448] or cfg.DATASET.OUTPUT_SIZE[0] != 4:
+            raise ValueError('R head expects 448x448 input and stride-4 targets')
+        if rh.NAMES != ['heatmap'] or rh.LOSS_HEADS != ['heatmap']:
+            raise ValueError('R keeps the single heatmap head')
+        if rh.LOSS_FACTORS != [1.0] or rh.LOSS_NUMS != [1]:
+            raise ValueError('R keeps LOSS_FACTORS [1.0] and LOSS_NUMS [1]')
+        if cfg.TEST.HEAD != ['heatmap']:
+            raise ValueError("R keeps TEST.HEAD ['heatmap']")
+        if rh.HEATMAP_ARCH != 'vitpose' or rh.HEATMAP_FUSE != 'none':
+            raise ValueError("R keeps HEATMAP_ARCH 'vitpose' and HEATMAP_FUSE 'none'")
+        if rh.HEATMAP_LOSS != 'mse':
+            raise ValueError("R keeps HEATMAP_LOSS 'mse' (LossHeatmapMSE)")
+        if float(rh.ATTACHMENT_LOSS_WEIGHT) != 1.0:
+            raise ValueError('R keeps ATTACHMENT_LOSS_WEIGHT 1.0')
+        if cfg.MODEL.NECK.NAME != 'none':
+            raise ValueError("R keeps MODEL.NECK.NAME 'none'")
+        if cfg.MODEL.BACKBONE.NAME != 'vitpose_vits16':
+            raise ValueError('R keeps the DeiT III ViT-S/16 backbone (vitpose_vits16)')
+        if (cfg.MODEL.BACKBONE.VIT_BACKEND != 'timm'
+                or cfg.MODEL.BACKBONE.VIT_MODEL_NAME != 'deit3_small_patch16_224'):
+            raise ValueError('R requires timm deit3_small_patch16_224')
+        if cfg.TRAIN.FREEZE_BACKBONE:
+            raise ValueError('R fine-tunes the full backbone')
+        if cfg.MODEL.PRETRAIN_FILE:
+            raise ValueError('R trains from the original pretrained backbone, not a full-model checkpoint')
+        if (cfg.MIDDLE_SUPERVISION.ENABLE or cfg.CONSISTENCY.ENABLE
+                or cfg.DISTILL.ENABLE):
+            raise ValueError('R cannot be stacked with middle supervision, consistency or distillation')
+        if cfg.ODR.MIN_ENTROPY:
+            raise ValueError('R does not use the legacy ODR switch')
+        if cfg.TEST.ENSEMBLE_MODELS or cfg.TEST.ENSEMBLE_DIAGNOSTIC:
+            raise ValueError('R is single-model, single-forward; no ensemble or TTA')
+        if cfg.TEST.PROBE_ENABLE:
+            raise ValueError('R keeps TEST.PROBE_ENABLE False')
+        if cfg.TEST.PNP_RANSAC:
+            raise ValueError('R keeps plain EPnP (TEST.PNP_RANSAC False)')
+        if cfg.TEST.POSE_PROTOCOL != 'spnv3':
+            raise ValueError('R keeps the strict spnv3 evaluation protocol')
+        if (not cfg.DATASET.UDP or not cfg.DATASET.ROI.ENABLE
+                or cfg.DATASET.ROI.VAL_K != 1.2
+                or cfg.DATASET.ROI.REFLECT_KEYPOINTS):
+            raise ValueError('R keeps UDP, GT RoI x1.2 and REFLECT_KEYPOINTS False')
+        if cfg.MODEL.HEAD.VITPOSE_INIT not in ('vitpose', 'torch'):
+            raise ValueError('MODEL.HEAD.VITPOSE_INIT must be vitpose or torch')
+    # Joint-Q hyperparameters are validated for every mode (defaults are valid)
+    # so a malformed explicit value always fails loudly.
+    for key in ('Q_MARGIN', 'Q_RADIUS_SIGMA', 'Q_WEIGHT'):
+        value = getattr(cfg.MODEL.HEAD, key)
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            raise ValueError(f'MODEL.HEAD.{key} must be a finite number')
+        if not math.isfinite(float(value)):
+            raise ValueError(f'MODEL.HEAD.{key} must be finite')
+    if float(cfg.MODEL.HEAD.Q_MARGIN) < 0.0:
+        raise ValueError('MODEL.HEAD.Q_MARGIN must be >= 0')
+    if float(cfg.MODEL.HEAD.Q_RADIUS_SIGMA) <= 0.0:
+        raise ValueError('MODEL.HEAD.Q_RADIUS_SIGMA must be > 0')
+    if float(cfg.MODEL.HEAD.Q_WEIGHT) < 0.0:
+        raise ValueError('MODEL.HEAD.Q_WEIGHT must be >= 0')
 
     cons = cfg.CONSISTENCY
     if not isinstance(cons.ENABLE, bool) or not isinstance(cons.SURFACE_BALANCED, bool):
@@ -932,6 +1022,42 @@ def update_config(cfg, args):
             raise ValueError('MODE=dense trains and validates on the synthetic splits')
         if cfg.DIST.MULTIPROCESSING_DISTRIBUTED:
             raise ValueError('MODE=dense is single-GPU / single-process')
+
+    # Joint-Q: only an explicitly enabled research config may enter this path.
+    # Keep it isolated from every other research branch and the frozen protocol.
+    if str(cfg.MODEL.HEAD.HEATMAP_LOSS) == 'mse_joint_q':
+        if cfg.MODE != 'research':
+            raise ValueError("HEATMAP_LOSS 'mse_joint_q' requires MODE research")
+        if (cfg.MODEL.HEAD.NAMES != ['heatmap']
+                or cfg.MODEL.HEAD.LOSS_HEADS != ['heatmap']):
+            raise ValueError("HEATMAP_LOSS 'mse_joint_q' uses exactly one heatmap head")
+        if [float(v) for v in cfg.MODEL.HEAD.LOSS_FACTORS] != [1.0]:
+            raise ValueError("HEATMAP_LOSS 'mse_joint_q' requires LOSS_FACTORS [1.0]")
+        if [int(v) for v in cfg.MODEL.HEAD.LOSS_NUMS] != [1]:
+            raise ValueError("HEATMAP_LOSS 'mse_joint_q' requires LOSS_NUMS [1]")
+        if str(cfg.MODEL.HEAD.HEATMAP_FUSE) != 'none':
+            raise ValueError("HEATMAP_LOSS 'mse_joint_q' requires HEATMAP_FUSE 'none'")
+        if str(cfg.MODEL.NECK.NAME) != 'none':
+            raise ValueError("HEATMAP_LOSS 'mse_joint_q' requires NECK.NAME 'none'")
+        if float(cfg.MODEL.HEAD.ATTACHMENT_LOSS_WEIGHT) != 1.0:
+            raise ValueError(
+                "HEATMAP_LOSS 'mse_joint_q' requires ATTACHMENT_LOSS_WEIGHT 1.0")
+        if int(cfg.DATASET.NUM_KEYPOINTS) != 11:
+            raise ValueError("HEATMAP_LOSS 'mse_joint_q' requires 11 keypoints")
+        if list(cfg.DATASET.OUTPUT_SIZE) != [4]:
+            raise ValueError("HEATMAP_LOSS 'mse_joint_q' requires stride 4 targets")
+        if list(cfg.DATASET.INPUT_SIZE) != [448, 448]:
+            raise ValueError("HEATMAP_LOSS 'mse_joint_q' requires 448x448 input")
+        if cfg.TEST.HEAD != ['heatmap']:
+            raise ValueError("HEATMAP_LOSS 'mse_joint_q' requires TEST.HEAD ['heatmap']")
+        if (cfg.MIDDLE_SUPERVISION.ENABLE or cfg.MIDDLE_SUPERVISION.GRAD_PROJECTION
+                or cfg.CONSISTENCY.ENABLE or cfg.DISTILL.ENABLE
+                or cfg.ODR.MIN_ENTROPY or cfg.TEST.ENSEMBLE_MODELS
+                or cfg.TEST.ENSEMBLE_DIAGNOSTIC or cfg.TEST.PROBE_ENABLE
+                or bool(getattr(cfg.MODEL.HEAD, 'R_ENABLE', False))):
+            raise ValueError(
+                "HEATMAP_LOSS 'mse_joint_q' is isolated from middle supervision, "
+                'gradient projection, KD, consistency, ODR, ensemble, probe and R')
 
     if cfg.MODE == 'baseline' and cfg.MODEL.HEAD.HEATMAP_ARCH == 'vitpose' and \
             'vitpose' not in cfg.MODEL.BACKBONE.NAME:

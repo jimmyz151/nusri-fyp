@@ -40,8 +40,12 @@ def _get_metric_unit(name):
 
     return ''
 
-def _pose_diagnostics(hm, points, q, t, camera, xyz, size, affine, target):
-    """只在解算完成后比较各阶段，所有距离统一为输入 crop 像素。"""
+def _pose_diagnostics(hm, points, q, t, camera, xyz, size, affine, target,
+                      pair_diag=False):
+    """只在解算完成后比较各阶段，所有距离统一为输入 crop 像素。
+
+    pair_diag 只额外记录 R 的主体配对固定/交换代价；不改变预测、解算或已有字段。
+    """
     _, h, w = hm.shape
     idx = hm.reshape(len(hm), -1).argmax(1).numpy()
     peak = heatmap_to_input_pixel(np.stack((idx % w, idx // w), 1), size, (w, h), True)
@@ -51,7 +55,7 @@ def _pose_diagnostics(hm, points, q, t, camera, xyz, size, affine, target):
                                 camera['distCoeffs'], xyz).T - origin) * scale
     gt = target.numpy() * size
     side = float(max(np.ptp(gt[:, 0]), np.ptp(gt[:, 1])))
-    return {
+    row = {
         'peak_error_px': np.linalg.norm(peak - gt, axis=1),
         'dark_error_px': np.linalg.norm(refined - gt, axis=1),
         'dark_step_px': np.linalg.norm(refined - peak, axis=1),
@@ -60,6 +64,29 @@ def _pose_diagnostics(hm, points, q, t, camera, xyz, size, affine, target):
         # GT RoI long side in the 448 crop; PCK@0.02 / 0.05 normalizer.
         'gt_roi_side_px': side,
     }
+    if pair_diag:
+        from nets.heads.vitpose_pair_r import PAIR_I, PAIR_J
+        c_id = np.empty(len(PAIR_I), dtype=np.float64)
+        c_swap = np.empty(len(PAIR_I), dtype=np.float64)
+        spacing = np.empty(len(PAIR_I), dtype=np.float64)
+        for k, (i, j) in enumerate(zip(PAIR_I, PAIR_J)):
+            gi, gj = gt[i], gt[j]
+            ui, uj = refined[i], refined[j]
+            c_id[k] = float(np.sum((ui - gi) ** 2) + np.sum((uj - gj) ** 2))
+            c_swap[k] = float(np.sum((ui - gj) ** 2) + np.sum((uj - gi) ** 2))
+            spacing[k] = float(np.linalg.norm(gi - gj))
+        swap_better = c_swap < c_id
+        row.update({
+            'pair_c_id_px2': c_id,
+            'pair_c_swap_px2': c_swap,
+            'pair_swap_better': swap_better.astype(np.int8),
+            'pair_gt_spacing_px': spacing,
+            'pair_fixed_body_rmse_px': float(np.sqrt(c_id.sum() / 8.0)),
+            'pair_min_body_rmse_px': float(np.sqrt(np.minimum(c_id, c_swap).sum() / 8.0)),
+            'pair_swap_better_count': int(swap_better.sum()),
+            'pair_multi_swap_better': int(swap_better.sum() >= 2),
+        })
+    return row
 
 
 def do_valid(epoch, cfg, model, data_loader, camera, keypts_true_3D,
@@ -202,9 +229,13 @@ def do_valid(epoch, cfg, model, data_loader, camera, keypts_true_3D,
                                 if not np.isfinite(speed):
                                     raise ValueError(f"Invalid score for {targets['imgpath'][b]}")
                                 if save_artifacts and log_dir is not None:
+                                    pair_diag = bool(
+                                        getattr(cfg.MODEL.HEAD, 'R_ENABLE', False)
+                                        or getattr(cfg.TEST, 'PAIR_DIAGNOSTIC', False))
                                     row = _pose_diagnostics(
                                         hm, keypts_pr, q_pr, t_pr, camera, keypts_true_3D,
-                                        cfg.DATASET.INPUT_SIZE, roi_affine, targets['keypoints'][b])
+                                        cfg.DATASET.INPUT_SIZE, roi_affine,
+                                        targets['keypoints'][b], pair_diag=pair_diag)
                                     row['filename'] = targets['imgpath'][b]
                                     for key, value in row.items():
                                         diagnostics.setdefault(key, []).append(value)

@@ -171,7 +171,7 @@ evidence_level: primary
 | A fixed | 2.8336° / 0.01610 / 0.06556 / 55 | 3.4509° / 0.01693 / 0.07716 / 28 | 0.5864° / 5 |
 
 - 记录：`experiments/baseline_s/zznet-S_baseline_v1.9_midgeom_{fixed,camera}_261219_seed{2025,2026,2027}/`（A 仅 seed 2025）；推理 Params 22,725,003、FLOPs 48,070,150,144，latency `missing`。
-- 判读：A 无明显跨域收益。B 相对 v1.9 三 seed：Lightbox E_q* 逐 seed 均改善（均值 −0.116°，fail30 pooled 0.791%→0.712%）；Sunlamp 均值略降 −0.021° 但逐 seed 方向不一致，E_pose* 均值 0.07800 vs 0.07721 略高；synthetic 均值略好（0.5969° vs 0.6070°），逐 seed 方向混合（−0.038/−0.005/+0.013）。未做 paired bootstrap / 正式多 seed 确认，不宣称稳定跨域收益；待用户决定是否补统计/消融或暂停。
+- 判读：A 无明显跨域收益。B 相对 v1.9 三 seed：Lightbox E_q* 逐 seed 均改善（均值 −0.116°，fail30 pooled 0.791%→0.712%）；Sunlamp 均值略降 −0.021° 但逐 seed 方向不一致，E_pose* 均值 0.07800 vs 0.07721 略高；synthetic 均值略好（0.5969° vs 0.6069°），逐 seed 方向混合（−0.038/−0.005/+0.013）。未做 paired bootstrap / 正式多 seed 确认，不宣称稳定跨域收益；待用户决定是否补统计/消融或暂停。
 
 ## 10. 2026-12-20 MiDGeom-C / MiDGeom-D（v2 候选）
 

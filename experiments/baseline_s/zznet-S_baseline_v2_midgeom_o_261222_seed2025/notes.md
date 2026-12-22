@@ -4,7 +4,7 @@
 - 日期：2026-12-22 01:28:19 启动训练，07:41:33 完成；07:41–07:55 三域全量测试
 - 权重：`checkpoints/zznet-S_baseline_v2_midgeom_o_261222_seed2025/model_final.pth.tar`（第 30 轮）
 - 协议：A（GT RoI）+ 标准解算；种子：2025 单模型探索；synthetic 全量 11,994；HIL 已作为开发域（非盲测）
-- 成本：推理 Params 22,725,003 / FLOPs 48,070,150,144 / 训练 Params 23,927,991；训练耗时 6.13 h（7,800 s/epoch 均值，峰值显存 12,799 MiB，reserved 24,396 MiB）；时延 `missing`
+- 成本：推理 Params 22,725,003 / FLOPs 48,070,150,144 / 训练 Params 23,927,991；训练耗时 6.13 h（平均约 735.6 s/epoch，峰值显存 12,799 MiB，reserved 24,396 MiB）；时延 `missing`
 
 ## 指标
 

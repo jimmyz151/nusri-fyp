@@ -57,6 +57,9 @@ $PY src/tools/diagnostics/diag_align.py --frames 200 --device cuda:0
 - `verify_midgeom_fg.py`：MiDGeom-F（balanced multi-depth geometry supervision）与 MiDGeom-G（learnable multi-depth geometry fusion）20 项无训练验证：F/G 相对 B 仅声明字段不同；12 个 Block 直接输出顺序/形状（不含 Final LayerNorm）；F 均衡采样、3 batch 周期每层 8 样本、断点可复现、标签顺序、未选特征零梯度、完整周期等价均匀多层监督、强制 Block 10 等价 B；G 初值 1/12、one-hot Block 10 等价 B、`depth_logits` 由 optimizer 管理且梯度非零有限；单次辅助 Head 调用、`L_total=L_main+0.1*L_aux`、eval 移除多层 hook、共享权重推理与 B/v1.9 一致、剥离后 state_dict 兼容、Params/FLOPs、BF16 稳定、采样不消耗全局 RNG。结果写 `results/diagnostics/midgeom_fg_verify/summary.json`。
 
 - `verify_dense_p.py`：dense P（单图表面碎片对应基线，`MODE=dense` / `dense_pnp`）31 项无训练验证：配置隔离与非法组合拒绝、NeuS 网格哈希/确定性锚点资产/关键点对齐、ROI 往返与边界、人工网格前/后表面遮挡与正深度、非零畸变非单位姿态标签与解码逆变换、257 通道/排序/top-2 接口/非有限清理、PnP 共线/不足/已知解/各向异性/确定性、masked loss/空样本/梯度/BF16、评测不生成 GT 稠密标签与无效样本统计、D2-B 延迟流水线目标保留；不读 SPEED+ 原始数据。结果写 `results/diagnostics/dense_p_verify/summary.json`。
+- `verify_joint_q.py`：Joint-Q（`MODEL.HEAD.HEATMAP_LOSS='mse_joint_q'`）10 项无训练自检：配置公平/隔离、注册表/head kwargs/实例级 target 白名单、坐标映射与 `HeatmapGenerator` 边界、远区与全负最大值、配对项数值基准与排列/`n<2`、`Q_WEIGHT=0` 回退、双循环参考、远端峰/框外梯度、FP32/BF16、head/全模型 B=1/B>1 训练推理、权重保存重载、TensorBoard tags/日志导出/trainer 汇总；不读 SPEED+ 原始数据。结果写 `results/diagnostics/joint_q_verify/summary.json`。
+- `verify_pair_r.py`：pair-R（`zznet-S-pair-r.yaml`，`MODEL.HEAD.R_ENABLE=True`）28 项无数据自检：配置/互斥/历史兼容、固定四对与附件几何（Z 轴 π 残差 0.020 m）、理想重建/交换/重叠 ln2、head 与全模型 B=1/B>1 训练推理、FP32/BF16、梯度与池化 detach、边界/空掩码/极端 logits、权重保存重载、R-off D2-B 旧权重严格兼容、Params/FLOPs 与部署分支、诊断字段、离线配对分析器、TensorBoard tags/导出；不读 SPEED+ 原始数据。结果写 `results/diagnostics/pair_r_verify/summary.json`。
+- `analyze_pair_r.py`：pair-R 授权评测后的离线分析器：从 `per_sample_performance.mat` 计算固定/最小主体配对 RMSE、C_swap<C_id 对数与每帧多对频率（按 GT 间距分层）、同 seed D2-B 逐帧配对救回/新增/持续失败、`dark_error_px>10 px` 点数按 fail30 分层及报告口径统计；缺字段写 `missing`，不重跑也不改预测。
 
 ### Historical probes（SPNv3 / B line）
 

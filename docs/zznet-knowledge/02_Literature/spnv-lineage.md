@@ -6,7 +6,7 @@ type: note
 status: active
 language: zh
 created: 2026-12-18
-updated: 2026-12-19
+updated: 2026-12-22
 audience: [human, agent]
 tags: [SPNv2, SPNv3, SPN_v3-S, heatmap, ViT, UDP, DARK, technical-evolution]
 sources:
@@ -59,8 +59,8 @@ evidence_level: historical
   - 增强参数（p=0.5、顺序、SomeOf n=5 等）；
   - 选权：固定第 30 轮 `model_final.pth.tar`（论文未说明）。
 - 实际复现（三 seed 2025/2026/2027）：
-  - lightbox `E_q*` 3.088 ± 0.106°，比论文 +1.44%，t=+0.72，统计不可分；
-  - sunlamp 4.062 ± 0.090°，比论文 −7.1%，t=−6.0，优于论文；
+  - lightbox `E_q*` 3.088 ± 0.106°（std `ddof=0`；`ddof=1` 为 0.130°），比论文 +1.44%，t=+0.72，统计不可分；
+  - sunlamp 4.062 ± 0.090°（std `ddof=0`；`ddof=1` 为 0.110°），比论文 −7.1%，t=−6.0，优于论文；
   - 结论：“两域同时低于论文”未成立，但复现达成（lightbox 略高、sunlamp 更好）。
 
 ## 4. 关键组件来自哪里

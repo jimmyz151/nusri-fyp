@@ -5,6 +5,7 @@ Author: Tae Ha Park (tpark94@stanford.edu)
 '''
 
 from .heatmap_loss import LossHeatmapMSE, LossHeatmapMSEKD
+from .joint_q_loss import LossHeatmapJointQ
 from .segmentation_loss import LossSegmentationCE
 from .middle_geometry_loss import (
     LossGeomDirectionMSE,
@@ -19,6 +20,7 @@ from .dense_loss import DenseSurfaceLoss
 LOSSES = {
     'mse': LossHeatmapMSE,
     'mse_kd': LossHeatmapMSEKD,
+    'mse_joint_q': LossHeatmapJointQ,
     'ce': LossSegmentationCE,
     'geom_dir_mse': LossGeomDirectionMSE,
     'geom_dir_weighted_mse': LossGeomDirectionWeightedMSE,
@@ -44,6 +46,7 @@ def build_loss(name, **kwargs):
 __all__ = [
     'LossHeatmapMSE',
     'LossHeatmapMSEKD',
+    'LossHeatmapJointQ',
     'LossSegmentationCE',
     'LossGeomDirectionMSE',
     'LossGeomDirectionWeightedMSE',

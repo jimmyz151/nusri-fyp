@@ -26,6 +26,7 @@ import torch
 
 from .vitpose import ViTPoseHead
 from .vitpose_fuse import ViTPoseMDFuseHead, ViTPoseMSFuseHead, ViTPoseMSFuse2Head
+from .vitpose_pair_r import ViTPosePairRHead
 from .geom_direction import GeomDirectionHead
 from .dense import DenseSurfaceHead
 
@@ -66,6 +67,13 @@ def _heatmap_loss_kwargs(cfg):
     if (cfg.MODE == 'research'
             and str(cfg.MODEL.HEAD.HEATMAP_LOSS) == 'mse_kd'):
         kwargs['lambda_kd'] = float(cfg.DISTILL.LAMBDA)
+    if (cfg.MODE == 'research'
+            and str(cfg.MODEL.HEAD.HEATMAP_LOSS) == 'mse_joint_q'):
+        kwargs['sigma'] = float(cfg.DATASET.SIGMA)
+        kwargs['input_size'] = [float(v) for v in cfg.DATASET.INPUT_SIZE]
+        kwargs['q_margin'] = float(cfg.MODEL.HEAD.Q_MARGIN)
+        kwargs['q_radius_sigma'] = float(cfg.MODEL.HEAD.Q_RADIUS_SIGMA)
+        kwargs['q_weight'] = float(cfg.MODEL.HEAD.Q_WEIGHT)
     return kwargs or None
 
 
@@ -79,6 +87,24 @@ def make_heatmap_head(in_channels, cfg, index=0):
     }.get(fuse)
     if head_cls is None:
         raise ValueError(f'Unsupported MODEL.HEAD.HEATMAP_FUSE: {fuse}')
+    if bool(getattr(cfg.MODEL.HEAD, 'R_ENABLE', False)):
+        if cfg.MODE != 'research':
+            raise ValueError('R_ENABLE requires MODE research')
+        if fuse != 'none':
+            raise ValueError("R_ENABLE requires HEATMAP_FUSE 'none'")
+        if cfg.MODEL.HEAD.HEATMAP_LOSS != 'mse':
+            raise ValueError("R_ENABLE keeps HEATMAP_LOSS 'mse'")
+        return ViTPosePairRHead(
+            in_channels, cfg.DATASET.NUM_KEYPOINTS,
+            mid_channels=128,
+            target_key='heatmap',
+            loss_name='mse',
+            loss_tag=head_loss_tag('heatmap'),
+            loss_kwargs=None,
+            pair_weight=float(cfg.MODEL.HEAD.R_PAIR_WEIGHT),
+            assign_weight=float(cfg.MODEL.HEAD.R_ASSIGN_WEIGHT),
+            context_dim=int(cfg.MODEL.HEAD.R_CONTEXT_DIM),
+            **_head_kwargs(cfg))
     return head_cls(
         in_channels, cfg.DATASET.NUM_KEYPOINTS,
         mid_channels=128,
@@ -191,6 +217,7 @@ __all__ = [
     'ViTPoseMDFuseHead',
     'ViTPoseMSFuseHead',
     'ViTPoseMSFuse2Head',
+    'ViTPosePairRHead',
     'GeomDirectionHead',
     'DenseSurfaceHead',
     'HEADS',

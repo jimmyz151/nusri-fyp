@@ -6,7 +6,7 @@ type: note
 status: active
 language: zh
 created: 2026-12-18
-updated: 2026-12-19
+updated: 2026-12-22
 audience: [human, agent]
 tags: [overview, spacecraft-pose, SPEED+, heatmap, EPnP, cross-domain]
 sources:
@@ -66,7 +66,7 @@ flowchart LR
 | 版本 | Lightbox `E_q*` ↓ | Sunlamp `E_q*` ↓ | Lightbox `fail30` ↓ | Sunlamp `fail30` ↓ | 状态 |
 | --- | ---: | ---: | ---: | ---: | --- |
 | Paper SPNv3-S (Table 8) | 3.044° | 4.371° | missing | missing | 参照 |
-| Frozen baseline（3-seed mean） | 3.088 ± 0.106° | 4.062 ± 0.090° | 0.964% | 1.433% | 冻结对照 |
+| Frozen baseline（3-seed mean, ddof=0） | 3.088 ± 0.106° | 4.062 ± 0.090° | 0.964% | 1.433% | 冻结对照（`ddof=1`：`E_q*` ±0.130° / ±0.110°） |
 | `zznet_v1.1`（3-seed mean, ddof=1） | 2.9423 ± 0.1173° | 3.9679 ± 0.1719° | 0.816% | 1.230% | 方法线参考 |
 | D2-B / v1.9（3-seed mean, ddof=1） | 2.860 ± 0.043° | 3.425 ± 0.040° | 0.791% | 0.896% | v2 parent recipe / 对照 |
 | `zznet_v2` MidGeom-B（3-seed mean, ddof=1） | 2.7444 ± 0.0232° | 3.4035 ± 0.0854° | 0.712% | 0.884% | 当前方法线配方（未正式 lock） |
