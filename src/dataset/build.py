@@ -14,7 +14,7 @@ import random
 
 from .ROISPEEDPLUSDataset import ROISPEEDPLUSDataset
 from .transforms        import *
-from .target_generators import HeatmapGenerator, DirectionGenerator
+from .target_generators import HeatmapGenerator, DirectionGenerator, DenseTargetGenerator
 from utils.utils        import load_tango_3d_keypoints
 
 def _seed_worker(worker_id):
@@ -54,10 +54,17 @@ def build_dataset(cfg, split='train', load_labels=True):
                         load_tango_3d_keypoints(cfg.DATASET.KEYPOINTS),
                         frame=str(cfg.MIDDLE_SUPERVISION.DIRECTION_FRAME))
                 g = direction_generator
+            elif h == 'dense':
+                if cfg.MODE != 'dense':
+                    raise ValueError("head 'dense' requires MODE=dense")
+                # Only the synthetic training split builds the mutable dense
+                # labels; validation/test keep the static asset for decoding
+                # and never generate GT dense labels.
+                g = DenseTargetGenerator(cfg, build_asset=(split == 'train'))
             else:
                 raise ValueError(
-                    f'{h} supervision needs a research data adapter; only the '
-                    'heatmap / heatmap_ds / geom_dir targets exist in this tree')
+                    f'{h} supervision needs a registered data adapter; only the '
+                    'heatmap / heatmap_ds / geom_dir / dense targets exist in this tree')
 
             target_generators.append(g)
     else:

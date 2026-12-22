@@ -27,6 +27,7 @@ logger = logging.getLogger(__name__)
 _BASELINE_TARGETS = ('heatmap',)
 _RESEARCH_TARGETS = ('heatmap', 'segmentation', 'geometry', 'teacher_heatmap',
                      'direction')
+_DENSE_TARGETS = ('dense_valid', 'dense_fg', 'dense_frag', 'dense_xyz')
 
 
 def _build_backbone(cfg):
@@ -90,6 +91,7 @@ class SPNv2(nn.Module):
         # Baseline keeps the original single-head forward path; research runs
         # share a mutable context so a head may read another head's prediction
         # (predicted region features) during both training and inference.
+        # Dense is a separate single-head mode with its own target whitelist.
         self.use_context = self.mode == 'research'
 
         # Build backbone and optional neck
@@ -111,7 +113,10 @@ class SPNv2(nn.Module):
         self.test_h_names = list(cfg.TEST.HEAD)
         self.test_h_idx = [self.head_names.index(h) for h in self.test_h_names]
 
-        self.head_target_keys = _RESEARCH_TARGETS if self.use_context else _BASELINE_TARGETS
+        if self.mode == 'dense':
+            self.head_target_keys = _DENSE_TARGETS
+        else:
+            self.head_target_keys = _RESEARCH_TARGETS if self.use_context else _BASELINE_TARGETS
 
         # Training-only cross-lighting feature consistency (research mode).
         # Off by default; no parameters are added, so inference is identical.
@@ -131,6 +136,11 @@ class SPNv2(nn.Module):
             self.consistency = ConsistencyLoss(cfg)
             self.consistency_weight = float(cfg.CONSISTENCY.WEIGHT)
             self.consistency_eps = float(cfg.CONSISTENCY.EPS)
+
+    def dense_head(self):
+        if self.mode != 'dense':
+            raise RuntimeError('dense_head() is only available in MODE=dense')
+        return self.heads[self.head_names.index('dense')]
 
     def forward(self, x, is_train=False, gpu=torch.device('cpu'), **targets):
 

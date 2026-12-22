@@ -6,7 +6,7 @@ type: note
 status: active
 language: zh
 created: 2026-12-18
-updated: 2026-12-21
+updated: 2026-12-22
 audience: [human, agent]
 tags: [status, zznet_v1.1, D2-B, fail30, E_q, evidence-boundary]
 sources:
@@ -16,6 +16,8 @@ sources:
   - experiments/baseline_s/zznet-S_baseline_v1.9_d2b_261217_seed2026/metrics.csv
   - experiments/baseline_s/zznet-S_baseline_v1.9_d2b_261217_seed2027/metrics.csv
   - results/diagnostics/d2b_confirm_261218/summary.json
+  - experiments/baseline_s/zznet-S_baseline_v3_dense_p_261222_seed2025/metrics.csv
+  - results/diagnostics/dense_p_verify/summary.json
 related:
   - 00_Index/project-overview.md
   - 05_Experiments/baseline-s.md
@@ -191,9 +193,37 @@ evidence_level: primary
 - 机制观察（N）：梯度冲突仅出现在第 1 个 epoch，冲突批次比例随机组深度升高（input 3.7%、block01 3.6%、block06 4.5%、block10 11.1%、block12 18.0%），第 2–30 epoch 13 个参数组冲突比例全部为 0；主辅 cosine 由 ep1 约 0.15–0.58 升至 ep30 约 0.92–0.99，辅助/主梯度范数比由约 0.03 升至约 0.07–0.10，投影后范数与加权辅助范数几乎相同（后段投影基本不触发）。该模式说明 H 训练中后段主/辅梯度已在同向一侧，初期投影不足以改变最终轨迹。
 - 成本：推理 Params 22,725,003 / FLOPs 48,070,150,144 不变；训练 Params 23,927,991（M/N 均同 H）；latency `missing`。训练耗时：H 约 7h00m（后台 TB 30 epoch 累计 6.92 h）、M 6h05m（5.99 h，峰值显存 12,790 MiB / reserved 24,862）、N 6h50m（6.75 h，峰值显存 13,401 MiB / reserved 25,016）；同日同机并发对照（ep1–26）M 714 s/epoch vs N 823 s/epoch，N 每 epoch 约 +15.2%（多一次反向梯度计算）；N vs H 墙钟相近但受并发/环境波动影响，不能将相同轮数表述为相同计算成本；N 显存 reserved 较 H +616 MiB。
 
+## 2026-12-22 dense P（单图表面碎片对应基线，v3，seed 2025 结果）
+
+配置：`configs/active/zznet-S-dense-p.yaml`（`MODE=dense`、`TEST.POSE_PROTOCOL=dense_pnp`，独立于 MiDGeom 的求解器扩展行，不进冻结 Protocol A 主表）。记录：`experiments/baseline_s/zznet-S_baseline_v3_dense_p_261222_seed2025/`；30 epochs（01:38:17–08:49:05，约 7h11m），`model_final.pth.tar`，单模型无 TTA/ensemble。前端 DeiT III ViT-S/16 + 两级上采样 257 通道头（1 fg + F=64 碎片 + 64×3 局部偏移）；在线用 GT 位姿对固定 NeuS `mesh20000.obj` 射线求交标签（仅 synthetic train）；解算 top-1 稠密对应 → EPnP RANSAC 256 + LM ≤10。`verify_dense_p.py` 31/31 通过（`results/diagnostics/dense_p_verify/summary.json`）。
+
+| 臂（seed 2025） | lightbox `E_q*` / `E_t*` / `E_pose*` / fail30 | sunlamp `E_q*` / `E_t*` / `E_pose*` / fail30 | synthetic `E_q*` / `E_t*` / `E_pose*` / fail30 |
+| --- | --- | --- | --- |
+| H 参考（同 seed） | 2.7395° / 0.01530 / 0.06312 / 0.742% (50) | 3.2610° / 0.01791 / 0.07482 / 0.681% (19) | 0.5964° / 0.00393 / 0.01434 / 0.042% (5) |
+| **dense P** | 7.7210° / 0.03519 / 0.16994 / 4.228% (285) | 10.7312° / 0.04368 / 0.23098 / 6.091% (170) | 4.6958° / 0.02986 / 0.11181 / 2.726% (327) |
+
+- 覆盖/失败：reject 18/14/71（coverage 0.99733/0.99498/0.99408），full failure（reject 或 raw >30°）0.04496/0.06593/0.03318；raw `E_q` P95 25.96°/35.42°/15.45°，P99 85.39°/135.55°/81.98°；reject 主因 `insufficient_correspondences`（15/14/61）；候选数多数触顶 1024，内点均值 514/474/626。
+- 成本：Params 22,756,737（backbone 21,674,496 + head 1,082,241）；FLOPs 48,860,121,088；网络前向 batch1 延迟 4.269 ms median / 4.373 ms P95（RTX 5090，`cost.json`）；端到端延迟、训练峰值显存 `missing`；训练标签构造约 26–40 ms/sample（raycast 10–16 ms/sample）。
+- 判读：相对同 seed H 三域均大幅退化，状态 `negative`（单 seed 探索，不宣称显著、不正式关闭、不补 seed）。同时改变监督形式、输出表示与求解器，总差值不能归因给单一组件；网格与关键点表面距离最大 6.85 mm，不足以解释 4–11° 误差，失败机制待离线逐样本分析。
+- 披露：网格重建数据来源（是否接触 Synthetic validation 或 HIL）与网格专属许可未核实，存在潜在信息泄漏风险，不宣称纯合成几何监督；历史 HIL 仍为开发域。
+
+## 2026-12-22 MiDGeom-O（v2 方向损失全局外积项，seed 2025 结果）
+
+配置：`configs/active/zznet-S-midgeom-o.yaml`（H 前向/12 层投影/44 通道辅助头/D2-B/预算/初始化/推理路径完全不变，仅 `MIDDLE_SUPERVISION.DIRECTION_LOSS='gaussian_target_global'` = 0.8 `L_dir` + 0.2 样本内 `s·||C||_F²` 全局方向外积项，FP32、不 detach、混合系数锁定 0.2）；直接对照 H seed 2025。验证 `verify_midgeom_o.py` 9/9（`results/diagnostics/midgeom_o_verify/summary.json`）。记录：`experiments/baseline_s/zznet-S_baseline_v2_midgeom_o_261222_seed2025/`。
+
+| 臂（seed 2025） | lightbox E_q* / E_t* / E_pose* / fail30 | sunlamp E_q* / E_t* / E_pose* / fail30 | synthetic E_q* / E_t* / E_pose* / fail30 |
+| --- | --- | --- | --- |
+| **H all-12 projection（对照）** | 2.7395° / 0.01530 / 0.06312 / 0.742% (50) | 3.2610° / 0.01791 / 0.07482 / 0.681% (19) | 0.5964° / 0.00393 / 0.01434 / 0.042% (5) |
+| **O global outer-product** | 2.9917° / 0.01663 / 0.06884 / 0.861% (58) | 3.4752° / 0.02084 / 0.08150 / 0.824% (23) | 0.5916° / 0.00404 / 0.01436 / 0.025% (3) |
+| B camera（同 seed 参照） | 2.7233° / 0.01594 / 0.06347 / 0.742% (52) | 3.4839° / 0.01761 / 0.07842 / 0.681% (26) | 0.5851° / 0.00393 / 0.01434 / 0.033% (4) |
+
+- 逐帧配对 vs H（同 filename，fixed seed 10,000 bootstrap，探索性）：LB `E_q` 差 +0.252° [95% CI +0.072,+0.444]，fail30 50→58（救回 15 / 新增 23）；SL +0.215° [−0.010,+0.447]，19→23（救回 5 / 新增 9）；SY −0.005° [−0.022,+0.011]，5→3（救回 3 / 新增 1）。raw 角度/绝对平移：LB 2.9929°/0.10517 m、SL 3.4758°/0.13072 m、SY 0.5916°/0.02118 m；P95/P99/worst5%：LB 7.652/26.119/27.897°、SL 7.215/23.577/25.583°、SY 1.496/3.159/3.029°。coverage 100%，reject 0，无无效解。
+- 判读：O 相对直接对照 H 两真实域全指标退化，仅 synthetic 小幅改善且 fail30 5→3；次比 B 同 seed 无共同收益（仅 SL `E_q*` −0.0087°）。**negative**（单 seed 探索，不正式关闭）。O 改变方向总尺度，不能单凭 O 落败断言共同分量机制无效，尺度匹配对照留作后续、未自动启动。成本：推理 Params 22,725,003 / FLOPs 48,070,150,144 / latency `missing`；训练 Params 23,927,991；训练耗时 6.13 h；峰值显存 12,799 MiB（reserved 24,396 MiB）。
+
 ## 关键风险与证据边界
 
 0. **`zznet_v2`（MidGeom-B）证据边界**：Lightbox 三 seed 均改善；Sunlamp 相对 v1.9 均值仅 −0.021°、逐 seed 方向不一致（+0.043/+0.034/−0.140°）、`E_pose*` 均值 0.07800 vs 0.07721 略高；synthetic 0.5969° vs v1.9 0.6069° 逐 seed 混合（−0.038/−0.005/+0.013）；未做 paired bootstrap / 5-seed 扩展；不宣称两域稳定共同改善。
+0b. **dense P（v3）边界**：seed 2025 单模型三域均大幅退化（`E_q*` 7.72°/10.73°/4.70°，fail30 4.23%/6.09%/2.73%），coverage 0.994–0.997；为独立 `dense_pnp` 求解器扩展行，不能与 spnv3 主表混列，也不得据此正式关闭“稠密对应”方向；网格重建数据的合成验证/HIL 接触与许可未核实，存在潜在泄漏风险。
 1. **HIL 不是盲测**：Lightbox / Sunlamp 已被用于探针与 D2-B 触发确认，任何 HIL-informed 选择均属 target-domain development；HIL labels/images/statistics 从未进入训练。
 2. **GT RoI 不是全图评测**：`E_t*` 由 EPnP 从定位点解出，不是 crop 常数，但不是独立 full-image translation 指标；全图平移只在 Protocol C 评价。
 3. **均值由尾部撑起**：不能用去掉失败帧的方式倒推目标；`fail30` 是预登记严重失效事件。
@@ -208,7 +238,9 @@ evidence_level: primary
 - 2026-12-20 MiDGeom-C / MiDGeom-D seed 2025 已训练完成并完成三域测试（见上节）：Sunlamp 均值改善、Lightbox 退化且 F30 变差；是否补 seed 2026/2027 确认或暂停待用户确认。
 - 2026-12-20 MiDGeom-F / MiDGeom-G seed 2025 已完成训练（15:21 启动，F 21:50 / G 22:01 完成）与三域全量测试（22:01–22:21）：F 仅 LB `E_q*` −0.023°、G 仅 SL `E_q*` −0.027°，两者 `fail30` 与另一域均未优于 parent B；是否补 seed 2026/2027、做消融或暂停待用户确认。设计/验证见 `src/tools/diagnostics/verify_midgeom_fg.py`（20/20，`results/diagnostics/midgeom_fg_verify/summary.json`）与 `06_Hypotheses/middle-geometry-supervision.md` §11。
 - 2026-12-21 MiDGeom-H / MiDGeom-I seed 2025 已完成训练与三域测试：H 三域 E_q* 均优于同容量最深对照 I。H 已补齐 seed 2026/2027（08:08 启动，14:45 / 14:53 完成，14:54–15:06 三域测试）：Sunlamp 三 seed 均优于同 seed B（均值 3.299° vs 3.403°，fail30 64 vs 74），Lightbox 仅 seed 2026 的 E_q* 改善、三 seed 均值 2.759° vs 2.744° 且 fail30 154 vs 144。是否做 paired bootstrap、补 I 的多 seed、继续多深度方向或锁定待用户确认。
+- 2026-12-22 MiDGeom-O seed 2025 已完成训练（01:28 启动、07:41 完成，6.13 h）与三域全量测试（07:41–07:55）：相对直接对照 H 两真实域 `E_q*`/`E_t*`/`E_pose*`/fail30 均退化（LB 2.9917° vs 2.7395°、fail30 58 vs 50；SL 3.4752° vs 3.2610°、23 vs 19），仅 synthetic 略好（0.5916° vs 0.5964°、fail30 3 vs 5）；负结果，单 seed 探索，不自动关闭方向；是否补 seed、做尺度匹配对照或暂停待用户确认。
 - 2026-12-21/22 MiDGeom-M / MiDGeom-N seed 2025 已完成训练（M 17:08 启动、23:13 完成；N 17:08 启动、23:58 完成）与三域全量测试（23:58–00:11）：两者相对直接对照 H 三域 E_q* 均退化、两真实域 E_pose*/fail30 更差；N 的梯度冲突仅第 1 epoch 出现（block12 18.0%），第 2–30 epoch 全为 0。是否补 M/N 其他 seed、做 M+N 组合、暂停该方向或锁定待用户确认；本轮不自动补 seed、不运行 M+N 组合、不关闭方向。
+- 2026-12-22 dense P（`zznet-S_baseline_v3_dense_p_261222_seed2025`，seed 2025）训练与三域全量测试完成：`E_q*` 7.7210°/10.7312°/4.6958°、fail30 4.228%/6.091%/2.726%，coverage 0.99733/0.99498/0.99408；相对同 seed H 三域均大幅退化，状态 `negative`。是否暂停/正式关闭该方向、或仅保留为失败基线待用户确认；本轮不补 seed、不补 Probe/子集测试、不改求解器复跑。
 - 若锁定，是否按协议进入 Stage 5（主表、ablation、efficiency、rescued/new failure、hard cases、negative results）；
 - 是否正式关闭/重开某些 `negative` / `paused` 方向（C1/C2、N2、N3、K1、attw、FG_LOCK、keypoints 路线等）；
 - Stage 6（Protocol B/C、SHIRT、第二目标）与论文投稿路线选择。

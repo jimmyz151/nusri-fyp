@@ -21,6 +21,7 @@ from utils.postprocess import (solve_pose_from_heatmaps,
                                heatmap_to_input_pixel, project_keypoints)
 from utils.metrics import *
 from utils.visualize import *
+from engine.dense_inference import _do_valid_dense
 
 logger = logging.getLogger("Testing")
 
@@ -71,6 +72,13 @@ def do_valid(epoch, cfg, model, data_loader, camera, keypts_true_3D,
     用于训练内验证和 probe（降低内存与磁盘开销）。
     return_metrics=True 时返回 (final_pose, metrics_dict)。
     """
+
+    if cfg.MODE == 'dense' or cfg.TEST.POSE_PROTOCOL == 'dense_pnp':
+        return _do_valid_dense(
+            epoch, cfg, model, data_loader, camera, keypts_true_3D,
+            valid_fraction=valid_fraction, log_dir=log_dir, device=device,
+            phase=phase, save_artifacts=save_artifacts,
+            return_metrics=return_metrics, show_progress=show_progress)
 
     batch_time = AverageMeter('', 'ms', ':6.1f')
     data_time  = AverageMeter('', 'ms', ':6.1f')

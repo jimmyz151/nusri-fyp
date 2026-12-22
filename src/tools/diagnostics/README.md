@@ -56,6 +56,8 @@ $PY src/tools/diagnostics/diag_align.py --frames 200 --device cuda:0
 - `verify_midgeom_v2.py`：MiDGeom-C（spatially weighted direction loss）与 MiDGeom-D（viewpoint-aligned direction）无训练验证：配置公平性、`Q v = e_z` 几何与退化情形、C 损失公式/零输入能量/背景零梯度、训练前向与梯度路径、推理跳过辅助头、Params/FLOPs 不变；不读 SPEED+ 原始数据。结果写 `results/diagnostics/midgeom_v2_verify/summary.json`。
 - `verify_midgeom_fg.py`：MiDGeom-F（balanced multi-depth geometry supervision）与 MiDGeom-G（learnable multi-depth geometry fusion）20 项无训练验证：F/G 相对 B 仅声明字段不同；12 个 Block 直接输出顺序/形状（不含 Final LayerNorm）；F 均衡采样、3 batch 周期每层 8 样本、断点可复现、标签顺序、未选特征零梯度、完整周期等价均匀多层监督、强制 Block 10 等价 B；G 初值 1/12、one-hot Block 10 等价 B、`depth_logits` 由 optimizer 管理且梯度非零有限；单次辅助 Head 调用、`L_total=L_main+0.1*L_aux`、eval 移除多层 hook、共享权重推理与 B/v1.9 一致、剥离后 state_dict 兼容、Params/FLOPs、BF16 稳定、采样不消耗全局 RNG。结果写 `results/diagnostics/midgeom_fg_verify/summary.json`。
 
+- `verify_dense_p.py`：dense P（单图表面碎片对应基线，`MODE=dense` / `dense_pnp`）31 项无训练验证：配置隔离与非法组合拒绝、NeuS 网格哈希/确定性锚点资产/关键点对齐、ROI 往返与边界、人工网格前/后表面遮挡与正深度、非零畸变非单位姿态标签与解码逆变换、257 通道/排序/top-2 接口/非有限清理、PnP 共线/不足/已知解/各向异性/确定性、masked loss/空样本/梯度/BF16、评测不生成 GT 稠密标签与无效样本统计、D2-B 延迟流水线目标保留；不读 SPEED+ 原始数据。结果写 `results/diagnostics/dense_p_verify/summary.json`。
+
 ### Historical probes（SPNv3 / B line）
 
 - `probe_feature_mirror.py`：mirror-pair feature separability

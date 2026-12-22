@@ -206,11 +206,19 @@ def do_train(epoch, cfg, model, data_loader, optimizer, log_dir=None,
         except Exception:  # noqa: BLE001 - memory monitoring only
             pass
     outside, seen = 0, 0
+    dense_label_ms = 0.0
+    dense_raycast_ms = 0.0
+    dense_timing_batches = 0
     # Loop through dataloader
     end = time.time()
     for idx, (images, targets) in enumerate(data_loader):
         start = time.time()
         data_time.update((start - end)*1000)
+        if 'dense_label_ms' in targets:
+            dense_label_ms += float(targets['dense_label_ms'].float().sum().item())
+            dense_raycast_ms += float(targets.get(
+                'dense_raycast_ms', torch.zeros(1)).float().sum().item())
+            dense_timing_batches += int(len(targets['dense_label_ms']))
         if 'surface_map' in targets:
             # Training-only mask target; never part of the model forward.
             targets = dict(targets)
@@ -343,6 +351,9 @@ def do_train(epoch, cfg, model, data_loader, optimizer, log_dir=None,
         for k, v in loss_items.items():
             if k not in loss_meters:
                 loss_meters[k] = AverageMeter(k, '', ':.2e')
+                # 新损失分量也要进入逐 batch 进度行与 epoch 日志汇总，
+                # 不能只在最后/首个 batch 出现；AverageMeter 汇总整个 epoch。
+                progress.meters.append(loss_meters[k])
             loss_meters[k].update(float(v), images.shape[0])
 
         # Full step, including the wait for this batch. Elapsed time and ETA
@@ -362,6 +373,11 @@ def do_train(epoch, cfg, model, data_loader, optimizer, log_dir=None,
     norms = torch.stack(grad_norms).float()
     stats = {name: float(meter.avg) for name, meter in loss_meters.items()}
     stats['grad_norm'] = float(norms.mean())
+    if dense_timing_batches:
+        stats['dense_label_ms'] = dense_label_ms / dense_timing_batches
+        stats['dense_raycast_ms'] = dense_raycast_ms / dense_timing_batches
+        logger.info('Dense label construction: %.3f ms/sample (raycast %.3f ms/sample)',
+                    stats['dense_label_ms'], stats['dense_raycast_ms'])
     if seen:
         stats['roi_outside'] = outside / seen
         logger.info('RoI outside before target encoding: %d/%d', outside, seen)

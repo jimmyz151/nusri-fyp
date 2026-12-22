@@ -231,6 +231,12 @@ class ROISPEEDPLUSDataset(SPEEDPLUSDataset):
                         anno['rotationmatrix'], anno['translation'])
                     targets['direction'] = torch.from_numpy(
                         np.ascontiguousarray(direction, dtype=np.float32))
+                elif h == 'dense':
+                    # Dense surface labels come from the actual random GT RoI
+                    # and GT pose through the shared static surface asset.
+                    dense = self.target_generators[i](
+                        affine, anno['rotationmatrix'], anno['translation'])
+                    targets.update(dense)
                 else:
                     raise ValueError(
                         f'{h} needs a research data target adapter; this tree '

@@ -6,7 +6,7 @@ type: protocol
 status: active
 language: zh
 created: 2026-12-18
-updated: 2026-12-21
+updated: 2026-12-22
 audience: [human, agent]
 tags: [evidence-boundary, data-roles, HIL, GT-RoI, SHIRT, disclosure, provenance]
 sources:
@@ -80,4 +80,7 @@ evidence_level: primary
 - ❌ `E_t*` 是独立 full-image translation 指标。
 - ❌ MiDGeom-H 已在两域同时稳定改善（H 三 seed：Sunlamp `E_q*` 逐 seed 均优于同 seed B；Lightbox 仅 seed 2026 改善，三 seed 均值与 `fail30` 略差于 B；未做 paired bootstrap）。
 - ❌ 仅凭 MiDGeom-H 三 seed 或 H/I seed 2025 结果锁定方法或正式关闭多深度/其他 MidGeom 方向。H vs I 同容量对照仍只有 seed 2025。
+- ❌ 仅凭 MiDGeom-O seed 2025 单模型结果（相对直接对照 H 两真实域 `E_q*`/`E_t*`/`E_pose*`/fail30 均退化，仅 synthetic 略好）就正式关闭“方向共同分量/全局外积约束”方向，或断言该分量无信息；O 同时改变方向总尺度，尺度匹配对照未做，且单 seed 探索未做多 seed 确认。
 - ❌ 仅凭 MiDGeom-M / N seed 2025 单模型结果（均相对 H 退化）就正式关闭“多深度信息冗余”或“辅助梯度冲突”方向、宣称 M+N 组合必然无效，或反之宣称投影机制无普遍价值；N 的投影仅约束原始梯度空间方向关系，不保证 AdamW 更新后主任务下降，其冲突统计只来自单个 seed/一次训练轨迹。
+- ❌ dense P（v3）有效或可作为方法候选：seed 2025 三域 `E_q*` 7.7210° / 10.7312° / 4.6958°、fail30 4.228% / 6.091% / 2.726%、coverage 0.994–0.997，相对同 seed H 大幅退化；且结果属独立 `dense_pnp` 求解器扩展行，不能进入冻结 Protocol A 主表，也不能单凭该总差值把退化归因给某个组件。
+- ❌ 宣称 dense P 的几何监督为纯合成：NeuS 网格重建数据来源（是否接触 Synthetic validation 或 HIL）与网格专属许可未在仓库核实；`speedplusv2/LICENSE.md` 为 CC BY-NC-SA 4.0，存在潜在信息泄漏风险，必须披露。

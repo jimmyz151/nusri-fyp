@@ -111,18 +111,23 @@ evidence_level: primary
 | MiDGeom-D / v2 `midgeom_d` | B + viewpoint-aligned direction | 2.8664°（1s） | 3.4044°（1s） | 0.5852°（1s） | 60/24/3 | seed 2025 探索；SL 改善、LB 退化 |
 | MiDGeom-M / v2 `midgeom_m` | H + 全层平均与相邻层增量分解输入 | 2.7845°（1s） | 3.7302°（1s） | 0.6193°（1s） | 51/32/4 | seed 2025 探索；相对 H 三域退化 |
 | MiDGeom-N / v2 `midgeom_n` | H + 训练期分层辅助梯度冲突投影 | 2.8393°（1s） | 3.4561°（1s） | 0.6149°（1s） | 53/27/4 | seed 2025 探索；相对 H 三域退化 |
+| MiDGeom-O / v2 `midgeom_o` | H + 方向损失 0.8 `L_dir` + 0.2 全局方向外积项 (`gaussian_target_global`) | 2.9917°（1s） | 3.4752°（1s） | 0.5916°（1s） | 58/23/3 | seed 2025 探索；相对 H 两真实域严重退化、仅 SY 略好，`negative` |
+| **dense P / v3 `dense_p`**（`dense_pnp` 扩展行） | 独立单图表面碎片头（257 通道，F=64）+ top-1 稠密对应 PnP | 7.7210°（1s） | 10.7312°（1s） | 4.6958°（1s） | 285/170/327（4.228%/6.091%/2.726%） | seed 2025 探索；相对同 seed H 三域大幅退化，coverage 0.994–0.997，`negative` |
 
 ### 关键细节
 
 - **C1/C2**：关闭路径与 baseline 逐位一致；推理仍 22,725,003 / 48,070,150,144；C2 vs C1 配对差 LB +0.0139 [−0.1615,+0.1962]、SL +0.1087 [−0.1658,+0.3797]、SY +0.0003 [−0.0169,+0.0155]；一致性收敛（cos ~0.982–0.984）但无定位/位姿收益。详见 `04_Diagnostics/` 与 `07_Decisions/closed-directions.md`。
 - **N2-A**：Params 22,725,003→22,823,309（+98,306），FLOPs 48.070G→48.224G（+0.32%），latency missing；三域全退化。
 - **N3-A**：Params 21,971,467（−753,536），FLOPs 46.172G（−3.95%）；LB +0.306° 退化、SL −0.068° 略好、SY +0.026°；`E_pose*`/`E_t*` 两域均变差。
+- **dense P（v3）**：配置 `configs/active/zznet-S-dense-p.yaml`；DeiT III ViT-S/16 + 两级上采样 257 通道头（1 fg + 64 碎片 + 64×3 局部偏移），在线 GT 位姿射线求交 NeuS `mesh20000.obj` 标签（synthetic train only），top-1 稠密对应后 EPnP RANSAC 256 + LM ≤10；Params 22,756,737 / FLOPs 48,860,121,088 / 网络前向 4.269 ms median、4.373 ms P95；`verify_dense_p.py` 31/31；seed 2025 三域全量：LB `E_q*` 7.7210°/`E_t*` 0.03519/`E_pose*` 0.16994/F30 285/reject 18，SL 10.7312°/0.04368/0.23098/F30 170/reject 14，SY 4.6958°/0.02986/0.11181/F30 327/reject 71；属独立 `dense_pnp` 求解器扩展行，不进 spnv3 主表；`negative`；网格重建数据来源/许可未核实，存在潜在泄漏风险。
 - **K1-A/B**：三教师 v1.1 ensemble（clean view）→ v1.1 学生（full aug）；HIL 两域 `E_pose*`/`E_t*`/F30 均变差；synthetic 仅微幅（~−2%）；λ 未扫描；2026-12-17 用户暂停。
 - **D2-A**：两套压力集改善（辅助诊断），但干净合成/Lightbox 退化、`edge_angle>=85°` 期望未达；无多 seed。
 - **D2-B**：三 seed 确认见 `00_Index/current-state.md`；Sunlamp 逐 seed 配对 CI 均不含 0，Lightbox CI 含 0，synthetic 退化 +5.1%，压力集退化；HIL 已成为开发域；2026-12-18 用户暂缓锁定。
 - **MidGeom-B / `zznet_v2`**：基于 D2-B + Block 10 训练专用 3D 方向辅助头（A=fixed 仅 seed 2025 对照，未见跨域收益）；B 三 seed 均完成三域测试，Lightbox E_q* 逐 seed 改善、Sunlamp 均值略降但逐 seed 方向不一致、E_pose* 均值略高；推理参数/FLOPs 不变，latency missing；2026-12-19 用户确认更新为当前方法线配方。
 - **MiDGeom-C / D（v2，seed 2025）**：基于 MidGeom-B，C 改 spatially weighted direction loss，D 改 viewpoint-aligned direction；两者相对 B seed 2025 均 Sunlamp E_q* 改善（3.3773°/3.4044° vs 3.4839°）但 Lightbox 退化（2.8618°/2.8664° vs 2.7233°，F30 52→56/60），synthetic C 0.6043° 略退、D 0.5852° 持平；E_pose* LB 0.06791/0.07071、SL 0.07832/0.07661；单 seed 探索，未显示跨域共同改善，未做配对 bootstrap/多 seed 确认。
 - **MiDGeom-M / N（v2，seed 2025，直接对照 H）**：H seed 2025 = LB 2.7395°/F30 50、SL 3.2610°/F30 19、SY 0.5964°/F30 5。M 三域 E_q* 均退化（+0.045/+0.469/+0.023°），LB/SL E_pose* 0.06502/0.08297、F30 51/32；N 三域 E_q* 均退化（+0.100/+0.195/+0.019°），E_pose* 0.06561/0.07929、F30 53/27；两者均未显示相对 H 的跨域收益（单 seed，未关闭）。N 的梯度冲突仅第 1 epoch 出现（block12 18.0%、block10 11.1%、block01 3.6%），第 2–30 epoch 全为 0。
+
+- **MiDGeom-O（v2，seed 2025，直接对照 H）**：H 前向/损失尺度不变，仅方向损失换为 `gaussian_target_global`；`verify_midgeom_o.py` 9/9；训练 6.13 h、峰值显存 12,799 MiB；三域全量：LB `E_q*` 2.9917°/`E_t*` 0.01663/`E_pose*` 0.06884/F30 58、SL 3.4752°/0.02084/0.08150/F30 23、SY 0.5916°/0.00404/0.01436/F30 3；相对 H seed 2025（LB 2.7395°/F30 50、SL 3.2610°/F30 19、SY 0.5964°/F30 5）两真实域退化（LB +0.252°、SL +0.215°，配对 bootstrap CI 分别为 [+0.072,+0.444] 与 [−0.010,+0.447]；fail30 纠错/误改 LB 15/23、SL 5/9），仅 synthetic 略好（−0.005°，3/1）；`negative`（单 seed 探索，不正式关闭；O 改变方向总尺度，尺度匹配对照未启动）。
 
 ## 5. 证据路径
 

@@ -27,6 +27,7 @@ import torch
 from .vitpose import ViTPoseHead
 from .vitpose_fuse import ViTPoseMDFuseHead, ViTPoseMSFuseHead, ViTPoseMSFuse2Head
 from .geom_direction import GeomDirectionHead
+from .dense import DenseSurfaceHead
 
 # Log tag per head.  `heatmap` stays `hmap` so the frozen baseline scalars and
 # the TensorBoard key set do not move.
@@ -36,6 +37,7 @@ LOSS_TAGS = {
     'segmentation': 'segm',
     'geometry': 'geom',
     'geom_dir': 'geom_dir',
+    'dense': 'dense',
 }
 
 
@@ -129,6 +131,7 @@ def make_geom_dir_head(in_channels, cfg, index=0):
     loss_names = {
         'gaussian_target': 'geom_dir_mse',
         'spatially_weighted': 'geom_dir_weighted_mse',
+        'gaussian_target_global': 'geom_dir_global_mse',
     }
     if direction_loss not in loss_names:
         raise ValueError(
@@ -152,12 +155,20 @@ def make_geom_dir_head(in_channels, cfg, index=0):
         torch.random.set_rng_state(rng_state)
 
 
+def make_dense_head(in_channels, cfg, index=0):
+    """Dense P surface-fragment head (MODE=dense only)."""
+    if cfg.MODE != 'dense':
+        raise ValueError("head 'dense' requires MODE=dense")
+    return DenseSurfaceHead(in_channels, cfg, index)
+
+
 HEADS = {
     'heatmap': make_heatmap_head,
     'heatmap_ds': make_heatmap_ds_head,
     'segmentation': make_segmentation_head,
     'geometry': make_geometry_head,
     'geom_dir': make_geom_dir_head,
+    'dense': make_dense_head,
 }
 
 
@@ -181,6 +192,7 @@ __all__ = [
     'ViTPoseMSFuseHead',
     'ViTPoseMSFuse2Head',
     'GeomDirectionHead',
+    'DenseSurfaceHead',
     'HEADS',
     'LOSS_TAGS',
     'head_loss_tag',

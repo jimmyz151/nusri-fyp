@@ -6,7 +6,7 @@ type: note
 status: active
 language: zh
 created: 2026-12-19
-updated: 2026-12-20
+updated: 2026-12-22
 audience: [human, agent]
 tags: [stage4, middle-supervision, geometry-supervision, 3D-direction, ViT, Block10, deep-supervision, D2-B]
 sources:
@@ -295,3 +295,28 @@ evidence_level: primary
 - 判读：（1）M 相对 H 三域 `E_q*` 均退化（LB +0.045°、SL +0.469°、SY +0.023°），两真实域 `E_pose*` 更高、fail30 更差（LB 50→51、SL 19→32），LB `E_t*` 变差；（2）N 相对 H 三域 `E_q*` 均退化（LB +0.100°、SL +0.195°、SY +0.019°），两真实域 `E_pose*` 与 fail30 均更差（LB 50→53、SL 19→27），两域 `E_t*` 均变差；（3）两者仅 synthetic fail30 5→4；相对 parent B 也无共同收益（M 三域 `E_q*` 均更高；N 仅 SL `E_q*` 略低 0.028° 但 `E_pose*`/`E_t*`/fail30 更差）。单 seed 探索，不宣称统计显著性，不自动锁定或关闭。
 - N 机制观察：梯度冲突仅出现在第 1 个 epoch（冲突批次比例 input 3.7%、block01 3.6%、block06 4.5%、block10 11.1%、block12 18.0%，随深度升高），第 2–30 epoch 13 组全部为 0；主辅 cosine 由 ep1 约 0.15–0.58 升至 ep30 约 0.92–0.99，辅助/主范数比由约 0.03 升至约 0.07–0.10；投影后范数与加权辅助范数几乎相同（后段投影基本不触发）。即 H 训练中后段主/辅梯度方向已一致，冲突投影只在初期起作用且不足以改变最终轨迹；这不证明梯度冲突在其他设置下不重要，也不等价于 AdamW 更新后主任务一定下降。
 - 成本：推理 Params 22,725,003 / FLOPs 48,070,150,144 / latency `missing` 不变；训练 Params 23,927,991（M/N 均同 H）。训练耗时：H 约 7h00m（TB 累计 6.92 h、峰值显存 13,832 MiB / reserved 24,400）、M 6h05m（5.99 h、峰值显存 12,790 MiB / reserved 24,862）、N 6h50m（6.75 h、峰值显存 13,401 MiB / reserved 25,016）；同日同机并发（ep1–26）M 714 s/epoch vs N 823 s/epoch，N 每 epoch 约 +15.2%（两次 autograd.grad 反向），reserved 显存较 H +616 MiB；不能用相同 30 epochs 表述相同计算成本。
+
+## 14. 2026-12-22 MiDGeom-O（方向损失全局外积项，seed 2025 结果）
+
+> 直接对照为 MiDGeom-H seed 2025（配置 `configs/active/zznet-S-midgeom-h.yaml`，记录 `experiments/baseline_s/zznet-S_baseline_v2_midgeom_h_261220_seed2025/`；其 `config.yaml` 与当前仓库 H 配置逐字段一致）。2026-12-22 01:28 用户确认后启动 seed 2025 训练（GPU 0），07:41 完成并自动完成三域全量测试。
+
+- **假设**：H 的逐像素方向损失 `L_dir = ||V - G*d||^2` 之外，样本内预测方向均值 `p_i` 与 GT 方向 `d_i` 的共同变化（跨关键点外积均值）可能值得额外建模；验证该分量是否带来跨域收益，不引入 P 的稠密分支/额外解算器/新训练任务。
+- **配置**：`configs/active/zznet-S-midgeom-o.yaml`，相对 H 只改 `EXP_NAME=zznet-S_baseline_v2_midgeom_o_261222_seed2025` 与 `MIDDLE_SUPERVISION.DIRECTION_LOSS='gaussian_target_global'`。单卡、seed 2025、30 epochs、batch 32、448×448、DeiT III ViT-S/16 原始 IN-22K→IN-1K、`AUTO_RESUME=False`；D2-B/noflip/shift/增强顺序/AdamW/LR 1e-3/WD 1e-4/Adam eps 1e-4/cosine/1 epoch warmup/clip 1.0/BF16/训练内验证节奏与 H 相同；仅 Synthetic 训练位姿，从头预训练权重训练。前向保持 H：`multi_layer_projection`、`BLOCK_INDICES=[0..11]`、12 层 pre-final-LN 去 CLS、独立无仿射 LN→1×1 Conv 384→32(bias=False)→GELU 拼接→44 通道 `GeomDirectionHead`，camera 方向 `d_i=R^T u_i`；关闭分支屏蔽/梯度投影；初始化、优化器分组、随机流、恢复与 checkpoint 结构不变。
+- **损失唯一改动**：新增独立注册名 `gaussian_target_global`（限制 camera + multi_layer_projection；`gaussian_target`/`spatially_weighted` 行为与默认值不变），映射到 `geom_dir_global_mse` / `LossGeomDirectionGlobalMSE`。原 `L_pos`、`L_dir` 与 reduction 不变；新项在关闭 autocast 的 FP32 下逐样本计算：`E_i=sum_xy G_i^2`、`m_i=1[E_i>eps]`、`n=max(sum_i m_i,1)`、`p_i=sum_xy(G_i V_i)/max(E_i,eps)`、`C=sum_i m_i(p_i-d_i)d_i^T/n`、`s=sum_i m_i E_i/n`、`L_global_scaled=mean_batch(s*sum C^2)`；`L_dir_new=0.8 L_dir+0.2 L_global_scaled`，`L_geo=0.5(L_pos+L_dir_new)`，`L_total=L_main+0.1 L_geo`（0.1 只在 LOSS_FACTORS 乘一次）。`V` 不 detach、不单位化 `p_i`、不 reshape 44→11×4；k=0 样本贡献 0 仍计入 batch 分母；混合系数锁定 0.2 不做搜索。辅助头仅返回 `L_geo`；新增日志 `geom_global`、`geom_global_weighted=0.01 L_global_scaled`、`geom_ori_mixed=L_dir_new`、`geom_net_delta=0.01(L_global_scaled-L_dir)`（`geom_pos`/`geom_ori`/`geom_dir` 保留），`train.py:TB_KEY_TAGS` 与 `export_tensorboard.py:KEY_TAGS` 和逐 epoch 日志解析同步；训练器按 batch/epoch 均值聚合，非仅最后 batch。
+- **无数据验证**：`src/tools/diagnostics/verify_midgeom_o.py` 9/9 通过，结果 `results/diagnostics/midgeom_o_verify/summary.json`（无训练、无正式测试、未读取 SPEED+ 数据）。覆盖：配置 diff 仅两项且非法组合被拒；registry/head 映射与全部 `last_components` 转发；`V=Gd` 时原损失与新项≈0，部分出界/全零支持/混合有效数 `[3,0,11]` 下损失与梯度有限；已知单点单轴外积手算/逐样本循环/向量化一致（max abs err 3.25e-10，单有效点 1.85e-8）且通道布局无交错；构造 `C=0` 而 `L_dir>0`（0.727）确认新项不等价于完整刚体旋转/SO(3)/测地角约束；仅人工单测将 mix 置 0 时损失与梯度精确退回 H（差值 0）；BF16 autocast 下新项仍 FP32、预测梯度有限非零；训练器跨 batch/epoch 均值与日志汇总包含全部新分量（非仅最后 batch）；无新增参数（训练 23,927,991 / 推理 22,725,003，state_dict 形状与 H 相同），eval 静态路径移除 aux hook 并跳过 training-only 头（未做相同权重 eval 热图等价比较）；strict spnv3、GT RoI ×1.2、11 点 UDP/DARK、plain EPnP 无 RANSAC 保持。
+- **评价与归因边界**：首比 H seed 2025（metrics.csv：LB `E_q*` 2.7395°/`E_t*` 0.01530/`E_pose*` 0.06312/fail30 50；SL 3.2610°/0.01791/0.07482/19；SY 0.5964°/fail30 5），次比 B 同 seed；O 也会改变方向总尺度，不能单凭 O 胜出断言共同分量机制获证实，尺度匹配对照留作后续且不自动启动。历史 HIL 接触须披露；单 seed 只判断方向、不宣称显著；SHIRT 保持封存。用户确认后已按授权范围执行：仅第 30 轮 `model_final.pth.tar`、单模型无 TTA/无 ensemble、全量 LB 6740/SL 2791/SY validation 11994。
+
+### 14.1 结果（2026-12-22，seed 2025 单模型探索，三域全量）
+
+记录：`experiments/baseline_s/zznet-S_baseline_v2_midgeom_o_261222_seed2025/`（训练 01:28:19–07:41:33，6.13 h；三域测试 07:41–07:55；reject 0，n=6740/2791/11994；coverage 100%，无无效解）。成本：推理 Params 22,725,003 / FLOPs 48,070,150,144 / latency `missing`；训练 Params 23,927,991；训练峰值显存 12,799 MiB（reserved 24,396 MiB）。训练日志 `TB_KEY_TAGS` 与逐 epoch 汇总均记录 `geom_global`/`geom_global_weighted`/`geom_ori_mixed`/`geom_net_delta`（30 个 epoch 全覆盖），`geom_global` 5.26→0.485、`geom_ori` 12.1→2.29、`geom_net_delta` −0.069→−0.018。
+
+| 臂（seed 2025） | lightbox E_q* / E_t* / E_pose* / fail30 | sunlamp E_q* / E_t* / E_pose* / fail30 | synthetic E_q* / E_t* / E_pose* / fail30 |
+| --- | --- | --- | --- |
+| **H all-12 projection（直接对照）** | 2.7395° / 0.01530 / 0.06312 / 0.742% (50) | 3.2610° / 0.01791 / 0.07482 / 0.681% (19) | 0.5964° / 0.00393 / 0.01434 / 0.042% (5) |
+| **O global outer-product** | 2.9917° / 0.01663 / 0.06884 / 0.861% (58) | 3.4752° / 0.02084 / 0.08150 / 0.824% (23) | 0.5916° / 0.00404 / 0.01436 / 0.025% (3) |
+| B camera（parent，同 seed） | 2.7233° / 0.01594 / 0.06347 / 0.742% (52) | 3.4839° / 0.01761 / 0.07842 / 0.681% (26) | 0.5851° / 0.00393 / 0.01434 / 0.033% (4) |
+
+- 逐域差值 vs H：LB `E_q*` +0.2522°、`E_t*` +0.00133、`E_pose*` +0.00572、fail30 50→58；SL `E_q*` +0.2141°、`E_t*` +0.00293、`E_pose*` +0.00668、fail30 19→23；SY `E_q*` −0.0048°、`E_t*` +0.00011、`E_pose*` +0.00002、fail30 5→3。
+- 逐帧配对 vs H（同 filename 全样本，fixed seed 10,000 bootstrap，仅探索性描述）：LB 差值 +0.2523° [95% CI +0.0722,+0.4435]，纠错/误改 fail30 救回 15 / 新增 23；SL +0.2145° [−0.0103,+0.4466]，救回 5 / 新增 9；SY −0.0048° [−0.0215,+0.0112]，救回 3 / 新增 1。raw：LB 2.9929°/0.10517 m、SL 3.4758°/0.13072 m、SY 0.5916°/0.02118 m；P95/P99/worst5%：LB 7.652/26.119/27.897°、SL 7.215/23.577/25.583°、SY 1.496/3.159/3.029°；median LB 1.334°、SL 2.045°、SY 0.407°。
+- 次比 B 同 seed：O 仅 SL `E_q*` 略低 0.0087°（3.4752 vs 3.4839）但 `E_pose*` 0.08150 vs 0.07842、fail30 23 vs 26、LB/SY 均退化；未见共同收益。严格按原始角误差 >30° 统计 fail30；未按 HIL 选配置/权重/阈值；HIL 历史接触披露；单 seed 仅判断方向、不宣称显著；SHIRT 仍封存；未锁定方法、未推进阶段。
+- 判读：**negative**（相对直接对照 H 两真实域全指标退化，仅 synthetic 小幅改善）；O 的方向总尺度本身会变化，不能单凭 O 落败断言“与 GT 方向共同变化的分量”机制无效，尺度匹配对照留作后续且未自动启动。记录状态 `negative`（单 seed 探索，不正式关闭）。

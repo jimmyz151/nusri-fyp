@@ -298,7 +298,36 @@ _C.MIDDLE_SUPERVISION.DIRECTION_FRAME = 'camera'            # 'fixed' = object-f
                                                             # 'viewpoint' = Q @ R_object_to_camera @ u_i, Q maps the
                                                             # target-center viewing direction to +e_z (D/E)
 _C.MIDDLE_SUPERVISION.DIRECTION_LOSS = 'gaussian_target'    # 'gaussian_target' = ||V - G*d||^2 (A/B/D/E);
-                                                            # 'spatially_weighted' = G^2 ||V - d||^2 (C/E)
+                                                            # 'spatially_weighted' = G^2 ||V - d||^2 (C/E);
+                                                            # 'gaussian_target_global' = H gaussian_target + 0.2 *
+                                                            #   scaled sample-level global direction outer product (O;
+                                                            #   only camera + multi_layer_projection)
+
+# ------------------------------------------------------------------------------ #
+# Dense P surface-fragment front end (MODE=dense only, separate from MiDGeom)
+# ------------------------------------------------------------------------------ #
+# Fixed mesh -> deterministic anchors/radii asset, dense training labels and
+# the explicit dense_pnp solver extension.  None of these keys alters the
+# baseline / research heatmap paths; MESH is resolved relative to
+# DATASET.ROOT at runtime without mutating the config.
+_C.DENSE = CN()
+_C.DENSE.MESH = 'mask_sets/part-level_mask/neus_meshes/mesh20000.obj'  # verified NeuS mesh; do not use legacy CADMODEL
+_C.DENSE.MESH_SHA256 = '8d4b46c77bdd5b5cfa7964ff7500deb016a0c97371c0505813e0e4ff07f839ab'
+_C.DENSE.NUM_ANCHORS = 64                                   # F fragments / anchors
+_C.DENSE.SAMPLE_POINTS = 65536                              # area-weighted surface samples for asset build
+_C.DENSE.ASSET_SEED = 20261222                              # fixed sampling seed (shared by train/inference)
+_C.DENSE.MIN_RADIUS = 1.0e-3                                # positive lower bound on r_f [m]
+_C.DENSE.HEAD_CHANNELS = 128                                # two-step upsampling width (ViTPose-style)
+_C.DENSE.LOSS_BETA = 1.0                                    # SmoothL1 beta for local xyz offsets
+_C.DENSE.FG_THRESHOLD = 0.5                                 # candidate foreground probability threshold
+_C.DENSE.MAX_CANDIDATES = 1024                              # max distinct grid pixels entering PnP
+_C.DENSE.TOPK = 2                                           # reserve top-k interface; solver uses rank-0 only
+_C.DENSE.RANSAC_ITERS = 256                                 # solvePnPRansac iterations
+_C.DENSE.RANSAC_CONFIDENCE = 0.99
+_C.DENSE.REPROJ_PX = 4.0                                    # reprojection threshold in 448 crop pixels
+_C.DENSE.MIN_CORRESPONDENCES = 6                            # minimum unique candidates
+_C.DENSE.MIN_INLIERS = 6                                    # minimum RANSAC inliers
+_C.DENSE.LM_MAX_ITERS = 10                                  # single LM refinement budget
 
 # ------------------------------------------------------------------------------ #
 # Testing-related parameters
@@ -424,8 +453,8 @@ def update_config(cfg, args):
     # Run mode.  Model-design permission is decided here; the evaluation
     # protocol below is the same in both modes.
     # ------------------------------------------------------------------ #
-    if cfg.MODE not in ('baseline', 'research'):
-        raise ValueError("MODE must be 'baseline' or 'research'")
+    if cfg.MODE not in ('baseline', 'research', 'dense'):
+        raise ValueError("MODE must be 'baseline', 'research' or 'dense'")
 
     # The 2026-12-13 cleanup leaves a single ViT + heatmap path.  Research may
     # choose the generic 'vitpose_vit' entry, or any backbone registered in
@@ -473,8 +502,10 @@ def update_config(cfg, args):
         raise ValueError('SHIFT_ONLY requires DEEPAUGMENT')
     if not 0 <= cfg.TRAIN.CLIP_GRAD_NORM < float('inf'):
         raise ValueError('CLIP_GRAD_NORM must be finite and nonnegative')
-    if cfg.TEST.POSE_PROTOCOL not in ('spnv2', 'spnv3'):
+    if cfg.TEST.POSE_PROTOCOL not in ('spnv2', 'spnv3', 'dense_pnp'):
         raise ValueError('Unknown TEST.POSE_PROTOCOL')
+    if cfg.TEST.POSE_PROTOCOL == 'dense_pnp' and cfg.MODE != 'dense':
+        raise ValueError("TEST.POSE_PROTOCOL 'dense_pnp' requires MODE=dense")
     if cfg.TEST.POSE_PROTOCOL == 'spnv3':
         if not (cfg.DATASET.UDP and roi.ENABLE and roi.VAL_K == 1.2
                 and cfg.TEST.HEAD == ['heatmap'] and cfg.DATASET.NUM_KEYPOINTS == 11):
@@ -675,10 +706,24 @@ def update_config(cfg, args):
     if str(ms.DIRECTION_FRAME) not in ('fixed', 'camera', 'viewpoint'):
         raise ValueError(
             "MIDDLE_SUPERVISION.DIRECTION_FRAME must be 'fixed', 'camera' or 'viewpoint'")
-    if str(ms.DIRECTION_LOSS) not in ('gaussian_target', 'spatially_weighted'):
+    if str(ms.DIRECTION_LOSS) not in ('gaussian_target', 'spatially_weighted',
+                                      'gaussian_target_global'):
         raise ValueError(
-            "MIDDLE_SUPERVISION.DIRECTION_LOSS must be 'gaussian_target' or "
-            "'spatially_weighted'")
+            "MIDDLE_SUPERVISION.DIRECTION_LOSS must be 'gaussian_target', "
+            "'spatially_weighted' or 'gaussian_target_global'")
+    if str(ms.DIRECTION_LOSS) == 'gaussian_target_global':
+        if not ms.ENABLE:
+            raise ValueError(
+                "MIDDLE_SUPERVISION.DIRECTION_LOSS 'gaussian_target_global' "
+                'requires MIDDLE_SUPERVISION.ENABLE True')
+        if str(ms.DIRECTION_FRAME) != 'camera':
+            raise ValueError(
+                "MIDDLE_SUPERVISION.DIRECTION_LOSS 'gaussian_target_global' "
+                "requires DIRECTION_FRAME 'camera' (MiDGeom-O)")
+        if str(ms.MODE) != 'multi_layer_projection':
+            raise ValueError(
+                "MIDDLE_SUPERVISION.DIRECTION_LOSS 'gaussian_target_global' "
+                "requires MODE 'multi_layer_projection' (MiDGeom-O)")
     if ms.ENABLE:
         if cfg.MODE != 'research':
             raise ValueError('MIDDLE_SUPERVISION.ENABLE requires MODE research')
@@ -729,6 +774,45 @@ def update_config(cfg, args):
             raise ValueError(
                 'MIDDLE_SUPERVISION.GRAD_PROJECTION requires MIDDLE_SUPERVISION.ENABLE True')
 
+    # Dense P block checks (defaults must stay valid for every historical config).
+    dense = cfg.DENSE
+    if not isinstance(dense.MESH, str) or not dense.MESH.strip():
+        raise ValueError('DENSE.MESH must be a non-empty path')
+    if dense.MESH_SHA256:
+        sha = str(dense.MESH_SHA256).strip().lower()
+        if len(sha) != 64 or any(c not in '0123456789abcdef' for c in sha):
+            raise ValueError('DENSE.MESH_SHA256 must be a 64-character hex digest or empty')
+    if isinstance(dense.NUM_ANCHORS, bool) or not isinstance(dense.NUM_ANCHORS, int) or dense.NUM_ANCHORS < 1:
+        raise ValueError('DENSE.NUM_ANCHORS must be a positive integer')
+    if isinstance(dense.SAMPLE_POINTS, bool) or not isinstance(dense.SAMPLE_POINTS, int) or dense.SAMPLE_POINTS < dense.NUM_ANCHORS:
+        raise ValueError('DENSE.SAMPLE_POINTS must be an integer >= NUM_ANCHORS')
+    if isinstance(dense.ASSET_SEED, bool) or not isinstance(dense.ASSET_SEED, int):
+        raise ValueError('DENSE.ASSET_SEED must be an integer')
+    if not 0.0 < float(dense.MIN_RADIUS) < 1.0:
+        raise ValueError('DENSE.MIN_RADIUS must be in (0, 1) metres')
+    if int(dense.HEAD_CHANNELS) < 1:
+        raise ValueError('DENSE.HEAD_CHANNELS must be positive')
+    if float(dense.LOSS_BETA) <= 0.0:
+        raise ValueError('DENSE.LOSS_BETA must be positive')
+    if not 0.0 < float(dense.FG_THRESHOLD) < 1.0:
+        raise ValueError('DENSE.FG_THRESHOLD must be in (0, 1)')
+    if int(dense.MAX_CANDIDATES) < 1:
+        raise ValueError('DENSE.MAX_CANDIDATES must be positive')
+    if int(dense.TOPK) < 1:
+        raise ValueError('DENSE.TOPK must be positive')
+    if int(dense.RANSAC_ITERS) < 1:
+        raise ValueError('DENSE.RANSAC_ITERS must be positive')
+    if not 0.0 < float(dense.RANSAC_CONFIDENCE) < 1.0:
+        raise ValueError('DENSE.RANSAC_CONFIDENCE must be in (0, 1)')
+    if float(dense.REPROJ_PX) <= 0.0:
+        raise ValueError('DENSE.REPROJ_PX must be positive')
+    if int(dense.MIN_CORRESPONDENCES) < 6:
+        raise ValueError('DENSE.MIN_CORRESPONDENCES must be >= 6')
+    if int(dense.MIN_INLIERS) < 6:
+        raise ValueError('DENSE.MIN_INLIERS must be >= 6')
+    if int(dense.LM_MAX_ITERS) < 1:
+        raise ValueError('DENSE.LM_MAX_ITERS must be positive')
+
     # Model-design permission.  The registry names are imported lazily so the
     # config module stays importable without torch.
     from nets import BACKBONES, BASELINE_BACKBONES, HEADS, NECKS, LOSSES
@@ -750,7 +834,7 @@ def update_config(cfg, args):
             raise ValueError("MODE=baseline has no neck (MODEL.NECK.NAME must be 'none')")
         if (cfg.MODEL.HEAD.AUX_CHANNELS, cfg.MODEL.HEAD.AUX_CLASSES) != (128, 1):
             raise ValueError('MODE=baseline has no auxiliary heads')
-    else:
+    elif cfg.MODE == 'research':
         # Research: open model and training design, keep the evaluation protocol.
         if cfg.TEST.POSE_PROTOCOL != 'spnv3':
             raise ValueError('MODE=research keeps the strict spnv3 evaluation protocol')
@@ -771,6 +855,8 @@ def update_config(cfg, args):
                 'backbone with nets.backbones.register_backbone.')
         if cfg.MODEL.NECK.NAME not in NECKS:
             raise ValueError(f'unknown MODEL.NECK.NAME; available: {sorted(NECKS)}')
+        if 'dense' in cfg.MODEL.HEAD.NAMES or 'dense' in cfg.MODEL.HEAD.LOSS_HEADS:
+            raise ValueError("head 'dense' requires MODE=dense")
         if cfg.MODEL.HEAD.NAMES.count('heatmap') != 1:
             raise ValueError('MODE=research needs exactly one heatmap head')
         if len(set(cfg.MODEL.HEAD.NAMES)) != len(cfg.MODEL.HEAD.NAMES):
@@ -797,6 +883,55 @@ def update_config(cfg, args):
             raise ValueError(
                 'vitpose_vits16 stays the pinned DeiT III S; use the generic '
                 "'vitpose_vit' entry for another timm ViT")
+    else:
+        # Dense P: separate single-head surface-fragment front end and solver
+        # extension under the same GT RoI; the spnv3 main table is untouched.
+        if cfg.TEST.POSE_PROTOCOL != 'dense_pnp':
+            raise ValueError("MODE=dense requires TEST.POSE_PROTOCOL 'dense_pnp'")
+        if cfg.MODEL.BACKBONE.NAME != 'vitpose_vits16':
+            raise ValueError('MODE=dense keeps the pinned DeiT III ViT-S/16 backbone')
+        if (cfg.MODEL.BACKBONE.VIT_BACKEND != 'timm'
+                or cfg.MODEL.BACKBONE.VIT_MODEL_NAME != 'deit3_small_patch16_224'):
+            raise ValueError('MODE=dense requires timm deit3_small_patch16_224')
+        if not str(cfg.MODEL.BACKBONE.PRETRAINED) or not str(
+                cfg.MODEL.BACKBONE.PRETRAINED).endswith(('.pth', '.safetensors')):
+            raise ValueError('MODE=dense requires the pinned DeiT III S pretrained file')
+        if cfg.MODEL.HEAD.NAMES != ['dense'] or cfg.MODEL.HEAD.LOSS_HEADS != ['dense']:
+            raise ValueError("MODE=dense uses exactly one 'dense' head")
+        if cfg.MODEL.HEAD.LOSS_FACTORS != [1.0] or cfg.MODEL.HEAD.LOSS_NUMS != [1]:
+            raise ValueError('MODE=dense uses LOSS_FACTORS [1.0] and LOSS_NUMS [1]')
+        if 'dense' not in HEADS or 'dense_surface' not in LOSSES:
+            raise ValueError('dense head/loss registry entry missing')
+        if cfg.MODEL.HEAD.HEATMAP_ARCH != 'vitpose':
+            raise ValueError("MODE=dense keeps MODEL.HEAD.HEATMAP_ARCH 'vitpose' (unused by dense head)")
+        if cfg.MODEL.HEAD.HEATMAP_FUSE != 'none' or list(cfg.MODEL.BACKBONE.OUT_INDICES):
+            raise ValueError("MODE=dense has no heatmap feature fusion")
+        if cfg.MODEL.NECK.NAME != 'none':
+            raise ValueError("MODE=dense has no neck (MODEL.NECK.NAME must be 'none')")
+        if cfg.MODEL.PRETRAIN_FILE:
+            raise ValueError('MODE=dense trains from the original pretrained backbone only')
+        if cfg.MODEL.HEAD.ATTACHMENT_LOSS_WEIGHT != 1.0:
+            raise ValueError('MODE=dense uses ATTACHMENT_LOSS_WEIGHT 1.0')
+        if cfg.MIDDLE_SUPERVISION.ENABLE or cfg.CONSISTENCY.ENABLE or cfg.DISTILL.ENABLE:
+            raise ValueError('MODE=dense keeps MIDDLE_SUPERVISION, CONSISTENCY and DISTILL off')
+        if cfg.TEST.ENSEMBLE_MODELS or cfg.TEST.ENSEMBLE_DIAGNOSTIC or cfg.TEST.PROBE_ENABLE:
+            raise ValueError('MODE=dense reports single-model results with no probe')
+        if cfg.ODR.MIN_ENTROPY:
+            raise ValueError('MODE=dense does not use the legacy ODR switch')
+        if cfg.TEST.HEAD != ['dense']:
+            raise ValueError("MODE=dense requires TEST.HEAD ['dense']")
+        if (not cfg.DATASET.UDP or not cfg.DATASET.ROI.ENABLE
+                or cfg.DATASET.ROI.VAL_K != 1.2 or cfg.DATASET.NUM_KEYPOINTS != 11):
+            raise ValueError('MODE=dense requires UDP, 11 keypoints, GT RoI and VAL_K 1.2')
+        if list(cfg.DATASET.INPUT_SIZE) != [448, 448]:
+            raise ValueError('MODE=dense requires the 448x448 input')
+        if (cfg.TEST.SPEED_THRESHOLD_Q, cfg.TEST.SPEED_THRESHOLD_T) != (0.169, 0.002173):
+            raise ValueError('MODE=dense keeps the SPEED+ HIL thresholds from Eq. 4')
+        if (cfg.TRAIN.TRAIN_CSV != 'synthetic/labels/train.csv'
+                or cfg.TRAIN.VAL_CSV != 'synthetic/labels/validation.csv'):
+            raise ValueError('MODE=dense trains and validates on the synthetic splits')
+        if cfg.DIST.MULTIPROCESSING_DISTRIBUTED:
+            raise ValueError('MODE=dense is single-GPU / single-process')
 
     if cfg.MODE == 'baseline' and cfg.MODEL.HEAD.HEATMAP_ARCH == 'vitpose' and \
             'vitpose' not in cfg.MODEL.BACKBONE.NAME:

@@ -9,7 +9,9 @@ from .segmentation_loss import LossSegmentationCE
 from .middle_geometry_loss import (
     LossGeomDirectionMSE,
     LossGeomDirectionWeightedMSE,
+    LossGeomDirectionGlobalMSE,
 )
+from .dense_loss import DenseSurfaceLoss
 
 # Loss registry.  `MODE=baseline` only ever asks for 'mse'; research heads may
 # pick another entry, and a new method can register its own loss without
@@ -20,6 +22,8 @@ LOSSES = {
     'ce': LossSegmentationCE,
     'geom_dir_mse': LossGeomDirectionMSE,
     'geom_dir_weighted_mse': LossGeomDirectionWeightedMSE,
+    'geom_dir_global_mse': LossGeomDirectionGlobalMSE,
+    'dense_surface': DenseSurfaceLoss,
 }
 
 
@@ -43,6 +47,8 @@ __all__ = [
     'LossSegmentationCE',
     'LossGeomDirectionMSE',
     'LossGeomDirectionWeightedMSE',
+    'LossGeomDirectionGlobalMSE',
+    'DenseSurfaceLoss',
     'LOSSES',
     'register_loss',
     'build_loss',

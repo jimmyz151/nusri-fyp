@@ -32,9 +32,27 @@ KEY_TAGS = {
     'train/hmap',
     'train/hmap_gt',
     'train/hmap_kd',
+    'train/dense',
+    'train/dense_fg',
+    'train/dense_frag',
+    'train/dense_xyz',
+    'train/dense_label_ms',
+    'train/dense_raycast_ms',
+    'train/dense_valid_count',
+    'train/dense_fg_valid_count',
+    'train/dense_frag_valid_count',
+    'train/dense_xyz_valid_count',
+    'train/dense_sample_count',
+    'train/dense_empty_sample_ratio',
+    'train/dense_empty_valid_sample_ratio',
+    'train/dense_valid_pixel_ratio',
     'train/geom_dir',
     'train/geom_pos',
     'train/geom_ori',
+    'train/geom_global',
+    'train/geom_global_weighted',
+    'train/geom_ori_mixed',
+    'train/geom_net_delta',
     'train/distill_eff_grad',
     'train/distill_teacher_share',
     'train/distill_grad_cos',
@@ -50,6 +68,13 @@ KEY_TAGS = {
     'val/heat_fail30',
     'val/heat_median_eR',
     'val/reject',
+    'val/n',
+    'val/n_valid',
+    'val/coverage',
+    'val/invalid_solve',
+    'val/fail30_conditional_valid',
+    'val/full_failure_rate',
+    'val/dense_solver_accept_rate',
     'probe/final_pose',
     'probe/heat_eR',
     'probe/heat_fail30',
@@ -168,6 +193,10 @@ def parse_log(fp: str) -> List[Dict[str, Any]]:
             pending.update({'epoch': int(m.group(1)), 'train_hmap': _f(m.group(2))})
             if m.group(3):
                 pending['train_seg'] = _f(m.group(3))
+            # 逐 epoch 训练损失汇总中的几何辅助项（geom_*）一并解析。
+            for key, value in re.findall(
+                    rf'\|\s*(geom_[A-Za-z0-9_]+)\s+({NUM})', raw):
+                pending['train_' + key] = _f(value)
             mm = re.search(rf'({NUM})\s*ms/batch', raw)
             if mm:
                 pending['train_ms'] = _f(mm.group(1))
@@ -293,6 +322,9 @@ def export(exp: str) -> bool:
     for r in rows:
         step = r['epoch']
         for k in ('train_hmap', 'train_cls', 'train_box', 'train_pose', 'train_seg',
+                  'train_geom_dir', 'train_geom_pos', 'train_geom_ori',
+                  'train_geom_global', 'train_geom_global_weighted',
+                  'train_geom_ori_mixed', 'train_geom_net_delta',
                   'val_heat_eR', 'val_effi_eT', 'val_final', 'lr', 'train_ms'):
             v = r.get(k)
             if isinstance(v, (int, float)):

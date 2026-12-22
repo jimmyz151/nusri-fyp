@@ -122,6 +122,14 @@ evidence_level: summary
 - **Status**：`negative` / `null`（分路线）；详见 `05_Experiments/keypoints-line.md`。无一路线超过 B-line default；DINOv3 最佳仅 B-line level；LoRA/frozen base 崩坏；seg AP GT-crop 87.84/84.29、full-frame 30.47/19.81。
 - **Lesson**：普通语义/部件监督、surface fusion、layout prior、mirror rerank、local residual、backbone swap、frozen+LoRA 都不作为 S 线候选；重开需新机制。
 
+### dense P / v3 `dense_p` · 单图表面碎片对应基线（2026-12-22）
+
+- **Status**：`negative`（seed 2025 单模型探索；不宣称显著，不自动正式关闭；不补 seed）。
+- **Recipe**：独立 `MODE=dense` + `TEST.POSE_PROTOCOL=dense_pnp`；`configs/active/zznet-S-dense-p.yaml`；DeiT III ViT-S/16 + 257 通道表面碎片头（F=64）+ top-1 稠密对应 PnP；在线 GT 射线求交 `mesh20000.obj` 标签；与 D2-B/H 同增强与优化预算。
+- **Result**（`experiments/baseline_s/zznet-S_baseline_v3_dense_p_261222_seed2025/metrics.csv`，`model_final`）：LB `E_q*` 7.721033° / `E_pose*` 0.16994 / fail30 4.228%（285，reject 18，n=6740）；SL 10.731197° / 0.23098 / 6.091%（170，reject 14，n=2791）；SY 4.695770° / 0.11181 / 2.726%（327，reject 71，n=11994）；coverage 0.99733/0.99498/0.99408；full failure 0.04496/0.06593/0.03318。
+- **对比**：同 seed H `E_q*` 2.7395°/3.2610°/0.5964°；dense P 三域均大幅退化。仅作系统参考，不能归因给单一组件（监督+表示+求解器同时改变）。
+- **Disclosure**：NeuS 网格重建数据来源（是否接触 Synthetic validation/HIL）与专属许可未核实，存在潜在信息泄漏风险，不宣称纯合成几何监督；网格与关键点最大表面距离 6.85 mm。
+
 ### Historical B line / SPNv2 / SPNv3
 
 - B 线单变量/打包方向多 `negative`/`null`（见 `05_Experiments/baseline-b.md`）；SPNv2 UDP/ConvNeXt/SegROI/GTBBox 见 `legacy-spnv2.md`；SPNv3 v4.1/v4.2/v4.4/v5 见 `legacy-spnv3.md`。
