@@ -1,12 +1,12 @@
 ---
 id: KB-00-003
-title: 当前状态与待决策事项（2026-12-22）
+title: 当前状态与待决策事项（2026-12-23）
 category: 00_Index
 type: note
 status: active
 language: zh
 created: 2026-12-18
-updated: 2026-12-22
+updated: 2026-12-23
 audience: [human, agent]
 tags: [status, zznet_v1.1, D2-B, fail30, E_q, evidence-boundary]
 sources:
