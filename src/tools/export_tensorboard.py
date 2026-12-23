@@ -40,6 +40,9 @@ KEY_TAGS = {
     'train/r_valid_pairs',
     'train/r_empty_pool_ratio',
     'train/r_assign_entropy',
+    'train/s_base_rms',
+    'train/s_delta_rms',
+    'train/s_delta_over_base',
     'train/q_mse',
     'train/q_joint',
     'train/q_joint_weighted',
@@ -64,6 +67,8 @@ KEY_TAGS = {
     'train/geom_dir',
     'train/geom_pos',
     'train/geom_ori',
+    'train/geom_weighted',
+    'train/geom_over_r',
     'train/geom_global',
     'train/geom_global_weighted',
     'train/geom_ori_mixed',
@@ -216,6 +221,10 @@ def parse_log(fp: str) -> List[Dict[str, Any]]:
             for key, value in re.findall(
                     rf'\|\s*(r_[A-Za-z0-9_]+)\s+({NUM})', raw):
                 pending['train_' + key] = _f(value)
+            # Pair-S detached shared-position scale diagnostics.
+            for key, value in re.findall(
+                    rf'\|\s*(s_[A-Za-z0-9_]+)\s+({NUM})', raw):
+                pending['train_' + key] = _f(value)
             # Joint-Q per-epoch components (q_*).
             for key, value in re.findall(
                     rf'\|\s*(q_[A-Za-z0-9_]+)\s+({NUM})', raw):
@@ -349,6 +358,7 @@ def export(exp: str) -> bool:
                   'train_q_active_points', 'train_q_valid_points',
                   'train_q_multi_rate', 'train_q_joint_over_mse',
                   'train_geom_dir', 'train_geom_pos', 'train_geom_ori',
+                  'train_geom_weighted', 'train_geom_over_r',
                   'train_geom_global', 'train_geom_global_weighted',
                   'train_geom_ori_mixed', 'train_geom_net_delta',
                   'train_r_main', 'train_r_pair', 'train_r_assign',

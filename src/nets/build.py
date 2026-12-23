@@ -145,6 +145,11 @@ class SPNv2(nn.Module):
             and getattr(cfg, 'MIDDLE_SUPERVISION', None) is not None
             and cfg.MIDDLE_SUPERVISION.ENABLE
             and bool(getattr(cfg.MIDDLE_SUPERVISION, 'GRAD_PROJECTION', False)))
+        # Pair-T only: detached scale diagnostics.  They never change the loss.
+        self.log_pair_t_scales = bool(
+            self.mode == 'research'
+            and bool(getattr(cfg.MODEL.HEAD, 'R_ENABLE', False))
+            and bool(getattr(cfg.MODEL.HEAD, 'R_WITH_MIDGEOM_H', False)))
         self.last_grad_terms = None
         if self.mode == 'research' and cfg.CONSISTENCY.ENABLE:
             self.consistency = ConsistencyLoss(cfg)
@@ -203,6 +208,25 @@ class SPNv2(nn.Module):
                             'gt': factor * terms['gt'],
                             'kd': factor * terms['kd'],
                         }
+
+            if (self.log_pair_t_scales and 'hmap' in losses
+                    and 'geom_dir' in losses):
+                # Detached analysis only: geom_weighted = 0.1 * L_geo,
+                # geom_over_r = geom_weighted / max(L_R, eps).  The training
+                # total remains L_R + 0.1 * L_geo from the head aggregation.
+                l_r = losses['hmap']
+                l_geo = losses['geom_dir']
+                geo_factor = float(
+                    self.loss_factors[self.loss_head_names.index('geom_dir')])
+                geom_weighted = geo_factor * l_geo
+                losses['geom_weighted'] = geom_weighted.detach() \
+                    if torch.is_tensor(geom_weighted) else geom_weighted
+                denom = torch.clamp(l_r.detach(), min=1e-12) \
+                    if torch.is_tensor(l_r) else max(float(l_r), 1e-12)
+                losses['geom_over_r'] = (
+                    losses['geom_weighted'] / denom).detach() \
+                    if torch.is_tensor(losses['geom_weighted']) \
+                    else losses['geom_weighted'] / denom
 
             self.last_terms = None
             if self.consistency is not None:

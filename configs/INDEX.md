@@ -27,6 +27,8 @@
 | `zznet-S-midgeom-d.yaml` | 阶段 4 **MiDGeom-D（v2）**：MidGeom-B（`zznet_v2`）+ `DIRECTION_FRAME viewpoint`（`d_i = Q R u_i`，`Q v = e_z`，`v = c/||c||`），`DIRECTION_LOSS gaussian_target`；训练专用辅助头、推理不变；seed 2025 训练已启动（2026-12-20，训练中） |
 | `zznet-S-midgeom-f.yaml` | 阶段 4 **MiDGeom-F（v2）**：MidGeom-B（`zznet_v2`）+ `MIDDLE_SUPERVISION.MODE balanced`，12 个 Block 直接输出共享同一 `GeomDirectionHead`，batch 内均衡深度采样（每样本一层）；训练专用、推理不变；配置与 `verify_midgeom_fg.py` 20/20 验证完成（2026-12-20），未启动训练 |
 | `zznet-S-midgeom-g.yaml` | 阶段 4 **MiDGeom-G（v2）**：MidGeom-B（`zznet_v2`）+ `MIDDLE_SUPERVISION.MODE learnable_fusion`，12 个 Block 直接输出无仿射 LayerNorm 后由 12 个可学习标量 Softmax 融合（初值 1/12）再进同一 `GeomDirectionHead`；训练专用、推理不变；配置与 `verify_midgeom_fg.py` 20/20 验证完成（2026-12-20），未启动训练 |
+| `zznet-S-pair-t.yaml` | 阶段 4 **Pair-T（v3）**：原始 Pair-R + 原始 MiDGeom-H（`R_ENABLE` + `R_WITH_MIDGEOM_H`）；训练期 12 层几何辅助 + R 热图头，推理仍为 Backbone + Pair-R；仅实现与无数据自检，未启动训练 |
+| `zznet-S-pair-s.yaml` | 阶段 4 **Pair-S（v3）**：Pair-R + 上下文条件化共享位置预测（`R_ENABLE` + `R_DYNAMIC_POSITION`）；相对 R 只增加 `S = S0 + delta_S`；仅实现与无数据自检，未启动训练 |
 
 ## archive/
 

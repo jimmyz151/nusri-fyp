@@ -104,6 +104,8 @@ def make_heatmap_head(in_channels, cfg, index=0):
             pair_weight=float(cfg.MODEL.HEAD.R_PAIR_WEIGHT),
             assign_weight=float(cfg.MODEL.HEAD.R_ASSIGN_WEIGHT),
             context_dim=int(cfg.MODEL.HEAD.R_CONTEXT_DIM),
+            dynamic_position=bool(getattr(
+                cfg.MODEL.HEAD, 'R_DYNAMIC_POSITION', False)),
             **_head_kwargs(cfg))
     return head_cls(
         in_channels, cfg.DATASET.NUM_KEYPOINTS,

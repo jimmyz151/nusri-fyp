@@ -17,9 +17,16 @@ for fixed body pairs I=[0,1,4,5], J=[2,3,6,7], reordered back to the original
 11-channel index order before leaving the head.  S and A stay linear real
 outputs (no spatial softmax / clipping / saturating activation).
 
+Pair-S (`R_DYNAMIC_POSITION`) reuses the same hidden context
+c = GELU(context_fc1(context_norm(context_input))) and adds an independent
+position branch: U_S = position_fc(c), Z_S = position_proj(F),
+delta_S = einsum('bkc,bchw->bkhw', U_S, Z_S) / sqrt(32), S = S0 + delta_S.
+The identity branch is unchanged.  Switch off creates no extra parameters.
+
 All new parameter counts (first version): LayerNorm(768, affine) 1,536 +
 Linear(768 -> 128) 98,432 + Linear(128 -> 128) 16,512 + Conv1x1(128 -> 32,
-bias=False) 4,096 = 120,576.
+bias=False) 4,096 = 120,576.  Pair-S adds Linear(128 -> 128) 16,512 +
+Conv1x1(128 -> 32, bias=False) 4,096 = 20,608.
 
 Training adds L_total = L_main + R_PAIR_WEIGHT * L_pair +
 R_ASSIGN_WEIGHT * L_assign.  L_main is the original LossHeatmapMSE on all 11
@@ -96,8 +103,8 @@ class ViTPosePairRHead(ViTPoseHead):
     def __init__(self, in_channels, num_keypoints, mid_channels=128, act='relu',
                  deconv_kernel=2, deconv_bias=True, init='torch',
                  target_key='heatmap', loss_name='mse', loss_tag='hmap',
-                 loss_kwargs=None, pair_weight=0.10, assign_weight=0.25,
-                 context_dim=R_CONTEXT_DIM):
+                 loss_kwargs=None,                  pair_weight=0.10, assign_weight=0.25,
+                 context_dim=R_CONTEXT_DIM, dynamic_position=False):
         if loss_name != 'mse':
             raise ValueError("R head keeps the original 'mse' main loss")
         if int(num_keypoints) != 11 or int(in_channels) != 384 \
@@ -126,10 +133,12 @@ class ViTPosePairRHead(ViTPoseHead):
         self.context_dim = int(context_dim)
         self.num_pairs = len(PAIR_I)
         self.num_keypoints_r = int(num_keypoints)
+        self.dynamic_position = bool(dynamic_position)
 
         # Construct and initialize new layers after the original modules and
         # restore the CPU RNG state so the common/backbone/data stream is not
-        # disturbed relative to the parent recipe.
+        # disturbed relative to the parent recipe.  Pair-S modules are built
+        # only after every R module is initialized, still inside this guard.
         rng_state = torch.random.get_rng_state()
         try:
             context_in = int(in_channels) + 3 * int(mid_channels)  # 768
@@ -147,6 +156,18 @@ class ViTPosePairRHead(ViTPoseHead):
             nn.init.xavier_uniform_(self.context_fc2.weight)
             nn.init.zeros_(self.context_fc2.bias)
             nn.init.xavier_uniform_(self.local_proj.weight)
+
+            if self.dynamic_position:
+                # One-sided zero init: position_fc starts at 0 so delta_S = 0
+                # and S matches R; position_proj keeps Xavier so the two
+                # projections are not copies of each other after RNG restore.
+                self.position_fc = nn.Linear(128, 128, bias=True)
+                self.position_proj = nn.Conv2d(
+                    int(mid_channels), self.context_dim, kernel_size=1,
+                    bias=False)
+                nn.init.zeros_(self.position_fc.weight)
+                nn.init.zeros_(self.position_fc.bias)
+                nn.init.xavier_uniform_(self.position_proj.weight)
         finally:
             torch.random.set_rng_state(rng_state)
 
@@ -169,16 +190,17 @@ class ViTPosePairRHead(ViTPoseHead):
         x = self.act1(self.norm1(self.deconv1(V)))
         F_map = self.act2(self.norm2(self.deconv2(x)))
         raw = self.head(F_map)
-        S = raw[:, 0:4]
+        S0 = raw[:, 0:4]
         D0 = raw[:, 4:8]
         A = raw[:, 8:11]
         Z = self.local_proj(F_map)
+        Z_S = self.position_proj(F_map) if self.dynamic_position else None
 
         device_type = V.device.type
         with torch.autocast(device_type=device_type, enabled=False):
             V32 = V.float()
             F32 = F_map.float()
-            S32 = S.float()
+            S0_32 = S0.float()
             D0_32 = D0.float()
             A32 = A.float()
             Z32 = Z.float()
@@ -188,22 +210,39 @@ class ViTPosePairRHead(ViTPoseHead):
             global_feat = V32.mean(dim=(2, 3))          # [B,384]
             pooled_flat = pooled.reshape(b, -1)          # [B,384], order 8,9,10
             context = torch.cat((global_feat, pooled_flat), dim=1)  # [B,768]
-            context = self.context_norm(context)
-            context = self.context_fc1(context)
-            context = self.context_act(context)
-            context = self.context_fc2(context)
-            U = context.reshape(b, self.num_pairs, self.context_dim)  # [B,4,32]
+            # Shared hidden context c; identity and (optional) position
+            # branches each own their last Linear / local Conv.
+            c = self.context_act(self.context_fc1(self.context_norm(context)))
+            U = self.context_fc2(c).reshape(b, self.num_pairs, self.context_dim)
 
             dyn = torch.einsum('bkc,bchw->bkhw', U, Z32) / math.sqrt(self.context_dim)
             D = D0_32 + dyn
             P = torch.sigmoid(D)
+
+            if self.dynamic_position:
+                U_S = self.position_fc(c).reshape(
+                    b, self.num_pairs, self.context_dim)
+                Z_S32 = Z_S.float()
+                delta_S = (torch.einsum('bkc,bchw->bkhw', U_S, Z_S32)
+                           / math.sqrt(self.context_dim))
+                S32 = S0_32 + delta_S
+            else:
+                U_S = None
+                Z_S32 = None
+                delta_S = None
+                S32 = S0_32
             H = reconstruct_heatmaps(S32, P, A32)
 
-        return {
-            'V': V32, 'F': F32, 'S': S32, 'D0': D0_32, 'A': A32, 'Z': Z32,
-            'pooled': pooled, 'nonempty': nonempty, 'U': U, 'D': D, 'P': P,
-            'H': H,
+        parts = {
+            'V': V32, 'F': F32, 'S': S32, 'S0': S0_32, 'D0': D0_32, 'A': A32,
+            'Z': Z32, 'pooled': pooled, 'nonempty': nonempty, 'U': U, 'D': D,
+            'P': P, 'H': H, 'c': c,
         }
+        if self.dynamic_position:
+            parts['U_S'] = U_S
+            parts['Z_S'] = Z_S32
+            parts['delta_S'] = delta_S
+        return parts
 
     def decode(self, features):
         return self._forward_parts(features)['H']
@@ -264,7 +303,8 @@ class ViTPosePairRHead(ViTPoseHead):
         T = G_i + G_j
 
         # Shared-position regression with spatial-sum / pair-mean / batch-mean;
-        # keeps one- or two-out-of-frame tails.
+        # keeps one- or two-out-of-frame tails.  Pair-S uses the updated S
+        # (S0 + delta_S); R keeps S = S0.
         l_pair = (parts['S'] - T).square().sum(dim=(2, 3)).mean()
 
         # Stable T-weighted soft-label BCEWithLogits form (avoid dividing by
@@ -310,6 +350,16 @@ class ViTPosePairRHead(ViTPoseHead):
             'r_empty_pool_ratio': empty_ratio.detach(),
             'r_assign_entropy': entropy_mean.detach(),
         }
+        if self.dynamic_position:
+            # Detached scale diagnostics only; they never change the loss.
+            with torch.no_grad():
+                s_base_rms = parts['S0'].square().mean().sqrt()
+                s_delta_rms = parts['delta_S'].square().mean().sqrt()
+                s_delta_over_base = s_delta_rms / torch.clamp(
+                    s_base_rms, min=EPS)
+            terms['s_base_rms'] = s_base_rms.detach()
+            terms['s_delta_rms'] = s_delta_rms.detach()
+            terms['s_delta_over_base'] = s_delta_over_base.detach()
         self.last_loss_terms = None
         return total, terms
 

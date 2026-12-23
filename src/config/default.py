@@ -433,6 +433,8 @@ _C.MODEL.HEAD.R_ENABLE = False                              # Research only: app
 _C.MODEL.HEAD.R_PAIR_WEIGHT = 0.10                          # R: weight of shared-position L_pair; finite and nonnegative
 _C.MODEL.HEAD.R_ASSIGN_WEIGHT = 0.25                        # R: weight of soft-label identity L_assign; finite and nonnegative
 _C.MODEL.HEAD.R_CONTEXT_DIM = 32                            # R: per-pair context width (first version fixed to 32; 4*32=128)
+_C.MODEL.HEAD.R_WITH_MIDGEOM_H = False                      # Pair-T only: allow original Pair-R + original MiDGeom-H; False keeps R isolated from middle supervision
+_C.MODEL.HEAD.R_DYNAMIC_POSITION = False                    # Pair-S: context-conditioned shared position S = S0 + delta_S; requires R_ENABLE; False keeps original R
 _C.MODEL.HEAD.VITPOSE_ACT = 'gelu'                          # ViTPose head activation: 'relu' or 'gelu'
 _C.MODEL.HEAD.VITPOSE_DECONV_KERNEL = 4                     # transposed-conv kernel: 2 (pad 0) or 4 (pad 1)
                                                             # 4 matches the paper's 22.7M parameter count
@@ -556,6 +558,10 @@ def update_config(cfg, args):
     rh = cfg.MODEL.HEAD
     if not isinstance(rh.R_ENABLE, bool):
         raise ValueError('MODEL.HEAD.R_ENABLE must be boolean')
+    if not isinstance(rh.R_WITH_MIDGEOM_H, bool):
+        raise ValueError('MODEL.HEAD.R_WITH_MIDGEOM_H must be boolean')
+    if not isinstance(rh.R_DYNAMIC_POSITION, bool):
+        raise ValueError('MODEL.HEAD.R_DYNAMIC_POSITION must be boolean')
     if not isinstance(cfg.TEST.PAIR_DIAGNOSTIC, bool):
         raise ValueError('TEST.PAIR_DIAGNOSTIC must be boolean')
     for key in ('R_PAIR_WEIGHT', 'R_ASSIGN_WEIGHT'):
@@ -568,19 +574,40 @@ def update_config(cfg, args):
         raise ValueError('MODEL.HEAD.R_CONTEXT_DIM must be the fixed integer 32')
     if int(rh.R_CONTEXT_DIM) != 32:
         raise ValueError('MODEL.HEAD.R_CONTEXT_DIM is fixed to 32 for the first R version')
+    if rh.R_WITH_MIDGEOM_H and not rh.R_ENABLE:
+        raise ValueError(
+            'MODEL.HEAD.R_WITH_MIDGEOM_H requires MODEL.HEAD.R_ENABLE True')
+    if rh.R_DYNAMIC_POSITION and not rh.R_ENABLE:
+        raise ValueError(
+            'MODEL.HEAD.R_DYNAMIC_POSITION requires MODEL.HEAD.R_ENABLE True')
+    if rh.R_DYNAMIC_POSITION and rh.R_WITH_MIDGEOM_H:
+        raise ValueError(
+            'MODEL.HEAD.R_DYNAMIC_POSITION (Pair-S) cannot be stacked with '
+            'MODEL.HEAD.R_WITH_MIDGEOM_H (Pair-T)')
     if rh.R_ENABLE:
         # R replaces only the D2-B heatmap-head output representation under the
-        # strict protocol; it may not be stacked with another research scheme.
+        # strict protocol.  The original isolation from middle supervision is
+        # kept unless the explicit Pair-T combination switch is on.
+        combo_h = bool(rh.R_WITH_MIDGEOM_H)
         if cfg.MODE != 'research':
             raise ValueError('MODEL.HEAD.R_ENABLE requires MODE research')
         if cfg.DATASET.NUM_KEYPOINTS != 11:
             raise ValueError('R head expects the 11-keypoint set')
         if list(cfg.DATASET.INPUT_SIZE) != [448, 448] or cfg.DATASET.OUTPUT_SIZE[0] != 4:
             raise ValueError('R head expects 448x448 input and stride-4 targets')
-        if rh.NAMES != ['heatmap'] or rh.LOSS_HEADS != ['heatmap']:
-            raise ValueError('R keeps the single heatmap head')
-        if rh.LOSS_FACTORS != [1.0] or rh.LOSS_NUMS != [1]:
-            raise ValueError('R keeps LOSS_FACTORS [1.0] and LOSS_NUMS [1]')
+        if combo_h:
+            if rh.NAMES != ['heatmap', 'geom_dir'] or rh.LOSS_HEADS != ['heatmap', 'geom_dir']:
+                raise ValueError(
+                    "Pair-T requires HEAD.NAMES/LOSS_HEADS ['heatmap', 'geom_dir']")
+            if [float(v) for v in rh.LOSS_FACTORS] != [1.0, 0.1]:
+                raise ValueError('Pair-T requires LOSS_FACTORS [1.0, 0.1]')
+            if [int(v) for v in rh.LOSS_NUMS] != [1, 1]:
+                raise ValueError('Pair-T requires LOSS_NUMS [1, 1]')
+        else:
+            if rh.NAMES != ['heatmap'] or rh.LOSS_HEADS != ['heatmap']:
+                raise ValueError('R keeps the single heatmap head')
+            if rh.LOSS_FACTORS != [1.0] or rh.LOSS_NUMS != [1]:
+                raise ValueError('R keeps LOSS_FACTORS [1.0] and LOSS_NUMS [1]')
         if cfg.TEST.HEAD != ['heatmap']:
             raise ValueError("R keeps TEST.HEAD ['heatmap']")
         if rh.HEATMAP_ARCH != 'vitpose' or rh.HEATMAP_FUSE != 'none':
@@ -600,7 +627,23 @@ def update_config(cfg, args):
             raise ValueError('R fine-tunes the full backbone')
         if cfg.MODEL.PRETRAIN_FILE:
             raise ValueError('R trains from the original pretrained backbone, not a full-model checkpoint')
-        if (cfg.MIDDLE_SUPERVISION.ENABLE or cfg.CONSISTENCY.ENABLE
+        if combo_h:
+            ms = cfg.MIDDLE_SUPERVISION
+            if (not ms.ENABLE
+                    or str(ms.MODE) != 'multi_layer_projection'
+                    or list(ms.BLOCK_INDICES) != list(range(12))
+                    or str(ms.DIRECTION_FRAME) != 'camera'
+                    or str(ms.DIRECTION_LOSS) != 'gaussian_target'
+                    or bool(ms.GRAD_PROJECTION)):
+                raise ValueError(
+                    'Pair-T allows only original MiDGeom-H: ENABLE True, '
+                    "MODE 'multi_layer_projection', BLOCK_INDICES [0..11], "
+                    "DIRECTION_FRAME 'camera', DIRECTION_LOSS 'gaussian_target', "
+                    'GRAD_PROJECTION False')
+            if cfg.CONSISTENCY.ENABLE or cfg.DISTILL.ENABLE:
+                raise ValueError(
+                    'Pair-T cannot be stacked with consistency or distillation')
+        elif (cfg.MIDDLE_SUPERVISION.ENABLE or cfg.CONSISTENCY.ENABLE
                 or cfg.DISTILL.ENABLE):
             raise ValueError('R cannot be stacked with middle supervision, consistency or distillation')
         if cfg.ODR.MIN_ENTROPY:

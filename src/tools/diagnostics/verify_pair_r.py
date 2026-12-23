@@ -1124,55 +1124,83 @@ def build_checks(device):
             'min_rmse': float(row_on['pair_min_body_rmse_px']),
             'swap_better_count': int(row_on['pair_swap_better_count'])})
 
-    # Offline analyzer synthetic fixtures.
+    # Offline analyzer synthetic fixtures.  heat_eR is stored in degrees;
+    # heat_eR_HIL applies the SPEED+ 0.169 deg zeroing and stays in radians.
+    def _hil_rad(err_deg):
+        err_deg = np.asarray(err_deg, dtype=np.float64)
+        return np.where(err_deg < 0.169, 0.0, np.deg2rad(err_deg))
+
+    def _write_pair_mat(path, names, err, dark=None, pair=True, reject=None,
+                        hil=None, et=None, pose=None):
+        from scipy.io import savemat
+        n = len(names)
+        err = np.asarray(err, dtype=np.float64).reshape(-1)
+        if dark is None:
+            dark = np.zeros((n, 11), dtype=np.float64)
+        if reject is None:
+            reject = np.zeros((n, 1), dtype=np.float64)
+        if hil is None:
+            hil = _hil_rad(err)
+        if et is None:
+            et = np.full(n, 0.02)
+        if pose is None:
+            pose = np.full(n, 0.05)
+        payload = {
+            'filename': np.array(list(names), dtype=object).reshape(n, 1),
+            'heat_eR': err.reshape(-1, 1),
+            'heat_eR_HIL': np.asarray(hil, dtype=np.float64).reshape(-1, 1),
+            'heat_eT_norm_HIL': np.asarray(et, dtype=np.float64).reshape(-1, 1),
+            'final_pose': np.asarray(pose, dtype=np.float64).reshape(-1, 1),
+            'h_reject': np.asarray(reject, dtype=np.float64).reshape(-1, 1),
+            'dark_error_px': np.asarray(dark, dtype=np.float64),
+        }
+        if pair:
+            payload['pair_c_id_px2'] = np.tile(
+                np.array([2.0, 8.0, 18.0, 32.0]), (n, 1))
+            payload['pair_c_swap_px2'] = np.tile(
+                np.array([1.0, 9.0, 10.0, 40.0]), (n, 1))
+            payload['pair_gt_spacing_px'] = np.tile(
+                np.array([0.5, 1.5, 4.0, 20.0]), (n, 1))
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        savemat(path, payload)
+
     with tempfile.TemporaryDirectory() as tmp:
+        names6 = [f'f{i}.png' for i in range(6)]
+        # Degrees: 30.0 is not fail30; 0.10 is HIL-zeroed for E_q*.
+        ref_err = np.array([35.0, 10.0, 0.10, 40.0, 20.0, 31.0])
+        new_err = np.array([12.0, 40.0, 0.10, 45.0, 30.0, 50.0])
+        dark = np.zeros((6, 11), dtype=np.float64)
+        dark[0, :3] = 20.0
+        dark[1, :11] = 20.0
+        dark[3, :8] = 20.0
         for dom in ('lightbox', 'sunlamp', 'synthetic'):
-            d_new = os.path.join(tmp, 'new', dom)
-            d_ref = os.path.join(tmp, 'ref', dom)
-            os.makedirs(d_new, exist_ok=True)
-            os.makedirs(d_ref, exist_ok=True)
-            names = np.array([f'f{i}.png' for i in range(6)], dtype=object).reshape(6, 1)
-            # Frame errors: ref/ new in degrees.
-            ref_err = np.array([35.0, 10.0, 5.0, 40.0, 20.0, 31.0])
-            new_err = np.array([12.0, 40.0, 5.0, 45.0, 20.0, 50.0])
-            dark = np.zeros((6, 11), dtype=np.float64)
-            dark[0, :3] = 20.0
-            dark[1, :11] = 20.0
-            dark[3, :8] = 20.0
-            pair_cid = np.tile(np.array([2.0, 8.0, 18.0, 32.0]), (6, 1))
-            pair_cswap = np.tile(np.array([1.0, 9.0, 10.0, 40.0]), (6, 1))
-            spacing = np.tile(np.array([0.5, 1.5, 4.0, 20.0]), (6, 1))
-            common = {
-                'filename': names,
-                'heat_eR': ref_err.reshape(-1, 1),
-                'heat_eR_HIL': np.deg2rad(ref_err).reshape(-1, 1),
-                'heat_eT_norm_HIL': np.full((6, 1), 0.02),
-                'final_pose': np.full((6, 1), 0.05),
-                'h_reject': np.zeros((6, 1)),
-                'dark_error_px': dark,
-                'pair_c_id_px2': pair_cid,
-                'pair_c_swap_px2': pair_cswap,
-                'pair_gt_spacing_px': spacing,
-            }
-            from scipy.io import savemat
-            ref_payload = dict(common)
-            new_payload = dict(common)
-            new_payload['heat_eR'] = new_err.reshape(-1, 1)
-            new_payload['heat_eR_HIL'] = np.deg2rad(new_err).reshape(-1, 1)
-            savemat(os.path.join(d_ref, 'per_sample_performance.mat'), ref_payload)
-            savemat(os.path.join(d_new, 'per_sample_performance.mat'), new_payload)
+            _write_pair_mat(os.path.join(tmp, 'new', dom,
+                                         'per_sample_performance.mat'),
+                            names6, new_err, dark=dark, pair=True)
+            _write_pair_mat(os.path.join(tmp, 'ref', dom,
+                                         'per_sample_performance.mat'),
+                            names6, ref_err, dark=dark, pair=False)
         out = APR.analyze_runs(os.path.join(tmp, 'new'),
                                os.path.join(tmp, 'ref'),
                                ['lightbox', 'sunlamp', 'synthetic'])
         lb = out['lightbox']
         pc = lb['pair_costs']
+        pc_ref = lb['pair_costs_reference']
         pr = lb['paired_vs_reference']
         rm = lb['report_metrics']
+        eq_star = float(np.rad2deg(np.mean(_hil_rad(new_err))))
+        raw_mean = float(np.mean(new_err))
         analyzer_ok = (
-            rm['fail30_count'] == 3 and rm['fail30_rate'] == 3 / 6
+            rm['n'] == 6
+            and rm['fail30_count'] == 3 and rm['fail30_rate'] == 3 / 6
             and rm['fail90_count'] == 0
             and abs(rm['worst5pct_mean_deg'] - 50.0) < 1e-6
             and rm['reject'] == 0
+            and abs(rm['E_q_star_deg'] - eq_star) < 1e-9
+            and abs(rm['E_q_star_deg'] - raw_mean) > 1e-6
+            and rm['heat_eR_unit'] == 'deg'
+            and rm['heat_eR_unit_check']['status'] == 'ok'
+            and abs(rm['raw_deg'] - raw_mean) < 1e-9
             and pc['status'] == 'ok'
             and pc['swap_better_count'] == 12  # pair0 and pair2 over 6 frames
             and pc['frames_with_multi_swap_better'] == 6
@@ -1180,15 +1208,29 @@ def build_checks(device):
             and abs(pc['fixed_body_rmse_px_frame_mean']
                     - float(np.sqrt(60.0 / 8.0))) < 1e-6
             and pc['by_gt_spacing'][0]['n_pairs'] == 6
+            and pc_ref['status'] == 'missing'
+            and 'pair_c_id_px2' in pc_ref['missing_fields']
             and pr['status'] == 'ok'
+            and pr['fully_paired_all_valid'] is True
+            and pr['ref_fail30_count'] == 3
+            and pr['candidate_fail30_count'] == 3
             and pr['rescued_fail30_count'] == 1
             and pr['new_fail30_count'] == 1
             and pr['persistent_fail30_count'] == 2
+            and pr['both_ok_count'] == 2
+            and pr['ref_fail30_count'] == (
+                pr['rescued_fail30_count'] + pr['persistent_fail30_count'])
+            and pr['candidate_fail30_count'] == (
+                pr['new_fail30_count'] + pr['persistent_fail30_count'])
+            and (pr['candidate_fail30_count'] - pr['ref_fail30_count']
+                 == pr['new_fail30_count'] - pr['rescued_fail30_count'])
+            and pr['fail30_identities_hold'] is True
             and pr['dark_error_px_gt10_new_by_fail30']['all']['11'] == 1
             and pr['dark_error_px_gt10_new_by_fail30']['all']['3'] == 1
             and pr['paired_mean_diff_deg'] == float(np.mean(new_err - ref_err))
+            and pr['heat_eR_unit'] == 'deg'
         )
-        # Missing-field behavior stays missing.
+        # Missing-field behavior stays missing; no retest is launched.
         only_ref = os.path.join(tmp, 'ref', 'lightbox',
                                 'per_sample_performance.mat')
         from scipy.io import loadmat, savemat
@@ -1206,15 +1248,80 @@ def build_checks(device):
             miss['pair_costs']['status'] == 'missing'
             and 'pair_c_id_px2' in miss['pair_costs']['missing_fields']
             and miss['report_metrics']['fail30_count'] == 3
+            and miss['pair_costs_reference']['status'] == 'missing'
+        )
+
+        # Duplicate filename, missing name, reject, and non-finite stay listed.
+        dup_dir = os.path.join(tmp, 'dup')
+        dup_names_ref = ['a.png', 'b.png', 'b.png', 'c.png']
+        dup_names_new = ['a.png', 'b.png', 'c.png', 'd.png']
+        _write_pair_mat(os.path.join(dup_dir, 'ref.mat'), dup_names_ref,
+                        [35.0, 10.0, 12.0, 40.0], pair=False)
+        _write_pair_mat(os.path.join(dup_dir, 'new.mat'), dup_names_new,
+                        [12.0, 40.0, 5.0, 50.0], pair=True)
+        dup = APR.paired_comparison(APR._read_mat(os.path.join(dup_dir, 'ref.mat')),
+                                    APR._read_mat(os.path.join(dup_dir, 'new.mat')))
+        reject_err = np.array([35.0, 10.0, 5.0, 40.0, 20.0, 31.0])
+        reject_flags = np.array([0, 0, 1, 0, 0, 0], dtype=np.float64)
+        nan_err = np.array([35.0, 10.0, np.nan, 40.0, 20.0, 31.0])
+        _write_pair_mat(os.path.join(tmp, 'reject_ref.mat'), names6, reject_err,
+                        pair=False, reject=reject_flags)
+        _write_pair_mat(os.path.join(tmp, 'reject_new.mat'), names6, new_err,
+                        pair=True)
+        _write_pair_mat(os.path.join(tmp, 'nan_ref.mat'), names6, nan_err,
+                        pair=False)
+        rej = APR.paired_comparison(
+            APR._read_mat(os.path.join(tmp, 'reject_ref.mat')),
+            APR._read_mat(os.path.join(tmp, 'reject_new.mat')))
+        nan_pair = APR.paired_comparison(
+            APR._read_mat(os.path.join(tmp, 'nan_ref.mat')),
+            APR._read_mat(os.path.join(tmp, 'new', 'lightbox',
+                                       'per_sample_performance.mat')))
+        rej_rm = APR.report_convention_metrics(
+            APR._read_mat(os.path.join(tmp, 'reject_ref.mat')))
+        nan_rm = APR.report_convention_metrics(
+            APR._read_mat(os.path.join(tmp, 'nan_ref.mat')))
+        edge_ok = (
+            dup['duplicates_ref'] == 1
+            and dup['only_new_missing_in_ref'] == 2  # b.png unpaired; d.png absent in ref
+            and 'b.png' in dup['unpaired_duplicate_names']
+            and dup['fully_paired_all_valid'] is False
+            and dup['n_common'] == 2  # a.png and c.png; b.png duplicated in ref
+            and rej['reject_ref'] == 1
+            and rej['n_invalid_pair'] == 1
+            and rej['both_ok_count'] + rej['rescued_fail30_count']
+            + rej['new_fail30_count'] + rej['persistent_fail30_count']
+            == rej['n_paired_valid']
+            and rej['fully_paired_all_valid'] is False
+            and rej_rm['n'] == 6 and rej_rm['reject'] == 1
+            and rej_rm['fail30_count'] == 3
+            and rej_rm['fail30_rate'] == 3 / 6
+            and nan_pair['n_nonfinite_ref'] == 1
+            and nan_pair['n_invalid_pair'] == 1
+            and nan_pair['fully_paired_all_valid'] is False
+            and nan_rm['n'] == 6
+            and nan_rm['n_nonfinite_raw'] == 1
+            and nan_rm['fail30_rate'] == nan_rm['fail30_count'] / 6
+            and nan_rm['E_q_star_deg'] == 'missing'
         )
         record('offline_analyzer_pair_costs_paired_failures_dark_hist',
-               analyzer_ok and miss_ok,
+               analyzer_ok and miss_ok and edge_ok,
                {'LB_fail30': rm['fail30_count'],
+                'E_q_star_deg': rm['E_q_star_deg'],
+                'raw_mean_deg': raw_mean,
                 'swap_better_count': pc['swap_better_count'],
+                'ref_fail30': pr['ref_fail30_count'],
+                'candidate_fail30': pr['candidate_fail30_count'],
                 'rescued': pr['rescued_fail30_count'],
                 'new_fail': pr['new_fail30_count'],
                 'persistent': pr['persistent_fail30_count'],
-                'missing_status': miss['pair_costs']['status']})
+                'both_ok': pr['both_ok_count'],
+                'identities_hold': pr['fail30_identities_hold'],
+                'ref_pair_status': pc_ref['status'],
+                'missing_status': miss['pair_costs']['status'],
+                'dup_common': dup['n_common'],
+                'reject_invalid_pair': rej['n_invalid_pair'],
+                'nan_eq_star': nan_rm['E_q_star_deg']})
 
     # TB keys and exporter parser.
     sys.path.insert(0, os.path.join(ROOT, 'src'))
