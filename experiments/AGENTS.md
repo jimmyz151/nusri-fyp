@@ -78,10 +78,12 @@ The synthetic split used during training is the 10% split, truncated by full bat
 
 Pattern: `{model}_{kind}_{version}_{change}_{YYMMDD}`. A baseline may omit `{change}`; optional suffix `_seed{N}`; an epoch test appends `_e{NN}`.
 
+From 2026-12-23, `{change}` is `{series}_{mechanism}`: the method-series name plus a short mechanism description. Do not invent a new single-letter arm code (`A`/`B`/`H`/`R`/`S`/`T`, `MidGeom-H`, `pair-R`, `Joint-Q`, `dense P`, `D2-B`). Existing directories, configs, and `EXP_NAME`s keep their historical names; cite those disk IDs when pointing at a finished run, and use the series+mechanism name in new discussion, new configs, and new `EXP_NAME`s. Historical aliases: `docs/zznet-knowledge/00_Index/glossary.md`.
+
 - `zznet-S_baseline_v1_261213_seed2025`
 - `zznet-S_baseline_v1_noflip_shift_261213_seed2026`
-- `zznet-S_baseline_v1.9_d2b_261217_seed2027`
-- `zznet-S_baseline_v1.9_d2b_261217_seed2027_e28`
+- `zznet-S_baseline_v1.9_d2b_261217_seed2027` (historical; new name would be `d2_surface_exposure`)
+- `zznet-S_baseline_v2_midgeom_all12_projection_261223_seed2025` (new pattern)
 - Orchestrator form: `zznet-S_baseline_v1{_arm}_261213_seed{N}`.
 
 Do not use a config file name (`zznet-S-baseline`, `SPNv3_S_baseline_v1_261213`) as an experiment name. A new run needs a new `EXP_NAME`; a resume keeps the original `EXP_NAME`.

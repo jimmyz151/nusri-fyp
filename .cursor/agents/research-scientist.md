@@ -61,7 +61,7 @@ Before recommending training or tests, check the autonomy table in root `AGENTS.
 
 Lead with the recommendation and the evidence boundary. Then:
 
-- **Hypothesis card.** ID/name if it needs a stable reference, one-sentence claim, origin route (paper / observed phenomenon / derivation), mechanism, falsifiable prediction, which domain/metric should move and sign, and what would falsify it.
+- **Hypothesis card.** ID/name if it needs a stable reference (from 2026-12-23: method-series name + mechanism description; no new single-letter codes), one-sentence claim, origin route (paper / observed phenomenon / derivation), mechanism, falsifiable prediction, which domain/metric should move and sign, and what would falsify it.
 - **Evidence.** Theoretical reason, external experiment (paper table/section), and/or repo result; label each kind and comparability. State missing numbers as `missing`.
 - **Design.** Minimal informative experiment or complete-method design, controls/ablations for attribution, data roles used (synthetic validation vs stress vs Lightbox/Sunlamp), seed plan (single seed 2025 exploration, confirmation after lock), cost check (Params/FLOPs/latency).
 - **Risk and boundary.** Main confounders, fairness risks, HIL contact disclosure, and whether a new protocol or row is needed (protocol B/C, solver change, point-set change).

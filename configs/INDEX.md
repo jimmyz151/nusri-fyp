@@ -4,7 +4,7 @@
 
 ## active/
 
-新实验只能从这里取配置。命令行覆盖 `EXP_NAME` 和 `SEED`。
+新实验只能从这里取配置。命令行覆盖 `EXP_NAME` 和 `SEED`。2026-12-23 起新配置用 `zznet-S-{series}-{mechanism}.yaml`；下表现有文件保持历史名。
 
 | 配置 | 用途 |
 | --- | --- |
@@ -29,6 +29,8 @@
 | `zznet-S-midgeom-g.yaml` | 阶段 4 **MiDGeom-G（v2）**：MidGeom-B（`zznet_v2`）+ `MIDDLE_SUPERVISION.MODE learnable_fusion`，12 个 Block 直接输出无仿射 LayerNorm 后由 12 个可学习标量 Softmax 融合（初值 1/12）再进同一 `GeomDirectionHead`；训练专用、推理不变；配置与 `verify_midgeom_fg.py` 20/20 验证完成（2026-12-20），未启动训练 |
 | `zznet-S-pair-t.yaml` | 阶段 4 **Pair-T（v3）**：原始 Pair-R + 原始 MiDGeom-H（`R_ENABLE` + `R_WITH_MIDGEOM_H`）；训练期 12 层几何辅助 + R 热图头，推理仍为 Backbone + Pair-R；仅实现与无数据自检，未启动训练 |
 | `zznet-S-pair-s.yaml` | 阶段 4 **Pair-S（v3）**：Pair-R + 上下文条件化共享位置预测（`R_ENABLE` + `R_DYNAMIC_POSITION`）；相对 R 只增加 `S = S0 + delta_S`；仅实现与无数据自检，未启动训练 |
+| `zznet-S-pair-split.yaml` | 阶段 4 **Pair-Split**：共享位置解码器 + 独立空间身份解码器（`PAIR_VARIANT='split'`）；仅实现与无数据自检，未启动训练 |
+| `zznet-S-pair-affine.yaml` | 阶段 4 **Pair-Affine**：共享位置解码器 + 等方差 Gaussian 仿射身份分配（`PAIR_VARIANT='affine'`）；仅实现与无数据自检，未启动训练 |
 
 ## archive/
 

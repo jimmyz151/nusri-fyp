@@ -231,6 +231,9 @@ def do_valid(epoch, cfg, model, data_loader, camera, keypts_true_3D,
                                 if save_artifacts and log_dir is not None:
                                     pair_diag = bool(
                                         getattr(cfg.MODEL.HEAD, 'R_ENABLE', False)
+                                        or str(getattr(
+                                            cfg.MODEL.HEAD, 'PAIR_VARIANT',
+                                            'none')) in ('split', 'affine')
                                         or getattr(cfg.TEST, 'PAIR_DIAGNOSTIC', False))
                                     row = _pose_diagnostics(
                                         hm, keypts_pr, q_pr, t_pr, camera, keypts_true_3D,

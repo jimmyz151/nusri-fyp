@@ -6,7 +6,7 @@ type: note
 status: active
 language: zh
 created: 2026-12-18
-updated: 2026-12-19
+updated: 2026-12-23
 audience: [human, agent]
 tags: [glossary, metrics, notation, units]
 sources:
@@ -74,7 +74,7 @@ evidence_level: summary
 | --- | --- |
 | `zznet-S-baseline` | frozen control，DeiT III ViT-S/16 + ViTPose heatmap head，22,725,003 params |
 | `zznet_v1.1` | frozen baseline + `noflip` + `shift`；3-seed reference |
-| `D2-A` / `D2-B` | v1.8 random region / v1.9 surface-aligned local exposure training augmentation |
+| `D2-A` / `D2-B` | 历史代号；对应 `d2-random-exposure` / `d2-surface-exposure` |
 | `model_final` | last epoch weight；zznet-S reported weight |
 | `model_best` | synthetic-validation best weight；historical B-line reported weight，S line diagnostic only |
 | CAE | DeepAugment Contrastive Auto-Encoder latent mutation |
@@ -83,6 +83,31 @@ evidence_level: summary
 | `MODE=baseline` | strict single heatmap model path |
 | `MODE=research` | model design allowed; protocol remains strict spnv3 |
 | `d2 / p5 / p7 / ...` | diagnostic or stage-4 arm IDs；见 `04_Diagnostics/` |
+
+## 方法臂命名（2026-12-23 起）
+
+新臂、新配置、新讨论用 **方法系列名 + 机制描述**，不再新造单字母代号。已落盘的 `EXP_NAME`、配置文件名、实验目录保持历史名称；指向已完成跑次时写磁盘 ID，讨论机制时用下表新名。规则见 `experiments/AGENTS.md` §5。
+
+| 历史代号 | 新名 | 机制 |
+| --- | --- | --- |
+| `D2-A` | `d2-random-exposure` | 随机区域局部曝光增强 |
+| `D2-B` / v1.9 | `d2-surface-exposure` | 表面对齐局部曝光增强 |
+| MidGeom-A / `midgeom_fixed` | `midgeom-fixed-direction` | Block 10 固定本体方向同容量对照 |
+| MidGeom-B / `zznet_v2` | `midgeom-camera-direction` | Block 10 相机系 3D 方向中间监督 |
+| MidGeom-C | `midgeom-spatially-weighted` | 空间加权方向损失 |
+| MidGeom-D | `midgeom-viewpoint-direction` | 视点对齐方向参考系 |
+| MidGeom-F | `midgeom-balanced-depth` | 12 层均衡深度采样 |
+| MidGeom-G | `midgeom-learnable-fusion` | 12 层可学习标量融合 |
+| MidGeom-H | `midgeom-all12-projection` | 12 层独立投影后拼接 |
+| MidGeom-I | `midgeom-deepest-projection` | 同容量、全部读 Block 12 |
+| MidGeom-M | `midgeom-mean-delta-projection` | 层均值 + 相邻层增量投影 |
+| MidGeom-N | `midgeom-grad-projection` | 主任务引导辅助梯度投影 |
+| MidGeom-O | `midgeom-global-outer-product` | 方向损失全局外积项 |
+| dense P | `dense-fragment-correspondence` | 单图表面碎片稠密对应 |
+| Joint-Q | `joint-failure-suppression` | 联合关键点失效抑制损失 |
+| pair-R | `pair-shared-assignment` | 近似对称点共享位置与身份分配 |
+| pair-S | `pair-dynamic-position` | 上下文条件化共享位置 |
+| pair-T | `pair-all12-direction` | pair 头 + 12 层方向监督 |
 
 ## 统计与判断
 

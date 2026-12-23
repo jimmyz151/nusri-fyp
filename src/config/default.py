@@ -435,6 +435,7 @@ _C.MODEL.HEAD.R_ASSIGN_WEIGHT = 0.25                        # R: weight of soft-
 _C.MODEL.HEAD.R_CONTEXT_DIM = 32                            # R: per-pair context width (first version fixed to 32; 4*32=128)
 _C.MODEL.HEAD.R_WITH_MIDGEOM_H = False                      # Pair-T only: allow original Pair-R + original MiDGeom-H; False keeps R isolated from middle supervision
 _C.MODEL.HEAD.R_DYNAMIC_POSITION = False                    # Pair-S: context-conditioned shared position S = S0 + delta_S; requires R_ENABLE; False keeps original R
+_C.MODEL.HEAD.PAIR_VARIANT = 'none'                         # Pair series identity predictor: 'none' (historical path), 'split' (independent identity decoder) or 'affine' (affine assignment); research only
 _C.MODEL.HEAD.VITPOSE_ACT = 'gelu'                          # ViTPose head activation: 'relu' or 'gelu'
 _C.MODEL.HEAD.VITPOSE_DECONV_KERNEL = 4                     # transposed-conv kernel: 2 (pad 0) or 4 (pad 1)
                                                             # 4 matches the paper's 22.7M parameter count
@@ -662,6 +663,79 @@ def update_config(cfg, args):
             raise ValueError('R keeps UDP, GT RoI x1.2 and REFLECT_KEYPOINTS False')
         if cfg.MODEL.HEAD.VITPOSE_INIT not in ('vitpose', 'torch'):
             raise ValueError('MODEL.HEAD.VITPOSE_INIT must be vitpose or torch')
+    pair_variant = str(getattr(rh, 'PAIR_VARIANT', 'none'))
+    if pair_variant not in ('none', 'split', 'affine'):
+        raise ValueError(
+            "MODEL.HEAD.PAIR_VARIANT must be 'none', 'split' or 'affine'")
+    if pair_variant != 'none':
+        # Pair-Split / Pair-Affine share the Pair-R losses and protocol, but
+        # replace the original R identity path.  They stay isolated from R/S/T.
+        if cfg.MODE != 'research':
+            raise ValueError('MODEL.HEAD.PAIR_VARIANT split/affine requires MODE research')
+        if rh.R_ENABLE or rh.R_DYNAMIC_POSITION or rh.R_WITH_MIDGEOM_H:
+            raise ValueError(
+                'PAIR_VARIANT cannot be stacked with R_ENABLE, Pair-S or Pair-T')
+        if cfg.DATASET.NUM_KEYPOINTS != 11:
+            raise ValueError('Pair head expects the 11-keypoint set')
+        if list(cfg.DATASET.INPUT_SIZE) != [448, 448] or cfg.DATASET.OUTPUT_SIZE[0] != 4:
+            raise ValueError('Pair head expects 448x448 input and stride-4 targets')
+        if rh.NAMES != ['heatmap'] or rh.LOSS_HEADS != ['heatmap']:
+            raise ValueError('Pair head keeps the single heatmap head')
+        if rh.LOSS_FACTORS != [1.0] or rh.LOSS_NUMS != [1]:
+            raise ValueError('Pair head keeps LOSS_FACTORS [1.0] and LOSS_NUMS [1]')
+        if cfg.TEST.HEAD != ['heatmap']:
+            raise ValueError("Pair head keeps TEST.HEAD ['heatmap']")
+        if rh.HEATMAP_ARCH != 'vitpose' or rh.HEATMAP_FUSE != 'none':
+            raise ValueError(
+                "Pair head keeps HEATMAP_ARCH 'vitpose' and HEATMAP_FUSE 'none'")
+        if rh.HEATMAP_LOSS != 'mse':
+            raise ValueError("Pair head keeps HEATMAP_LOSS 'mse' (LossHeatmapMSE)")
+        if float(rh.ATTACHMENT_LOSS_WEIGHT) != 1.0:
+            raise ValueError('Pair head keeps ATTACHMENT_LOSS_WEIGHT 1.0')
+        if cfg.MODEL.NECK.NAME != 'none':
+            raise ValueError("Pair head keeps MODEL.NECK.NAME 'none'")
+        if cfg.MODEL.BACKBONE.NAME != 'vitpose_vits16':
+            raise ValueError(
+                'Pair head keeps the DeiT III ViT-S/16 backbone (vitpose_vits16)')
+        if (cfg.MODEL.BACKBONE.VIT_BACKEND != 'timm'
+                or cfg.MODEL.BACKBONE.VIT_MODEL_NAME != 'deit3_small_patch16_224'):
+            raise ValueError('Pair head requires timm deit3_small_patch16_224')
+        if cfg.TRAIN.FREEZE_BACKBONE:
+            raise ValueError('Pair head fine-tunes the full backbone')
+        if cfg.MODEL.PRETRAIN_FILE:
+            raise ValueError(
+                'Pair head trains from the original pretrained backbone, '
+                'not a full-model checkpoint')
+        if (cfg.MIDDLE_SUPERVISION.ENABLE
+                or cfg.MIDDLE_SUPERVISION.GRAD_PROJECTION
+                or cfg.CONSISTENCY.ENABLE or cfg.DISTILL.ENABLE):
+            raise ValueError(
+                'Pair head cannot be stacked with middle supervision, '
+                'gradient projection, consistency or distillation')
+        if cfg.ODR.MIN_ENTROPY:
+            raise ValueError('Pair head does not use the legacy ODR switch')
+        if cfg.TEST.ENSEMBLE_MODELS or cfg.TEST.ENSEMBLE_DIAGNOSTIC:
+            raise ValueError(
+                'Pair head is single-model, single-forward; no ensemble or TTA')
+        if cfg.TEST.PROBE_ENABLE:
+            raise ValueError('Pair head keeps TEST.PROBE_ENABLE False')
+        if cfg.TEST.PNP_RANSAC:
+            raise ValueError('Pair head keeps plain EPnP (TEST.PNP_RANSAC False)')
+        if cfg.TEST.POSE_PROTOCOL != 'spnv3':
+            raise ValueError('Pair head keeps the strict spnv3 evaluation protocol')
+        if (not cfg.DATASET.UDP or not cfg.DATASET.ROI.ENABLE
+                or cfg.DATASET.ROI.VAL_K != 1.2
+                or cfg.DATASET.ROI.REFLECT_KEYPOINTS):
+            raise ValueError(
+                'Pair head keeps UDP, GT RoI x1.2 and REFLECT_KEYPOINTS False')
+        if cfg.MODEL.HEAD.VITPOSE_INIT not in ('vitpose', 'torch'):
+            raise ValueError('MODEL.HEAD.VITPOSE_INIT must be vitpose or torch')
+        if int(cfg.MODEL.HEAD.VITPOSE_DECONV_KERNEL) != 4:
+            raise ValueError('Pair head keeps VITPOSE_DECONV_KERNEL 4')
+        if str(cfg.MODEL.HEAD.VITPOSE_ACT) != 'gelu':
+            raise ValueError("Pair head keeps VITPOSE_ACT 'gelu'")
+        if bool(cfg.MODEL.HEAD.VITPOSE_DECONV_BIAS):
+            raise ValueError('Pair head keeps VITPOSE_DECONV_BIAS False')
     # Joint-Q hyperparameters are validated for every mode (defaults are valid)
     # so a malformed explicit value always fails loudly.
     for key in ('Q_MARGIN', 'Q_RADIUS_SIGMA', 'Q_WEIGHT'):
@@ -967,6 +1041,10 @@ def update_config(cfg, args):
             raise ValueError("MODE=baseline has no neck (MODEL.NECK.NAME must be 'none')")
         if (cfg.MODEL.HEAD.AUX_CHANNELS, cfg.MODEL.HEAD.AUX_CLASSES) != (128, 1):
             raise ValueError('MODE=baseline has no auxiliary heads')
+        if str(getattr(cfg.MODEL.HEAD, 'PAIR_VARIANT', 'none')) != 'none':
+            raise ValueError("MODE=baseline keeps MODEL.HEAD.PAIR_VARIANT 'none'")
+        if bool(getattr(cfg.MODEL.HEAD, 'R_ENABLE', False)):
+            raise ValueError('MODE=baseline keeps MODEL.HEAD.R_ENABLE False')
     elif cfg.MODE == 'research':
         # Research: open model and training design, keep the evaluation protocol.
         if cfg.TEST.POSE_PROTOCOL != 'spnv3':
@@ -1097,10 +1175,12 @@ def update_config(cfg, args):
                 or cfg.CONSISTENCY.ENABLE or cfg.DISTILL.ENABLE
                 or cfg.ODR.MIN_ENTROPY or cfg.TEST.ENSEMBLE_MODELS
                 or cfg.TEST.ENSEMBLE_DIAGNOSTIC or cfg.TEST.PROBE_ENABLE
-                or bool(getattr(cfg.MODEL.HEAD, 'R_ENABLE', False))):
+                or bool(getattr(cfg.MODEL.HEAD, 'R_ENABLE', False))
+                or str(getattr(cfg.MODEL.HEAD, 'PAIR_VARIANT', 'none')) != 'none'):
             raise ValueError(
                 "HEATMAP_LOSS 'mse_joint_q' is isolated from middle supervision, "
-                'gradient projection, KD, consistency, ODR, ensemble, probe and R')
+                'gradient projection, KD, consistency, ODR, ensemble, probe, R '
+                'and Pair-Split/Pair-Affine')
 
     if cfg.MODE == 'baseline' and cfg.MODEL.HEAD.HEATMAP_ARCH == 'vitpose' and \
             'vitpose' not in cfg.MODEL.BACKBONE.NAME:

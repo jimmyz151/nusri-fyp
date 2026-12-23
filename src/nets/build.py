@@ -117,10 +117,13 @@ class SPNv2(nn.Module):
             self.head_target_keys = _DENSE_TARGETS
         else:
             self.head_target_keys = _RESEARCH_TARGETS if self.use_context else _BASELINE_TARGETS
-            # R head training loss needs keypoints [B,11,2]; attach it once at
-            # instance level without widening the global research whitelist.
+            # R / Pair-Split / Pair-Affine training losses need keypoints
+            # [B,11,2]; attach it once at instance level without widening the
+            # global research whitelist.  PAIR_VARIANT keeps R_ENABLE False.
+            pair_variant = str(getattr(cfg.MODEL.HEAD, 'PAIR_VARIANT', 'none'))
             if (self.mode == 'research'
-                    and bool(getattr(cfg.MODEL.HEAD, 'R_ENABLE', False))
+                    and (bool(getattr(cfg.MODEL.HEAD, 'R_ENABLE', False))
+                         or pair_variant in ('split', 'affine'))
                     and 'keypoints' not in self.head_target_keys):
                 self.head_target_keys = tuple(self.head_target_keys) + ('keypoints',)
         # Joint-Q is the only loss that reads the normalized crop keypoints.

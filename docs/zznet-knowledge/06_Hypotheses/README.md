@@ -6,7 +6,7 @@ type: index
 status: active
 language: zh
 created: 2026-12-18
-updated: 2026-12-19
+updated: 2026-12-23
 audience: [human, agent]
 tags: [hypotheses, ideas, motivation, novelty, open-questions]
 sources:
@@ -32,6 +32,7 @@ evidence_level: hypothesis
 | [approximate-symmetry-pair-r.md](approximate-symmetry-pair-r.md) | **2026-12-22 Stage 4 v3 pair-R**：D2-B + 近似对称点共享位置图与身份分配头（`R_ENABLE`）；假设、公式、通道/上下文、损失、证伪/消融、自检与拟执行命令（仅实现，未训练） |
 | [pair-t-r-plus-midgeom-h.md](pair-t-r-plus-midgeom-h.md) | **2026-12-22 Stage 4 v3 Pair-T**：原始 Pair-R + 原始 MiDGeom-H 联合训练（`R_WITH_MIDGEOM_H`）；二因素设计、损失组合、配置隔离、自检与拟执行命令（仅实现，未训练） |
 | [pair-s-context-conditioned-position.md](pair-s-context-conditioned-position.md) | **2026-12-22 Stage 4 v3 Pair-S**：Pair-R + 上下文条件化共享位置预测（`R_DYNAMIC_POSITION`）；假设、公式、初始化、配置隔离、自检与拟执行命令（仅实现，未训练） |
+| [pair-split-affine.md](pair-split-affine.md) | **2026-12-23 Stage 4 Pair-Split / Pair-Affine**：共享位置解码器 + 独立空间身份解码或仿射身份场（`PAIR_VARIANT`）；假设、公式、配置隔离、自检与拟执行命令（仅实现，未训练） |
 | [motivation-and-novelty.md](motivation-and-novelty.md) | 各候选的研究动机、prior-art 检索与 novelty 评估状态 |
 | [novelty-review.md](novelty-review.md) | Prior-art 检索协议、当前搜索记录与缺口（Citation tracker 对应页） |
 | [open-questions.md](open-questions.md) | 尚未解决的诊断/方法/协议问题 |
@@ -41,6 +42,8 @@ evidence_level: hypothesis
 1. **Published mechanism**：已打开论文验证的机制（如 UDP/DARK、surface consistency）。
 2. **Project anomaly**：项目内反复出现、尚未解释的现象（如 tail-driven mean、near-side F30、D2-B Sunlamp vs 压力集不一致）。
 3. **Physics / geometry / optimization**：由成像物理、几何或优化原理推导（如局部曝光、刚体几何约束）。
+
+2026-12-23 起，新候选的稳定名称用方法系列名 + 机制描述，不再新造单字母代号；历史文件名与代号保留。对照见 `00_Index/glossary.md`。
 
 每个候选需写清：
 - **Setting & inference contract**：是否仍遵守 448 input / 11 points / UDP/DARK / plain EPnP / single-forward？

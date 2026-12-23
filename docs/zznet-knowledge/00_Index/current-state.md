@@ -26,6 +26,10 @@ sources:
   - results/tables/baseline_s/zznet-S_baseline_v3_pair_s_261222_seed2025/
   - experiments/baseline_s/zznet-S_baseline_v3_pair_t_261222_seed2025/metrics.csv
   - results/tables/baseline_s/zznet-S_baseline_v3_pair_t_261222_seed2025/
+  - experiments/baseline_s/zznet-S_baseline_v3_pair_split_261223_seed2025/metrics.csv
+  - results/tables/baseline_s/zznet-S_baseline_v3_pair_split_261223_seed2025/
+  - experiments/baseline_s/zznet-S_baseline_v3_pair_affine_261223_seed2025/metrics.csv
+  - results/tables/baseline_s/zznet-S_baseline_v3_pair_affine_261223_seed2025/
 related:
   - 00_Index/project-overview.md
   - 05_Experiments/baseline-s.md
@@ -48,6 +52,8 @@ evidence_level: primary
 6. **方向状态**：C1/C2、N2、N3、attw/attw12、FG_LOCK、keypoints 多数路线为 `negative` / `null`；K1 为 `paused`；历史 B 线/SPNv2/SPNv3 为经验参考。
 7. **2026-12-22 pair-R / Joint-Q seed 2025 探索完成**：pair-R 相对同 seed D2-B，LB/SL `E_q*` 2.684621° / 3.352699°（−0.198° / −0.088°），`E_pose*` 0.06267 / 0.07564，fail30 51 / 24（D2-B 52 / 23）。Joint-Q LB/SL `E_q*` 2.785671° / 3.558317°，`E_pose*` 0.06574 / 0.08064，fail30 56 / 24；相对同 seed D2-B，LB `E_q*` −0.097° 但 fail30 52→56，SL `E_q*` +0.117°。单 seed，未做配对 bootstrap，不宣称收益、不锁定、不正式关闭。
 8. **2026-12-23 pair-S / pair-T seed 2025 探索完成**：相对直接 parent pair-R 同 seed，两臂两真实域 `E_q*`/`E_t*`/`E_pose*`/fail30 均退化。pair-S LB/SL `E_q*` 2.989655° / 3.482785°，fail30 68 / 26；pair-T LB/SL `E_q*` 2.909193° / 3.505546°，fail30 62 / 30。单 seed，状态均为 `negative`；不宣称显著、不锁定、不正式关闭。HIL 为开发域。当前方法线配方仍为 `zznet_v2`。
+9. **2026-12-23 用户改定命名**：后续新臂用方法系列名 + 机制描述，停止新造单字母代号。已落盘 `EXP_NAME` / 配置 / 目录保持历史名；对照见 `00_Index/glossary.md`。
+10. **2026-12-23 Pair-Split / Pair-Affine seed 2025 探索完成**：相对直接对照 Pair-R 同 seed，两臂两真实域 `E_q*`/`E_pose*` 均更高。Pair-Split LB/SL `E_q*` 2.868655° / 3.744501°，fail30 57 / 28；Pair-Affine LB/SL `E_q*` 3.003167° / 3.361731°，fail30 65 / 19。Affine 仅 SL fail30 24→19 且 `E_q*` 几乎不变。单 seed，状态均为 `negative`；不宣称显著、不锁定、不正式关闭。HIL 为开发域。当前方法线配方仍为 `zznet_v2`。
 
 ## 冻结基线（3-seed reproduction）
 
@@ -268,12 +274,32 @@ evidence_level: primary
 - 成本（pair-T `cost.json`）：推理 Params 22,845,579（backbone 21,674,496 + head 1,171,083，训练专用 1,202,988）；训练 Params 24,048,567；FLOPs 48,185,985,024；latency 5.188 ms median / 5.271 ms P95（batch 1，1500 frames）；训练峰值显存 `missing`。
 - 判读：seed 2025 单模型探索。两臂相对直接 parent pair-R 两真实域均退化，状态 `negative`。未做配对 bootstrap / 多 seed。不宣称显著、跨域共同收益或 novelty；不锁定、不正式关闭。HIL 为开发域。相对 README 第一阶段：两臂 LB `E_q*` / `E_pose*` / fail30 均未达线；SL 点估计达线。当前方法线配方仍为 `zznet_v2`。
 
+## 2026-12-23 Pair-Split / Pair-Affine（v3，seed 2025）
+
+配置：`configs/active/zznet-S-pair-split.yaml`（Pair-Split：D2-B + 独立位置/身份解码，`PAIR_VARIANT split`）与 `configs/active/zznet-S-pair-affine.yaml`（Pair-Affine：D2-B + 共享位置解码与仿射身份场，`PAIR_VARIANT affine`）。直接对照均为 Pair-R seed 2025；次对照为同 seed D2-B 与 MiDGeom-H。记录：`experiments/baseline_s/zznet-S_baseline_v3_pair_split_261223_seed2025/`、`experiments/baseline_s/zznet-S_baseline_v3_pair_affine_261223_seed2025/`。Pair-Split 训练 12:24:51–19:04:53（GPU0），19:05–19:19 三域全量测试。Pair-Affine 训练 12:25:01–19:17:36（GPU1），19:17–19:27 三域全量测试。两者均为 `model_final.pth.tar`，Protocol A + strict spnv3，reject 0。
+
+| 臂（seed 2025） | lightbox `E_q*` / `E_t*` / `E_pose*` / fail30 | sunlamp `E_q*` / `E_t*` / `E_pose*` / fail30 | synthetic `E_q*` / `E_t*` / `E_pose*` / fail30 |
+| --- | --- | --- | --- |
+| Pair-R（直接对照） | 2.684621° / 0.01582 / 0.06267 / 0.757% (51) | 3.352699° / 0.01713 / 0.07564 / 0.860% (24) | 0.597300° / 0.00396 / 0.01439 / 0.033% (4) |
+| **Pair-Split** | **2.868655° / 0.01654 / 0.06660 / 0.846% (57)** | **3.744501° / 0.01683 / 0.08219 / 1.003% (28)** | **0.609213° / 0.00404 / 0.01467 / 0.033% (4)** |
+| **Pair-Affine** | **3.003167° / 0.01783 / 0.07024 / 0.964% (65)** | **3.361731° / 0.01760 / 0.07628 / 0.681% (19)** | **0.614466° / 0.00409 / 0.01482 / 0.033% (4)** |
+| D2-B（同 seed 次对照） | 2.882204° / 0.01541 / 0.06571 / 0.772% (52) | 3.441076° / 0.01803 / 0.07809 / 0.824% (23) | 0.622636° / 0.00405 / 0.01492 / 0.033% (4) |
+| H（同 seed 次对照） | 2.739549° / 0.01530 / 0.06312 / 0.742% (50) | 3.261023° / 0.01791 / 0.07482 / 0.681% (19) | 0.596417° / 0.00393 / 0.01434 / 0.042% (5) |
+
+- 覆盖：三域 n=6740 / 2791 / 11994，reject 0。Pair-Split raw `E_q` 2.86968° / 3.74498° / 0.60921°；Pair-Affine raw `E_q` 3.00418° / 3.36210° / 0.61447°。
+- Pair-Split 相对同 seed Pair-R：LB `E_q*` +0.184034°、SL +0.391802°、SY +0.011913°；两真实域 `E_pose*` 更高；fail30 LB 51→57、SL 24→28、SY 4→4；SL `E_t*` 0.01713→0.01683 略低。相对同 seed D2-B：LB `E_q*` −0.013549°，SL +0.303425°。相对同 seed H：三域 `E_q*` 均更高。
+- Pair-Affine 相对同 seed Pair-R：LB `E_q*` +0.318546°、SL +0.009032°、SY +0.017166°；两真实域 `E_pose*` 更高；fail30 LB 51→65、SL 24→19、SY 4→4。相对同 seed D2-B：LB `E_q*` +0.120963°，SL −0.079345°。相对同 seed H：三域 `E_q*` 均更高。
+- 成本（Pair-Split）：推理 Params 23,118,091（backbone 21,674,496 + head 1,443,595，训练专用参数 0）；FLOPs 48,675,473,408；lightbox REPORT_COST log latency 4.664 ms median / 4.783 ms P95（batch 1，1500 frames）；后续 sunlamp/synthetic 覆盖 `cost.json` 为 `latency_measured false`；训练峰值显存 `missing`。
+- 成本（Pair-Affine）：推理 Params 23,158,419（backbone 21,674,496 + head 1,483,923，训练专用参数 0）；FLOPs 48,060,820,480；lightbox REPORT_COST log latency 5.055 ms median / 5.292 ms P95（batch 1，1500 frames）；后续测试覆盖 `cost.json` 为 `latency_measured false`；训练峰值显存 `missing`。
+- 判读：seed 2025 单模型探索。两臂相对直接对照 Pair-R 两真实域 `E_q*`/`E_pose*` 均退化，状态 `negative`。Pair-Affine 仅 SL fail30 24→19，且 SL `E_q*` 几乎不变。未做配对 bootstrap / 多 seed。不宣称显著、跨域共同收益或 novelty；不锁定、不正式关闭。HIL 为开发域。当前方法线配方仍为 `zznet_v2`。
+
 ## 关键风险与证据边界
 
 0. **`zznet_v2`（MidGeom-B）证据边界**：Lightbox 三 seed 均改善；Sunlamp 相对 v1.9 均值仅 −0.021°、逐 seed 方向不一致（+0.043/+0.034/−0.140°）、`E_pose*` 均值 0.07800 vs 0.07721 略高；synthetic 0.5969° vs v1.9 0.6069° 逐 seed 混合（−0.038/−0.005/+0.013）；未做 paired bootstrap / 5-seed 扩展；不宣称两域稳定共同改善。
 0b. **dense P（v3）边界**：seed 2025 单模型三域均大幅退化（`E_q*` 7.72°/10.73°/4.70°，fail30 4.23%/6.09%/2.73%），coverage 0.994–0.997；为独立 `dense_pnp` 求解器扩展行，不能与 spnv3 主表混列，也不得据此正式关闭“稠密对应”方向；网格重建数据的合成验证/HIL 接触与许可未核实，存在潜在泄漏风险。
 0c. **pair-R / Joint-Q（v3）边界**：仅 seed 2025。pair-R 相对同 seed D2-B 两真实域 `E_q*`/`E_pose*` 更低，但 SL fail30 23→24、LB `E_t*` 略高；无配对 bootstrap、无消融，不能把差值归因于近似对称配对或附件消歧。Joint-Q 相对同 seed D2-B：LB `E_q*` 更低但 fail30 52→56、`E_t*`/`E_pose*` 略高，SL 全指标退化；假设中的 fail30 下降未出现；无配对 bootstrap、无独立点间隔消融，不能把差值归因于联合跨通道惩罚。HIL 为开发域。
 0d. **pair-S / pair-T（v3）边界**：仅 seed 2025。两臂相对直接 parent pair-R 两真实域 `E_q*`/`E_t*`/`E_pose*`/fail30 均退化；pair-T 相对同 seed H 三域 `E_q*` 均更高。无配对 bootstrap、无消融，不能把差值单独归因于动态位置或 pair-R+H 组合。HIL 为开发域。单 seed `negative`，不正式关闭。
+0e. **Pair-Split / Pair-Affine（v3）边界**：仅 seed 2025。两臂相对直接对照 Pair-R 两真实域 `E_q*`/`E_pose*` 均更高；Pair-Affine 仅 SL fail30 24→19 且 SL `E_q*` 几乎不变。lightbox REPORT_COST 测到 latency，但后续测试覆盖 `cost.json` 为 `latency_measured false`。无配对 bootstrap、无消融，不能把差值单独归因于独立身份解码或仿射身份场。HIL 为开发域。单 seed `negative`，不正式关闭。
 1. **HIL 不是盲测**：Lightbox / Sunlamp 已被用于探针与 D2-B 触发确认，任何 HIL-informed 选择均属 target-domain development；HIL labels/images/statistics 从未进入训练。
 2. **GT RoI 不是全图评测**：`E_t*` 由 EPnP 从定位点解出，不是 crop 常数，但不是独立 full-image translation 指标；全图平移只在 Protocol C 评价。
 3. **均值由尾部撑起**：不能用去掉失败帧的方式倒推目标；`fail30` 是预登记严重失效事件。
@@ -295,6 +321,8 @@ evidence_level: primary
 - 2026-12-22 Joint-Q（`zznet-S_baseline_v3_joint_q_261222_seed2025`，seed 2025）训练与三域全量测试完成：LB/SL `E_q*` 2.785671° / 3.558317°、`E_pose*` 0.06574 / 0.08064、fail30 56 / 24，reject 0。相对同 seed D2-B，LB `E_q*` 更低但 fail30 52→56，SL `E_q*`/`E_pose*`/fail30 均更差。单 seed 探索，状态 `negative`，不自动补 seed、不做消融、不锁定、不关闭。是否补独立点间隔对照、机制诊断或后续 seed 待用户确认。
 - 2026-12-23 pair-S（`zznet-S_baseline_v3_pair_s_261222_seed2025`，seed 2025）训练与三域全量测试完成：LB/SL `E_q*` 2.989655° / 3.482785°、`E_pose*` 0.06934 / 0.07983、fail30 68 / 26，reject 0。相对直接 parent pair-R 两真实域全指标退化，状态 `negative`。单 seed 探索，不自动补 seed、不做消融、不锁定、不关闭。是否暂停该方向待用户确认。
 - 2026-12-23 pair-T（`zznet-S_baseline_v3_pair_t_261222_seed2025`，seed 2025）训练与三域全量测试完成：LB/SL `E_q*` 2.909193° / 3.505546°、`E_pose*` 0.06809 / 0.08065、fail30 62 / 30，reject 0。相对直接 parent pair-R 两真实域全指标退化；相对同 seed H 三域 `E_q*` 均更高。状态 `negative`。单 seed 探索，不自动补 seed、不做消融、不锁定、不关闭。是否暂停该方向待用户确认。
+- 2026-12-23 Pair-Split（`zznet-S_baseline_v3_pair_split_261223_seed2025`，seed 2025）训练与三域全量测试完成：LB/SL `E_q*` 2.868655° / 3.744501°、`E_pose*` 0.06660 / 0.08219、fail30 57 / 28，reject 0。相对直接对照 Pair-R 两真实域 `E_q*`/`E_pose*` 均更高，状态 `negative`。单 seed 探索，不自动补 seed、不做消融、不锁定、不关闭。是否暂停该方向待用户确认。
+- 2026-12-23 Pair-Affine（`zznet-S_baseline_v3_pair_affine_261223_seed2025`，seed 2025）训练与三域全量测试完成：LB/SL `E_q*` 3.003167° / 3.361731°、`E_pose*` 0.07024 / 0.07628、fail30 65 / 19，reject 0。相对直接对照 Pair-R 两真实域 `E_q*`/`E_pose*` 均更高；仅 SL fail30 24→19 且 SL `E_q*` 几乎不变。状态 `negative`。单 seed 探索，不自动补 seed、不做消融、不锁定、不关闭。是否暂停该方向待用户确认。
 - 若锁定，是否按协议进入 Stage 5（主表、ablation、efficiency、rescued/new failure、hard cases、negative results）；
 - 是否正式关闭/重开某些 `negative` / `paused` 方向（C1/C2、N2、N3、K1、attw、FG_LOCK、keypoints 路线等）；
 - Stage 6（Protocol B/C、SHIRT、第二目标）与论文投稿路线选择。

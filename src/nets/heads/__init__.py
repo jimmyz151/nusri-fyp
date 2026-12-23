@@ -27,6 +27,7 @@ import torch
 from .vitpose import ViTPoseHead
 from .vitpose_fuse import ViTPoseMDFuseHead, ViTPoseMSFuseHead, ViTPoseMSFuse2Head
 from .vitpose_pair_r import ViTPosePairRHead
+from .vitpose_pair_structured import ViTPosePairHead, PairSplitHead, PairAffineHead
 from .geom_direction import GeomDirectionHead
 from .dense import DenseSurfaceHead
 
@@ -87,6 +88,30 @@ def make_heatmap_head(in_channels, cfg, index=0):
     }.get(fuse)
     if head_cls is None:
         raise ValueError(f'Unsupported MODEL.HEAD.HEATMAP_FUSE: {fuse}')
+    pair_variant = str(getattr(cfg.MODEL.HEAD, 'PAIR_VARIANT', 'none'))
+    if pair_variant not in ('none', 'split', 'affine'):
+        raise ValueError(
+            "MODEL.HEAD.PAIR_VARIANT must be 'none', 'split' or 'affine'")
+    if pair_variant != 'none':
+        if cfg.MODE != 'research':
+            raise ValueError('PAIR_VARIANT split/affine requires MODE research')
+        if bool(getattr(cfg.MODEL.HEAD, 'R_ENABLE', False)):
+            raise ValueError('PAIR_VARIANT cannot be stacked with R_ENABLE')
+        if fuse != 'none':
+            raise ValueError("PAIR_VARIANT requires HEATMAP_FUSE 'none'")
+        if cfg.MODEL.HEAD.HEATMAP_LOSS != 'mse':
+            raise ValueError("PAIR_VARIANT keeps HEATMAP_LOSS 'mse'")
+        return ViTPosePairHead(
+            in_channels, cfg.DATASET.NUM_KEYPOINTS,
+            variant=pair_variant,
+            mid_channels=128,
+            target_key='heatmap',
+            loss_name='mse',
+            loss_tag=head_loss_tag('heatmap'),
+            loss_kwargs=None,
+            pair_weight=float(cfg.MODEL.HEAD.R_PAIR_WEIGHT),
+            assign_weight=float(cfg.MODEL.HEAD.R_ASSIGN_WEIGHT),
+            **_head_kwargs(cfg))
     if bool(getattr(cfg.MODEL.HEAD, 'R_ENABLE', False)):
         if cfg.MODE != 'research':
             raise ValueError('R_ENABLE requires MODE research')
@@ -220,6 +245,9 @@ __all__ = [
     'ViTPoseMSFuseHead',
     'ViTPoseMSFuse2Head',
     'ViTPosePairRHead',
+    'ViTPosePairHead',
+    'PairSplitHead',
+    'PairAffineHead',
     'GeomDirectionHead',
     'DenseSurfaceHead',
     'HEADS',

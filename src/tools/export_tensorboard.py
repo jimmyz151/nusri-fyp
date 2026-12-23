@@ -40,6 +40,14 @@ KEY_TAGS = {
     'train/r_valid_pairs',
     'train/r_empty_pool_ratio',
     'train/r_assign_entropy',
+    'train/pair_main',
+    'train/pair_position',
+    'train/pair_assignment',
+    'train/pair_position_weighted',
+    'train/pair_assignment_weighted',
+    'train/pair_valid_count',
+    'train/pair_assignment_entropy',
+    'train/affine_slope_norm',
     'train/s_base_rms',
     'train/s_delta_rms',
     'train/s_delta_over_base',
@@ -224,6 +232,13 @@ def parse_log(fp: str) -> List[Dict[str, Any]]:
             # Pair-S detached shared-position scale diagnostics.
             for key, value in re.findall(
                     rf'\|\s*(s_[A-Za-z0-9_]+)\s+({NUM})', raw):
+                pending['train_' + key] = _f(value)
+            # Pair-Split / Pair-Affine shared loss components.
+            for key, value in re.findall(
+                    rf'\|\s*(pair_[A-Za-z0-9_]+)\s+({NUM})', raw):
+                pending['train_' + key] = _f(value)
+            for key, value in re.findall(
+                    rf'\|\s*(affine_[A-Za-z0-9_]+)\s+({NUM})', raw):
                 pending['train_' + key] = _f(value)
             # Joint-Q per-epoch components (q_*).
             for key, value in re.findall(
