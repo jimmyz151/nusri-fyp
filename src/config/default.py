@@ -302,7 +302,11 @@ _C.MIDDLE_SUPERVISION.DIRECTION_LOSS = 'gaussian_target'    # 'gaussian_target' 
                                                             # 'spatially_weighted' = G^2 ||V - d||^2 (C/E);
                                                             # 'gaussian_target_global' = H gaussian_target + 0.2 *
                                                             #   scaled sample-level global direction outer product (O;
-                                                            #   only camera + multi_layer_projection)
+                                                            #   only camera + multi_layer_projection);
+                                                            # 'edge_extended' = H camera target with body-keypoint
+                                                            #   spatial support extended along adjacent structure
+                                                            #   edges, energy-matched to G_i (MiDGeom-Edge; only
+                                                            #   research + camera + multi_layer_projection + 12 layers)
 
 # ------------------------------------------------------------------------------ #
 # Dense P surface-fragment front end (MODE=dense only, separate from MiDGeom)
@@ -436,6 +440,7 @@ _C.MODEL.HEAD.R_CONTEXT_DIM = 32                            # R: per-pair contex
 _C.MODEL.HEAD.R_WITH_MIDGEOM_H = False                      # Pair-T only: allow original Pair-R + original MiDGeom-H; False keeps R isolated from middle supervision
 _C.MODEL.HEAD.R_DYNAMIC_POSITION = False                    # Pair-S: context-conditioned shared position S = S0 + delta_S; requires R_ENABLE; False keeps original R
 _C.MODEL.HEAD.PAIR_VARIANT = 'none'                         # Pair series identity predictor: 'none' (historical path), 'split' (independent identity decoder) or 'affine' (affine assignment); research only
+_C.MODEL.HEAD.PAIR_RESIDUAL = False                         # MiDGeom-PairResidual: keep H independent 11-channel heatmaps and add context-conditioned pairwise residual correction; False keeps the original ViTPose head
 _C.MODEL.HEAD.VITPOSE_ACT = 'gelu'                          # ViTPose head activation: 'relu' or 'gelu'
 _C.MODEL.HEAD.VITPOSE_DECONV_KERNEL = 4                     # transposed-conv kernel: 2 (pad 0) or 4 (pad 1)
                                                             # 4 matches the paper's 22.7M parameter count
@@ -563,6 +568,8 @@ def update_config(cfg, args):
         raise ValueError('MODEL.HEAD.R_WITH_MIDGEOM_H must be boolean')
     if not isinstance(rh.R_DYNAMIC_POSITION, bool):
         raise ValueError('MODEL.HEAD.R_DYNAMIC_POSITION must be boolean')
+    if not isinstance(getattr(rh, 'PAIR_RESIDUAL', False), bool):
+        raise ValueError('MODEL.HEAD.PAIR_RESIDUAL must be boolean')
     if not isinstance(cfg.TEST.PAIR_DIAGNOSTIC, bool):
         raise ValueError('TEST.PAIR_DIAGNOSTIC must be boolean')
     for key in ('R_PAIR_WEIGHT', 'R_ASSIGN_WEIGHT'):
@@ -585,6 +592,8 @@ def update_config(cfg, args):
         raise ValueError(
             'MODEL.HEAD.R_DYNAMIC_POSITION (Pair-S) cannot be stacked with '
             'MODEL.HEAD.R_WITH_MIDGEOM_H (Pair-T)')
+    if rh.R_ENABLE and bool(getattr(rh, 'PAIR_RESIDUAL', False)):
+        raise ValueError('MODEL.HEAD.R_ENABLE cannot be stacked with PAIR_RESIDUAL')
     if rh.R_ENABLE:
         # R replaces only the D2-B heatmap-head output representation under the
         # strict protocol.  The original isolation from middle supervision is
@@ -675,6 +684,8 @@ def update_config(cfg, args):
         if rh.R_ENABLE or rh.R_DYNAMIC_POSITION or rh.R_WITH_MIDGEOM_H:
             raise ValueError(
                 'PAIR_VARIANT cannot be stacked with R_ENABLE, Pair-S or Pair-T')
+        if bool(getattr(rh, 'PAIR_RESIDUAL', False)):
+            raise ValueError('PAIR_VARIANT cannot be stacked with PAIR_RESIDUAL')
         if cfg.DATASET.NUM_KEYPOINTS != 11:
             raise ValueError('Pair head expects the 11-keypoint set')
         if list(cfg.DATASET.INPUT_SIZE) != [448, 448] or cfg.DATASET.OUTPUT_SIZE[0] != 4:
@@ -736,6 +747,93 @@ def update_config(cfg, args):
             raise ValueError("Pair head keeps VITPOSE_ACT 'gelu'")
         if bool(cfg.MODEL.HEAD.VITPOSE_DECONV_BIAS):
             raise ValueError('Pair head keeps VITPOSE_DECONV_BIAS False')
+    pair_residual = bool(getattr(rh, 'PAIR_RESIDUAL', False))
+    if pair_residual:
+        # Keep MiDGeom-H independent heatmaps; only add pairwise residual
+        # correction.  Do not reuse R_ENABLE or PAIR_VARIANT to open this path.
+        if cfg.MODE != 'research':
+            raise ValueError('MODEL.HEAD.PAIR_RESIDUAL requires MODE research')
+        if rh.R_ENABLE or rh.R_DYNAMIC_POSITION or rh.R_WITH_MIDGEOM_H:
+            raise ValueError(
+                'PAIR_RESIDUAL cannot be stacked with R_ENABLE, Pair-S or Pair-T')
+        if pair_variant != 'none':
+            raise ValueError(
+                'PAIR_RESIDUAL cannot be stacked with PAIR_VARIANT split/affine')
+        if cfg.DATASET.NUM_KEYPOINTS != 11:
+            raise ValueError('PairResidual head expects the 11-keypoint set')
+        if list(cfg.DATASET.INPUT_SIZE) != [448, 448] or cfg.DATASET.OUTPUT_SIZE[0] != 4:
+            raise ValueError('PairResidual head expects 448x448 input and stride-4 targets')
+        if rh.NAMES != ['heatmap', 'geom_dir'] or rh.LOSS_HEADS != ['heatmap', 'geom_dir']:
+            raise ValueError(
+                "PairResidual requires HEAD.NAMES/LOSS_HEADS ['heatmap', 'geom_dir']")
+        if [float(v) for v in rh.LOSS_FACTORS] != [1.0, 0.1]:
+            raise ValueError('PairResidual requires LOSS_FACTORS [1.0, 0.1]')
+        if [int(v) for v in rh.LOSS_NUMS] != [1, 1]:
+            raise ValueError('PairResidual requires LOSS_NUMS [1, 1]')
+        if cfg.TEST.HEAD != ['heatmap']:
+            raise ValueError("PairResidual keeps TEST.HEAD ['heatmap']")
+        if rh.HEATMAP_ARCH != 'vitpose' or rh.HEATMAP_FUSE != 'none':
+            raise ValueError(
+                "PairResidual keeps HEATMAP_ARCH 'vitpose' and HEATMAP_FUSE 'none'")
+        if rh.HEATMAP_LOSS != 'mse':
+            raise ValueError("PairResidual keeps HEATMAP_LOSS 'mse' (LossHeatmapMSE)")
+        if float(rh.ATTACHMENT_LOSS_WEIGHT) != 1.0:
+            raise ValueError('PairResidual keeps ATTACHMENT_LOSS_WEIGHT 1.0')
+        if cfg.MODEL.NECK.NAME != 'none':
+            raise ValueError("PairResidual keeps MODEL.NECK.NAME 'none'")
+        if cfg.MODEL.BACKBONE.NAME != 'vitpose_vits16':
+            raise ValueError(
+                'PairResidual keeps the DeiT III ViT-S/16 backbone (vitpose_vits16)')
+        if (cfg.MODEL.BACKBONE.VIT_BACKEND != 'timm'
+                or cfg.MODEL.BACKBONE.VIT_MODEL_NAME != 'deit3_small_patch16_224'):
+            raise ValueError('PairResidual requires timm deit3_small_patch16_224')
+        if cfg.TRAIN.FREEZE_BACKBONE:
+            raise ValueError('PairResidual fine-tunes the full backbone')
+        if cfg.MODEL.PRETRAIN_FILE:
+            raise ValueError(
+                'PairResidual trains from the original pretrained backbone, '
+                'not a full-model checkpoint')
+        ms = cfg.MIDDLE_SUPERVISION
+        if (not ms.ENABLE
+                or str(ms.MODE) != 'multi_layer_projection'
+                or list(ms.BLOCK_INDICES) != list(range(12))
+                or str(ms.DIRECTION_FRAME) != 'camera'
+                or str(ms.DIRECTION_LOSS) != 'gaussian_target'
+                or bool(ms.GRAD_PROJECTION)):
+            raise ValueError(
+                'PairResidual allows only original MiDGeom-H: ENABLE True, '
+                "MODE 'multi_layer_projection', BLOCK_INDICES [0..11], "
+                "DIRECTION_FRAME 'camera', DIRECTION_LOSS 'gaussian_target', "
+                'GRAD_PROJECTION False')
+        if cfg.CONSISTENCY.ENABLE or cfg.DISTILL.ENABLE:
+            raise ValueError(
+                'PairResidual cannot be stacked with consistency or distillation')
+        if cfg.ODR.MIN_ENTROPY:
+            raise ValueError('PairResidual does not use the legacy ODR switch')
+        if cfg.TEST.ENSEMBLE_MODELS or cfg.TEST.ENSEMBLE_DIAGNOSTIC:
+            raise ValueError(
+                'PairResidual is single-model, single-forward; no ensemble or TTA')
+        if cfg.TEST.PROBE_ENABLE:
+            raise ValueError('PairResidual keeps TEST.PROBE_ENABLE False')
+        if cfg.TEST.PNP_RANSAC:
+            raise ValueError('PairResidual keeps plain EPnP (TEST.PNP_RANSAC False)')
+        if cfg.TEST.POSE_PROTOCOL != 'spnv3':
+            raise ValueError('PairResidual keeps the strict spnv3 evaluation protocol')
+        if (not cfg.DATASET.UDP or not cfg.DATASET.ROI.ENABLE
+                or cfg.DATASET.ROI.VAL_K != 1.2
+                or cfg.DATASET.ROI.REFLECT_KEYPOINTS):
+            raise ValueError(
+                'PairResidual keeps UDP, GT RoI x1.2 and REFLECT_KEYPOINTS False')
+        if cfg.MODEL.HEAD.VITPOSE_INIT not in ('vitpose', 'torch'):
+            raise ValueError('MODEL.HEAD.VITPOSE_INIT must be vitpose or torch')
+        if int(cfg.MODEL.HEAD.VITPOSE_DECONV_KERNEL) != 4:
+            raise ValueError('PairResidual keeps VITPOSE_DECONV_KERNEL 4')
+        if str(cfg.MODEL.HEAD.VITPOSE_ACT) != 'gelu':
+            raise ValueError("PairResidual keeps VITPOSE_ACT 'gelu'")
+        if bool(cfg.MODEL.HEAD.VITPOSE_DECONV_BIAS):
+            raise ValueError('PairResidual keeps VITPOSE_DECONV_BIAS False')
+        if int(cfg.MODEL.HEAD.R_CONTEXT_DIM) != 32:
+            raise ValueError('PairResidual keeps R_CONTEXT_DIM 32')
     # Joint-Q hyperparameters are validated for every mode (defaults are valid)
     # so a malformed explicit value always fails loudly.
     for key in ('Q_MARGIN', 'Q_RADIUS_SIGMA', 'Q_WEIGHT'):
@@ -914,10 +1012,12 @@ def update_config(cfg, args):
         raise ValueError(
             "MIDDLE_SUPERVISION.DIRECTION_FRAME must be 'fixed', 'camera' or 'viewpoint'")
     if str(ms.DIRECTION_LOSS) not in ('gaussian_target', 'spatially_weighted',
-                                      'gaussian_target_global'):
+                                      'gaussian_target_global',
+                                      'edge_extended'):
         raise ValueError(
             "MIDDLE_SUPERVISION.DIRECTION_LOSS must be 'gaussian_target', "
-            "'spatially_weighted' or 'gaussian_target_global'")
+            "'spatially_weighted', 'gaussian_target_global' or "
+            "'edge_extended'")
     if str(ms.DIRECTION_LOSS) == 'gaussian_target_global':
         if not ms.ENABLE:
             raise ValueError(
@@ -931,6 +1031,71 @@ def update_config(cfg, args):
             raise ValueError(
                 "MIDDLE_SUPERVISION.DIRECTION_LOSS 'gaussian_target_global' "
                 "requires MODE 'multi_layer_projection' (MiDGeom-O)")
+    if str(ms.DIRECTION_LOSS) == 'edge_extended':
+        # MiDGeom-Edge: only the original H recipe may change the direction
+        # spatial target.  Historical gaussian_target / spatially_weighted /
+        # gaussian_target_global checks above stay unchanged.
+        if not ms.ENABLE:
+            raise ValueError(
+                "MIDDLE_SUPERVISION.DIRECTION_LOSS 'edge_extended' "
+                'requires MIDDLE_SUPERVISION.ENABLE True')
+        if cfg.MODE != 'research':
+            raise ValueError(
+                "MIDDLE_SUPERVISION.DIRECTION_LOSS 'edge_extended' "
+                'requires MODE research')
+        if str(ms.DIRECTION_FRAME) != 'camera':
+            raise ValueError(
+                "MIDDLE_SUPERVISION.DIRECTION_LOSS 'edge_extended' "
+                "requires DIRECTION_FRAME 'camera' (MiDGeom-Edge)")
+        if str(ms.MODE) != 'multi_layer_projection':
+            raise ValueError(
+                "MIDDLE_SUPERVISION.DIRECTION_LOSS 'edge_extended' "
+                "requires MODE 'multi_layer_projection' (MiDGeom-Edge)")
+        if list(ms.BLOCK_INDICES) != list(range(12)):
+            raise ValueError(
+                "MIDDLE_SUPERVISION.DIRECTION_LOSS 'edge_extended' "
+                'requires BLOCK_INDICES [0..11] (MiDGeom-H layout)')
+        if bool(ms.GRAD_PROJECTION):
+            raise ValueError(
+                "MIDDLE_SUPERVISION.DIRECTION_LOSS 'edge_extended' "
+                'cannot be stacked with GRAD_PROJECTION')
+        if (cfg.MODEL.HEAD.NAMES != ['heatmap', 'geom_dir']
+                or cfg.MODEL.HEAD.LOSS_HEADS != ['heatmap', 'geom_dir']):
+            raise ValueError(
+                "edge_extended expects MAIN/aux heads ['heatmap', 'geom_dir']")
+        if [float(v) for v in cfg.MODEL.HEAD.LOSS_FACTORS] != [1.0, 0.1]:
+            raise ValueError('edge_extended expects LOSS_FACTORS [1.0, 0.1]')
+        if (cfg.MODEL.HEAD.HEATMAP_ARCH != 'vitpose'
+                or str(cfg.MODEL.HEAD.HEATMAP_FUSE) != 'none'
+                or str(cfg.MODEL.HEAD.HEATMAP_LOSS) != 'mse'):
+            raise ValueError(
+                "edge_extended keeps the original ViTPose heatmap head "
+                "(HEATMAP_ARCH vitpose, HEATMAP_FUSE none, HEATMAP_LOSS mse)")
+        if (bool(getattr(cfg.MODEL.HEAD, 'R_ENABLE', False))
+                or bool(getattr(cfg.MODEL.HEAD, 'R_DYNAMIC_POSITION', False))
+                or bool(getattr(cfg.MODEL.HEAD, 'R_WITH_MIDGEOM_H', False))
+                or bool(getattr(cfg.MODEL.HEAD, 'PAIR_RESIDUAL', False))
+                or str(getattr(cfg.MODEL.HEAD, 'PAIR_VARIANT', 'none')) != 'none'):
+            raise ValueError(
+                'edge_extended cannot be stacked with Pair-R, Pair-S, Pair-T, '
+                'PairResidual, Pair-Split or Pair-Affine')
+        if cfg.CONSISTENCY.ENABLE or cfg.DISTILL.ENABLE:
+            raise ValueError(
+                'edge_extended cannot be stacked with consistency or distillation')
+        if (cfg.MODEL.BACKBONE.NAME != 'vitpose_vits16'
+                or cfg.MODEL.BACKBONE.VIT_BACKEND != 'timm'
+                or cfg.MODEL.BACKBONE.VIT_MODEL_NAME != 'deit3_small_patch16_224'):
+            raise ValueError(
+                'edge_extended keeps the DeiT III ViT-S/16 backbone')
+        if (not cfg.DATASET.UDP or cfg.DATASET.NUM_KEYPOINTS != 11
+                or list(cfg.DATASET.INPUT_SIZE) != [448, 448]
+                or float(cfg.DATASET.SIGMA) != 2.0
+                or cfg.DATASET.ROI.REFLECT_KEYPOINTS):
+            raise ValueError(
+                'edge_extended requires UDP, 11 keypoints, 448x448 input, '
+                'SIGMA 2 and REFLECT_KEYPOINTS False')
+        if cfg.MODEL.NECK.NAME != 'none':
+            raise ValueError("edge_extended keeps MODEL.NECK.NAME 'none'")
     if ms.ENABLE:
         if cfg.MODE != 'research':
             raise ValueError('MIDDLE_SUPERVISION.ENABLE requires MODE research')
@@ -1045,6 +1210,8 @@ def update_config(cfg, args):
             raise ValueError("MODE=baseline keeps MODEL.HEAD.PAIR_VARIANT 'none'")
         if bool(getattr(cfg.MODEL.HEAD, 'R_ENABLE', False)):
             raise ValueError('MODE=baseline keeps MODEL.HEAD.R_ENABLE False')
+        if bool(getattr(cfg.MODEL.HEAD, 'PAIR_RESIDUAL', False)):
+            raise ValueError('MODE=baseline keeps MODEL.HEAD.PAIR_RESIDUAL False')
     elif cfg.MODE == 'research':
         # Research: open model and training design, keep the evaluation protocol.
         if cfg.TEST.POSE_PROTOCOL != 'spnv3':
@@ -1176,11 +1343,12 @@ def update_config(cfg, args):
                 or cfg.ODR.MIN_ENTROPY or cfg.TEST.ENSEMBLE_MODELS
                 or cfg.TEST.ENSEMBLE_DIAGNOSTIC or cfg.TEST.PROBE_ENABLE
                 or bool(getattr(cfg.MODEL.HEAD, 'R_ENABLE', False))
-                or str(getattr(cfg.MODEL.HEAD, 'PAIR_VARIANT', 'none')) != 'none'):
+                or str(getattr(cfg.MODEL.HEAD, 'PAIR_VARIANT', 'none')) != 'none'
+                or bool(getattr(cfg.MODEL.HEAD, 'PAIR_RESIDUAL', False))):
             raise ValueError(
                 "HEATMAP_LOSS 'mse_joint_q' is isolated from middle supervision, "
-                'gradient projection, KD, consistency, ODR, ensemble, probe, R '
-                'and Pair-Split/Pair-Affine')
+                'gradient projection, KD, consistency, ODR, ensemble, probe, R, '
+                'Pair-Split/Pair-Affine and PairResidual')
 
     if cfg.MODE == 'baseline' and cfg.MODEL.HEAD.HEATMAP_ARCH == 'vitpose' and \
             'vitpose' not in cfg.MODEL.BACKBONE.NAME:

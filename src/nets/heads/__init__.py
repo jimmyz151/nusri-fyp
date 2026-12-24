@@ -27,6 +27,7 @@ import torch
 from .vitpose import ViTPoseHead
 from .vitpose_fuse import ViTPoseMDFuseHead, ViTPoseMSFuseHead, ViTPoseMSFuse2Head
 from .vitpose_pair_r import ViTPosePairRHead
+from .vitpose_pair_residual import ViTPosePairResidualHead
 from .vitpose_pair_structured import ViTPosePairHead, PairSplitHead, PairAffineHead
 from .geom_direction import GeomDirectionHead
 from .dense import DenseSurfaceHead
@@ -132,6 +133,26 @@ def make_heatmap_head(in_channels, cfg, index=0):
             dynamic_position=bool(getattr(
                 cfg.MODEL.HEAD, 'R_DYNAMIC_POSITION', False)),
             **_head_kwargs(cfg))
+    if bool(getattr(cfg.MODEL.HEAD, 'PAIR_RESIDUAL', False)):
+        if cfg.MODE != 'research':
+            raise ValueError('PAIR_RESIDUAL requires MODE research')
+        if bool(getattr(cfg.MODEL.HEAD, 'R_ENABLE', False)):
+            raise ValueError('PAIR_RESIDUAL cannot be stacked with R_ENABLE')
+        if pair_variant != 'none':
+            raise ValueError('PAIR_RESIDUAL cannot be stacked with PAIR_VARIANT')
+        if fuse != 'none':
+            raise ValueError("PAIR_RESIDUAL requires HEATMAP_FUSE 'none'")
+        if cfg.MODEL.HEAD.HEATMAP_LOSS != 'mse':
+            raise ValueError("PAIR_RESIDUAL keeps HEATMAP_LOSS 'mse'")
+        return ViTPosePairResidualHead(
+            in_channels, cfg.DATASET.NUM_KEYPOINTS,
+            mid_channels=128,
+            target_key='heatmap',
+            loss_name='mse',
+            loss_tag=head_loss_tag('heatmap'),
+            loss_kwargs=None,
+            context_dim=int(cfg.MODEL.HEAD.R_CONTEXT_DIM),
+            **_head_kwargs(cfg))
     return head_cls(
         in_channels, cfg.DATASET.NUM_KEYPOINTS,
         mid_channels=128,
@@ -185,12 +206,22 @@ def make_geom_dir_head(in_channels, cfg, index=0):
         'gaussian_target': 'geom_dir_mse',
         'spatially_weighted': 'geom_dir_weighted_mse',
         'gaussian_target_global': 'geom_dir_global_mse',
+        'edge_extended': 'geom_dir_edge_mse',
     }
     if direction_loss not in loss_names:
         raise ValueError(
             f"unknown MIDDLE_SUPERVISION.DIRECTION_LOSS: {direction_loss!r}")
     supervision_mode = str(getattr(cfg.MIDDLE_SUPERVISION, 'MODE', 'single'))
     block_indices = list(getattr(cfg.MIDDLE_SUPERVISION, 'BLOCK_INDICES', []))
+    loss_kwargs = None
+    if direction_loss == 'edge_extended':
+        # Edge-extended targets reuse the main-task UDP mapping and sigma.
+        loss_kwargs = {
+            'sigma': float(cfg.DATASET.SIGMA),
+            'input_size': [float(v) for v in cfg.DATASET.INPUT_SIZE],
+            'udp': bool(cfg.DATASET.UDP),
+            'reflect_keypoints': bool(cfg.DATASET.ROI.REFLECT_KEYPOINTS),
+        }
     # Preserve the global CPU RNG state: constructing the extra head must not
     # change the DataLoader shuffle / augmentation stream relative to v1.9.
     rng_state = torch.random.get_rng_state()
@@ -203,7 +234,8 @@ def make_geom_dir_head(in_channels, cfg, index=0):
             loss_name=loss_names[direction_loss],
             supervision_mode=supervision_mode,
             block_indices=block_indices,
-            seed=int(cfg.SEED) if cfg.SEED is not None else 0)
+            seed=int(cfg.SEED) if cfg.SEED is not None else 0,
+            loss_kwargs=loss_kwargs)
     finally:
         torch.random.set_rng_state(rng_state)
 
@@ -245,6 +277,7 @@ __all__ = [
     'ViTPoseMSFuseHead',
     'ViTPoseMSFuse2Head',
     'ViTPosePairRHead',
+    'ViTPosePairResidualHead',
     'ViTPosePairHead',
     'PairSplitHead',
     'PairAffineHead',

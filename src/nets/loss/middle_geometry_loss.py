@@ -17,6 +17,10 @@ Two direction supervision forms share the same channel layout and reduction:
     L_dir = mean_(b,i) sum_(x,y) G^2 sum_(c=x,y,z) (V_pred_c - d_c)^2
 using the same spatial-sum / keypoint-mean / batch-mean reduction as the
 heatmap MSE.  The channel dimensions are never averaged together.
+
+MiDGeom-Edge keeps the same L_pos / L_dir reduction, but replaces the
+direction spatial support of body keypoints 0-7 with an energy-matched
+edge-extended field S_i.  Attachments 8-10 keep S_i = G_i.
 '''
 
 from __future__ import absolute_import
@@ -203,5 +207,247 @@ class LossGeomDirectionGlobalMSE(nn.Module):
             'geom_global_weighted': 0.01 * l_global.detach(),
             'geom_ori_mixed': l_dir_new.detach(),
             'geom_net_delta': 0.01 * (l_global.detach() - l_dir.detach()),
+        }
+        return loss
+
+
+# Tango body topology used only by MiDGeom-Edge.  Upper ring 0-3, lower ring
+# 4-7; attachments 8-10 keep the original Gaussian support.  No vertical,
+# diagonal or attachment edges.
+BODY_EDGE_NEIGHBORS = (
+    (1, 3),
+    (0, 2),
+    (1, 3),
+    (0, 2),
+    (5, 7),
+    (4, 6),
+    (5, 7),
+    (4, 6),
+)
+EDGE_EPS = 1e-12
+
+
+def normalized_to_heatmap_torch(keypoints, input_size, heatmap_size,
+                                udp=True, reflect=False):
+    """Vectorized ``normalized_to_heatmap`` for crop-normalized keypoints.
+
+    ``keypoints`` is ``[..., 2]`` in normalized RoI coordinates.  ``heatmap_size``
+    is ``[W, H]``, matching ``utils.postprocess.normalized_to_heatmap``.
+    ``reflect=False`` keeps the training convention: an in-frame axis is
+    UDP-scaled and clamped to ``[0, hm-1]``; an out-of-frame axis keeps the
+    unclamped continuous heatmap coordinate.
+    """
+    if reflect:
+        raise ValueError(
+            'edge-extended targets require REFLECT_KEYPOINTS False')
+    if not udp:
+        raise ValueError('edge-extended targets require UDP mapping')
+    if input_size is None or len(input_size) != 2:
+        raise ValueError('UDP heatmap targets require input_size [W, H]')
+    hm_w = float(heatmap_size[0])
+    hm_h = float(heatmap_size[1])
+    in_w = float(input_size[0])
+    in_h = float(input_size[1])
+    if in_w <= 1.0 or in_h <= 1.0:
+        raise ValueError('input_size sides must be > 1 for UDP mapping')
+    dtype = keypoints.dtype if keypoints.is_floating_point() else torch.float32
+    px = keypoints[..., 0].to(dtype=dtype)
+    py = keypoints[..., 1].to(dtype=dtype)
+    in_x = (px >= 0.0) & (px <= 1.0)
+    in_y = (py >= 0.0) & (py <= 1.0)
+    cx_raw = px * in_w * (hm_w - 1.0) / (in_w - 1.0)
+    cy_raw = py * in_h * (hm_h - 1.0) / (in_h - 1.0)
+    cx = torch.where(in_x, cx_raw.clamp(0.0, hm_w - 1.0), cx_raw)
+    cy = torch.where(in_y, cy_raw.clamp(0.0, hm_h - 1.0), cy_raw)
+    return torch.stack((cx, cy), dim=-1)
+
+
+def directed_edge_support(q_i, q_j, height, width, sigma, eps=EDGE_EPS):
+    """Directed spatial support ``W_ij`` from keypoint i toward neighbor j.
+
+    ``q_i`` / ``q_j`` are ``[B, 2]`` continuous heatmap coordinates ``[x, y]``.
+    The returned field is ``[B, H, W]`` on the integer heatmap grid:
+      t = clamp(dot(p-a, v) / max(||v||^2, eps), 0, 1)
+      W_ij(p) = (1-t) * exp(-||p-closest||^2 / (2 sigma^2))
+    A degenerate or non-finite edge (``||v||^2 <= eps``) is all zeros.
+    """
+    if q_i.ndim != 2 or q_i.shape[-1] != 2 or q_j.shape != q_i.shape:
+        raise ValueError('edge endpoints must be [B, 2]')
+    batch = q_i.shape[0]
+    device = q_i.device
+    dtype = torch.float32
+    qi = q_i.to(dtype=dtype)
+    qj = q_j.to(dtype=dtype)
+    xs = torch.arange(width, device=device, dtype=dtype).view(1, 1, width)
+    ys = torch.arange(height, device=device, dtype=dtype).view(1, height, 1)
+    ax = qi[:, 0].view(batch, 1, 1)
+    ay = qi[:, 1].view(batch, 1, 1)
+    vx = (qj[:, 0] - qi[:, 0]).view(batch, 1, 1)
+    vy = (qj[:, 1] - qi[:, 1]).view(batch, 1, 1)
+    length_sq = vx.squeeze(-1).squeeze(-1) ** 2 + vy.squeeze(-1).squeeze(-1) ** 2
+    finite = (torch.isfinite(qi).all(dim=-1) & torch.isfinite(qj).all(dim=-1)
+              & torch.isfinite(length_sq))
+    denom = length_sq.clamp_min(eps).view(batch, 1, 1)
+    dx = xs - ax
+    dy = ys - ay
+    t = ((dx * vx + dy * vy) / denom).clamp(0.0, 1.0)
+    closest_x = ax + t * vx
+    closest_y = ay + t * vy
+    dist_sq = (xs - closest_x) ** 2 + (ys - closest_y) ** 2
+    two_sigma_sq = 2.0 * float(sigma) * float(sigma)
+    weight = (1.0 - t) * torch.exp(-dist_sq / two_sigma_sq)
+    valid = finite & (length_sq > eps)
+    return torch.where(valid.view(batch, 1, 1), weight, torch.zeros_like(weight))
+
+
+def body_edge_support(heatmap_xy, height, width, sigma, eps=EDGE_EPS):
+    """Per-body-keypoint support ``W_i = max(W_ij1, W_ij2)``.
+
+    ``heatmap_xy`` is ``[B, K, 2]`` with ``K >= 8``.  Returns ``[B, 8, H, W]``.
+    """
+    if heatmap_xy.ndim != 3 or heatmap_xy.shape[-1] != 2:
+        raise ValueError('heatmap keypoints must be [B, K, 2]')
+    if heatmap_xy.shape[1] < 8:
+        raise ValueError('edge-extended support needs at least 8 body keypoints')
+    fields = []
+    for idx, neighbors in enumerate(BODY_EDGE_NEIGHBORS):
+        w_a = directed_edge_support(
+            heatmap_xy[:, idx], heatmap_xy[:, neighbors[0]],
+            height, width, sigma, eps=eps)
+        w_b = directed_edge_support(
+            heatmap_xy[:, idx], heatmap_xy[:, neighbors[1]],
+            height, width, sigma, eps=eps)
+        fields.append(torch.maximum(w_a, w_b))
+    return torch.stack(fields, dim=1)
+
+
+def match_edge_support_energy(heatmap, edge_support, eps=EDGE_EPS):
+    """Energy-match edge support and keep the original corner Gaussian.
+
+    For each sample and body keypoint:
+      E_G = sum G^2, E_W = sum W^2
+      if E_G > eps and E_W > eps:
+          W_norm = W * sqrt(E_G / E_W)
+          A = G + W_norm
+          S = A * sqrt(E_G / max(E_A, eps))
+      else:
+          S = G
+    Energy reductions run in FP32.  Returns ``S`` with the same shape as
+    ``heatmap``.
+    """
+    g = heatmap.float()
+    w = edge_support.float()
+    if g.shape != w.shape:
+        raise ValueError(
+            f'heatmap {tuple(g.shape)} and edge support {tuple(w.shape)} differ')
+    e_g = torch.square(g).sum(dim=(2, 3), keepdim=True)
+    e_w = torch.square(w).sum(dim=(2, 3), keepdim=True)
+    valid = (e_g > eps) & (e_w > eps)
+    w_norm = w * torch.sqrt(e_g / e_w.clamp_min(eps))
+    mixed = g + w_norm
+    e_a = torch.square(mixed).sum(dim=(2, 3), keepdim=True)
+    scaled = mixed * torch.sqrt(e_g / e_a.clamp_min(eps))
+    return torch.where(valid, scaled, g)
+
+
+def build_edge_extended_support(heatmap, keypoints, input_size, sigma,
+                                udp=True, reflect=False, eps=EDGE_EPS):
+    """Build the edge-extended spatial support ``S`` used by MiDGeom-Edge.
+
+    ``heatmap`` is the main-task GT ``G`` ``[B, K, H, W]``.  ``keypoints`` are
+    the matching crop-normalized coordinates ``[B, K, 2]``.  Body channels
+    0-7 receive the energy-matched edge field; attachments 8-10 stay ``G_i``.
+    The construction is detached from autograd.
+    """
+    if heatmap.ndim != 4:
+        raise ValueError('heatmap target must be [B, K, H, W]')
+    if (keypoints.ndim != 3 or keypoints.shape[0] != heatmap.shape[0]
+            or keypoints.shape[1] != heatmap.shape[1]
+            or keypoints.shape[2] != 2):
+        raise ValueError(
+            f'keypoints must be [B, K, 2] matching heatmap, got '
+            f'{tuple(keypoints.shape)} for heatmap {tuple(heatmap.shape)}')
+    _, k, height, width = heatmap.shape
+    if k < 11:
+        raise ValueError('edge-extended support expects the 11-keypoint set')
+    heatmap_xy = normalized_to_heatmap_torch(
+        keypoints, input_size, (width, height), udp=udp, reflect=reflect)
+    body_w = body_edge_support(
+        heatmap_xy, height, width, sigma, eps=eps)
+    body_s = match_edge_support_energy(
+        heatmap[:, :8], body_w, eps=eps)
+    support = heatmap.float().clone()
+    support[:, :8] = body_s
+    return support
+
+
+class LossGeomDirectionEdgeMSE(nn.Module):
+    """Edge-extended Gaussian direction target MSE (MiDGeom-Edge).
+
+    Position supervision stays on the original GT heatmap ``G_i``.  Direction
+    supervision uses the energy-matched support ``S_i``:
+      L_pos = mean_(b,i) sum_p (H_pos_i(p) - G_i(p))^2
+      L_dir = mean_(b,i) sum_(p,c) (V_pred_i,c(p) - S_i(p) * d_i,c)^2
+      L_geo = 0.5 * (L_pos + L_dir)
+    """
+
+    uses_keypoints = True
+
+    def __init__(self, num_keypoints=11, sigma=2.0, input_size=None,
+                 udp=True, reflect_keypoints=False, eps=EDGE_EPS):
+        super(LossGeomDirectionEdgeMSE, self).__init__()
+        self.num_keypoints = int(num_keypoints)
+        if self.num_keypoints != 11:
+            raise ValueError('edge-extended direction loss expects 11 keypoints')
+        self.sigma = float(sigma)
+        if self.sigma <= 0.0:
+            raise ValueError('sigma must be positive')
+        if input_size is None or len(input_size) != 2:
+            raise ValueError('LossGeomDirectionEdgeMSE requires input_size [W, H]')
+        self.input_size = (float(input_size[0]), float(input_size[1]))
+        self.udp = bool(udp)
+        self.reflect_keypoints = bool(reflect_keypoints)
+        if not self.udp:
+            raise ValueError('edge-extended direction loss requires UDP')
+        if self.reflect_keypoints:
+            raise ValueError(
+                'edge-extended direction loss requires REFLECT_KEYPOINTS False')
+        self.eps = float(eps)
+        if self.eps <= 0.0:
+            raise ValueError('eps must be positive')
+        self.last_components = {}
+
+    def build_support(self, heatmap, keypoints):
+        device_type = heatmap.device.type if heatmap.is_cuda else 'cpu'
+        with torch.no_grad(), torch.amp.autocast(
+                device_type=device_type, enabled=False):
+            return build_edge_extended_support(
+                heatmap, keypoints, self.input_size, self.sigma,
+                udp=self.udp, reflect=self.reflect_keypoints, eps=self.eps)
+
+    def forward(self, pred, heatmap, direction, keypoints=None):
+        if keypoints is None:
+            raise ValueError(
+                'LossGeomDirectionEdgeMSE requires normalized keypoints')
+        b, k, h, w = _validate_inputs(
+            pred, heatmap, direction, self.num_keypoints)
+        if (keypoints.ndim != 3 or keypoints.shape != (b, k, 2)):
+            raise ValueError(
+                f'keypoints must be [B, {k}, 2], got {tuple(keypoints.shape)}')
+
+        pos_pred, dir_pred = _split_prediction(pred, k)
+        g = heatmap
+        support = self.build_support(g, keypoints).to(dtype=g.dtype)
+        d = direction.transpose(1, 2).unsqueeze(-1).unsqueeze(-1)  # [B, 3, K, 1, 1]
+        target_dir = support.unsqueeze(1) * d  # [B, 3, K, H, W]
+
+        l_pos = torch.square(pos_pred - g).sum(dim=(2, 3)).mean(dim=1).mean()
+        l_dir = torch.square(dir_pred - target_dir).sum(
+            dim=(1, 3, 4)).mean(dim=1).mean()
+        loss = 0.5 * (l_pos + l_dir)
+
+        self.last_components = {
+            'geom_pos': l_pos.detach(),
+            'geom_ori': l_dir.detach(),
         }
         return loss

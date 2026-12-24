@@ -6,7 +6,7 @@ type: note
 status: active
 language: zh
 created: 2026-12-19
-updated: 2026-12-22
+updated: 2026-12-23
 audience: [human, agent]
 tags: [stage4, middle-supervision, geometry-supervision, 3D-direction, ViT, Block10, deep-supervision, D2-B]
 sources:
@@ -320,3 +320,13 @@ evidence_level: primary
 - 逐帧配对 vs H（同 filename 全样本，fixed seed 10,000 bootstrap，仅探索性描述）：LB 差值 +0.2523° [95% CI +0.0722,+0.4435]，纠错/误改 fail30 救回 15 / 新增 23；SL +0.2145° [−0.0103,+0.4466]，救回 5 / 新增 9；SY −0.0048° [−0.0215,+0.0112]，救回 3 / 新增 1。raw：LB 2.9929°/0.10517 m、SL 3.4758°/0.13072 m、SY 0.5916°/0.02118 m；P95/P99/worst5%：LB 7.652/26.119/27.897°、SL 7.215/23.577/25.583°、SY 1.496/3.159/3.029°；median LB 1.334°、SL 2.045°、SY 0.407°。
 - 次比 B 同 seed：O 仅 SL `E_q*` 略低 0.0087°（3.4752 vs 3.4839）但 `E_pose*` 0.08150 vs 0.07842、fail30 23 vs 26、LB/SY 均退化；未见共同收益。严格按原始角误差 >30° 统计 fail30；未按 HIL 选配置/权重/阈值；HIL 历史接触披露；单 seed 仅判断方向、不宣称显著；SHIRT 仍封存；未锁定方法、未推进阶段。
 - 判读：**negative**（相对直接对照 H 两真实域全指标退化，仅 synthetic 小幅改善）；O 的方向总尺度本身会变化，不能单凭 O 落败断言“与 GT 方向共同变化的分量”机制无效，尺度匹配对照留作后续且未自动启动。记录状态 `negative`（单 seed 探索，不正式关闭）。
+
+## 15. 2026-12-23 MiDGeom-Edge（边扩展几何监督，仅实现）
+
+> 直接对照 MiDGeom-H。只改变机身关键点方向监督的空间支持，不改 12 层投影、44 通道头、camera 径向方向、损失权重或推理路径。详见 [midgeom-edge.md](midgeom-edge.md)。
+
+- 配置：`configs/active/zznet-S-midgeom-edge.yaml`，相对 H 仅 `EXP_NAME` 与 `MIDDLE_SUPERVISION.DIRECTION_LOSS='edge_extended'`。
+- 拟用 `EXP_NAME`：`zznet-S_baseline_v2_midgeom_edge_261223_seed2025`。当前无同名实验/权重目录。
+- 工程自检：`src/tools/diagnostics/verify_midgeom_edge.py` 25/25 通过（`results/diagnostics/midgeom_edge_verify/summary.json`）。
+- 实测 Params：训练 23,927,991 / 推理 22,725,003；推理 FLOPs 48,070,150,144，与 H 相同。训练目标构造增加计算，训练成本不宣称不变。
+- 未启动训练或测试；三域指标 `missing`。不标记为已验证或正式闭环。

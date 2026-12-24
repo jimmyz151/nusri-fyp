@@ -126,9 +126,9 @@ class SPNv2(nn.Module):
                          or pair_variant in ('split', 'affine'))
                     and 'keypoints' not in self.head_target_keys):
                 self.head_target_keys = tuple(self.head_target_keys) + ('keypoints',)
-        # Joint-Q is the only loss that reads the normalized crop keypoints.
-        # Extend the instance-level training whitelist once; keep the global
-        # _RESEARCH_TARGETS tuple unchanged for every other research head.
+        # Joint-Q and MiDGeom-Edge are the losses that read normalized crop
+        # keypoints.  Extend the instance-level training whitelist once; keep
+        # the global _RESEARCH_TARGETS tuple unchanged for every other head.
         if self.mode == 'research' and any(
                 getattr(getattr(head, 'loss', None), 'uses_keypoints', False)
                 for head in self.heads):

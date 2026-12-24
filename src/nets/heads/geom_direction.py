@@ -68,7 +68,7 @@ class GeomDirectionHead(nn.Module):
     def __init__(self, in_channels, num_keypoints, mid_channels=128,
                  block_index=9, feature_index=1,
                  loss_name='geom_dir_mse', supervision_mode='single',
-                 block_indices=None, seed=0):
+                 block_indices=None, seed=0, loss_kwargs=None):
         super(GeomDirectionHead, self).__init__()
 
         self.num_keypoints = int(num_keypoints)
@@ -125,7 +125,9 @@ class GeomDirectionHead(nn.Module):
         nn.init.normal_(self.head.weight, std=0.001)
         nn.init.zeros_(self.head.bias)
 
-        self.loss = build_loss(loss_name, num_keypoints=self.num_keypoints)
+        kwargs = dict(loss_kwargs or {})
+        kwargs.setdefault('num_keypoints', self.num_keypoints)
+        self.loss = build_loss(loss_name, **kwargs)
 
         if self.supervision_mode == 'balanced':
             # Monotonic batch counter; a buffer (not a parameter) so checkpoint
@@ -327,7 +329,16 @@ class GeomDirectionHead(nn.Module):
             raise KeyError(
                 'geom_dir head needs the direction target from the dataset '
                 'target adapter')
-        loss = self.loss(pred, targets['heatmap'], targets['direction'])
+        if getattr(self.loss, 'uses_keypoints', False):
+            if 'keypoints' not in targets:
+                raise KeyError(
+                    'geom_dir head needs the keypoints target when the '
+                    'direction loss declares uses_keypoints=True')
+            loss = self.loss(
+                pred, targets['heatmap'], targets['direction'],
+                targets['keypoints'])
+        else:
+            loss = self.loss(pred, targets['heatmap'], targets['direction'])
         loss_item = {self.loss_tag: loss.detach()}
         for key, value in getattr(self.loss, 'last_components', {}).items():
             loss_item[key] = value.detach() if torch.is_tensor(value) else value

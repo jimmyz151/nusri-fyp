@@ -6,7 +6,7 @@ type: note
 status: active
 language: zh
 created: 2026-12-18
-updated: 2026-12-23
+updated: 2026-12-24
 audience: [human, agent]
 tags: [decision-log, timeline, stages, baseline, v1.1, D2-B, lock]
 sources:
@@ -80,6 +80,7 @@ evidence_level: summary
 | 12-22 | dense P（单图表面碎片对应基线）实现、验证、训练与三域全量测试 | 新增独立 `MODE=dense` + `TEST.POSE_PROTOCOL=dense_pnp` 与配置 `zznet-S-dense-p.yaml`；`verify_dense_p.py` 31/31；seed 2025 于 01:38:17 启动、08:49:05 完成 30 epochs（约 7h11m），08:49–09:18 三域测试：LB `E_q*` 7.7210°/F30 4.228%/reject 18，SL 10.7312°/6.091%/14，SY 4.6958°/2.726%/71；相对同 seed H 三域大幅退化，状态 `negative`（单 seed 探索，不宣称显著、不正式关闭）；网格重建数据来源与许可未核实，披露潜在泄漏风险；指标见 `experiments/baseline_s/zznet-S_baseline_v3_dense_p_261222_seed2025/metrics.csv` |
 | 12-22 | MiDGeom-M / N seed 2025 训练完成并自动完成三域全量测试 | M：LB 2.7845°/0.06502/F30 51，SL 3.7302°/0.08297/F30 32，SY 0.6193°/F30 4（6h05m）；N：LB 2.8393°/0.06561/F30 53，SL 3.4561°/0.07929/F30 27，SY 0.6149°/F30 4（6h50m）；相对直接对照 H（LB 2.7395°/0.06312/50、SL 3.2610°/0.07482/19、SY 0.5964°/5）三域 E_q* 均退化、两真实域 E_pose*/fail30 均更差；N 梯度冲突仅第 1 epoch 出现（block12 18.0%），第 2–30 epoch 全为 0；单 seed 探索，不自动补 seed、不运行 M+N 组合、不锁定/不关闭 |
 | 12-23 | 用户改定方法臂命名 | 后续采用方法系列名 + 机制描述；停止新造单字母代号。历史 `EXP_NAME` / 配置 / 目录不改名。对照表见 `00_Index/glossary.md` |
+| 12-24 | MiDGeom-Edge / MiDGeom-PairResidual seed 2025 训练完成并自动完成三域全量测试 | Edge：LB 2.873176°/0.06701/F30 55，SL 3.433747°/0.07796/F30 24，SY 0.617286°/F30 5；PairResidual：LB 2.763739°/0.06594/F30 50，SL 3.496120°/0.08130/F30 24，SY 0.617487°/F30 7；相对直接对照 H seed 2025（LB 2.739549°/0.06312/50、SL 3.261023°/0.07482/19、SY 0.596417°/5）两臂两真实域 `E_q*`/`E_pose*` 均更高；状态均为 `negative`（单 seed 探索，不宣称显著、不锁定、不正式关闭）；当前方法线配方仍为 `zznet_v2`；HIL 为开发域 |
 
 ## 当前开放决策（截至 2026-12-18）
 

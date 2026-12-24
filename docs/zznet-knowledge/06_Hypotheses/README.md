@@ -28,11 +28,13 @@ evidence_level: hypothesis
 | --- | --- |
 | [candidate-innovations.md](candidate-innovations.md) | 当前候选创新（含 evidence、falsifiable form、状态、风险） |
 | [middle-geometry-supervision.md](middle-geometry-supervision.md) | **2026-12-19 Stage 4 v1.9 `midgeom_fixed` / `midgeom_camera`（B = `zznet_v2`）与 2026-12-20 v2 MiDGeom-C/D 方案**：Block 10 三维方向中间层深监督、spatially weighted loss、viewpoint-aligned 方向；假设、标签/旋转约定、损失、验证、风险与文献边界 |
+| [midgeom-edge.md](midgeom-edge.md) | **2026-12-23 Stage 4 MiDGeom-Edge**：MiDGeom-H + 边扩展几何监督（`DIRECTION_LOSS edge_extended`）；假设、公式、配置隔离、自检与拟执行命令（仅实现，未训练） |
 | [joint-q-failure-suppression.md](joint-q-failure-suppression.md) | **2026-12-22 Stage 4 v3 Joint-Q**：D2-B + 训练专用联合关键点失效抑制损失（`mse_joint_q`）；假设、公式、与历史负结果区别、消融/证伪、验证与拟执行命令（仅实现，未训练） |
 | [approximate-symmetry-pair-r.md](approximate-symmetry-pair-r.md) | **2026-12-22 Stage 4 v3 pair-R**：D2-B + 近似对称点共享位置图与身份分配头（`R_ENABLE`）；假设、公式、通道/上下文、损失、证伪/消融、自检与拟执行命令（仅实现，未训练） |
 | [pair-t-r-plus-midgeom-h.md](pair-t-r-plus-midgeom-h.md) | **2026-12-22 Stage 4 v3 Pair-T**：原始 Pair-R + 原始 MiDGeom-H 联合训练（`R_WITH_MIDGEOM_H`）；二因素设计、损失组合、配置隔离、自检与拟执行命令（仅实现，未训练） |
 | [pair-s-context-conditioned-position.md](pair-s-context-conditioned-position.md) | **2026-12-22 Stage 4 v3 Pair-S**：Pair-R + 上下文条件化共享位置预测（`R_DYNAMIC_POSITION`）；假设、公式、初始化、配置隔离、自检与拟执行命令（仅实现，未训练） |
 | [pair-split-affine.md](pair-split-affine.md) | **2026-12-23 Stage 4 Pair-Split / Pair-Affine**：共享位置解码器 + 独立空间身份解码或仿射身份场（`PAIR_VARIANT`）；假设、公式、配置隔离、自检与拟执行命令（仅实现，未训练） |
+| [midgeom-pair-residual.md](midgeom-pair-residual.md) | **2026-12-23 Stage 4 MiDGeom-PairResidual**：原始 MiDGeom-H + 上下文条件成对残差修正（`PAIR_RESIDUAL`）；假设、公式、初始化、配置隔离、自检与拟执行命令（仅实现，未训练） |
 | [motivation-and-novelty.md](motivation-and-novelty.md) | 各候选的研究动机、prior-art 检索与 novelty 评估状态 |
 | [novelty-review.md](novelty-review.md) | Prior-art 检索协议、当前搜索记录与缺口（Citation tracker 对应页） |
 | [open-questions.md](open-questions.md) | 尚未解决的诊断/方法/协议问题 |

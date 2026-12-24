@@ -6,7 +6,7 @@ type: protocol
 status: active
 language: zh
 created: 2026-12-18
-updated: 2026-12-22
+updated: 2026-12-24
 audience: [human, agent]
 tags: [evidence-boundary, data-roles, HIL, GT-RoI, SHIRT, disclosure, provenance]
 sources:
@@ -84,3 +84,5 @@ evidence_level: primary
 - ❌ 仅凭 MiDGeom-M / N seed 2025 单模型结果（均相对 H 退化）就正式关闭“多深度信息冗余”或“辅助梯度冲突”方向、宣称 M+N 组合必然无效，或反之宣称投影机制无普遍价值；N 的投影仅约束原始梯度空间方向关系，不保证 AdamW 更新后主任务下降，其冲突统计只来自单个 seed/一次训练轨迹。
 - ❌ dense P（v3）有效或可作为方法候选：seed 2025 三域 `E_q*` 7.7210° / 10.7312° / 4.6958°、fail30 4.228% / 6.091% / 2.726%、coverage 0.994–0.997，相对同 seed H 大幅退化；且结果属独立 `dense_pnp` 求解器扩展行，不能进入冻结 Protocol A 主表，也不能单凭该总差值把退化归因给某个组件。
 - ❌ 宣称 dense P 的几何监督为纯合成：NeuS 网格重建数据来源（是否接触 Synthetic validation 或 HIL）与网格专属许可未在仓库核实；`speedplusv2/LICENSE.md` 为 CC BY-NC-SA 4.0，存在潜在信息泄漏风险，必须披露。
+- ❌ 仅凭 MiDGeom-Edge seed 2025 单模型结果（相对直接对照 H 两真实域 `E_q*`/`E_pose*` 均更高：LB 2.873176° / 0.06701 / fail30 55 vs 2.739549° / 0.06312 / 50；SL 3.433747° / 0.07796 / 24 vs 3.261023° / 0.07482 / 19）就正式关闭“边扩展方向空间支持”方向，或宣称该机制无效；单 seed 探索未做配对 bootstrap / 多 seed 确认。HIL 为开发域。
+- ❌ 仅凭 MiDGeom-PairResidual seed 2025 单模型结果（相对直接对照 H 两真实域 `E_q*`/`E_pose*` 均更高：LB 2.763739° / 0.06594 / fail30 50 vs 2.739549° / 0.06312 / 50；SL 3.496120° / 0.08130 / 24 vs 3.261023° / 0.07482 / 19）就正式关闭“H + 成对残差头”方向，或把差值单独归因于残差头；Pair-R 不是该臂 parent。单 seed 探索未做配对 bootstrap / 多 seed 确认。HIL 为开发域。
