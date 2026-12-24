@@ -21,6 +21,13 @@ heatmap MSE.  The channel dimensions are never averaged together.
 MiDGeom-Edge keeps the same L_pos / L_dir reduction, but replaces the
 direction spatial support of body keypoints 0-7 with an energy-matched
 edge-extended field S_i.  Attachments 8-10 keep S_i = G_i.
+
+PairGeometry reorganises the same auxiliary supervision into 7 geometry
+units: 4 body pairs plus 3 attachments.  Channel layout of the 28-channel
+prediction is [0:7] position, [7:14] x, [14:21] y, [21:28] z.  Targets are
+built inside the loss from the original 11-channel heatmap and the [B,7,3]
+direction vectors.  The reduction denominator stays the original 11
+keypoints.
 '''
 
 from __future__ import absolute_import
@@ -445,6 +452,129 @@ class LossGeomDirectionEdgeMSE(nn.Module):
         l_dir = torch.square(dir_pred - target_dir).sum(
             dim=(1, 3, 4)).mean(dim=1).mean()
         loss = 0.5 * (l_pos + l_dir)
+
+        self.last_components = {
+            'geom_pos': l_pos.detach(),
+            'geom_ori': l_dir.detach(),
+        }
+        return loss
+
+
+# PairGeometry layout, matching Pair-R body pairs and attachments.
+PAIR_GEOMETRY_I = (0, 1, 4, 5)
+PAIR_GEOMETRY_J = (2, 3, 6, 7)
+PAIR_GEOMETRY_ATTACHMENTS = (8, 9, 10)
+PAIR_GEOMETRY_UNITS = 7
+PAIR_GEOMETRY_CHANNELS = 28
+PAIR_GEOMETRY_NORM_KEYPOINTS = 11
+
+
+def _split_pair_geometry_prediction(pred):
+    """Parse [B,28,H,W] as position [B,7,H,W] and direction [B,7,3,H,W].
+
+    Direction channels are stacked from three contiguous groups.  The tensor
+    is never reshaped to [B,7,4,H,W].
+    """
+    pos_pred = pred[:, 0:7]
+    dir_pred = torch.stack(
+        (pred[:, 7:14], pred[:, 14:21], pred[:, 21:28]),
+        dim=2)
+    return pos_pred, dir_pred
+
+
+def build_pair_geometry_targets(heatmap, direction):
+    """Build PairGeometry position/direction targets from heatmap and [B,7,3].
+
+    Body pair k=(i,j):
+      T_k = G_i + G_j
+      V_k = (G_i - G_j) * d_k
+    Attachment a:
+      T_a = G_a
+      V_a = G_a * d_a
+    Returns T [B,7,H,W] and V [B,7,3,H,W] in FP32.  No clamp, max, divide-by-2,
+    peak normalisation, spatial softmax or extra energy scaling is applied.
+    """
+    if heatmap.ndim != 4 or heatmap.shape[1] != PAIR_GEOMETRY_NORM_KEYPOINTS:
+        raise ValueError(
+            f'PairGeometry heatmap must be [B, 11, H, W], got '
+            f'{tuple(heatmap.shape)}')
+    if direction.ndim != 3 or direction.shape[1:] != (PAIR_GEOMETRY_UNITS, 3):
+        raise ValueError(
+            f'PairGeometry direction must be [B, 7, 3], got '
+            f'{tuple(direction.shape)}')
+    if direction.shape[0] != heatmap.shape[0]:
+        raise ValueError('PairGeometry heatmap and direction batch sizes differ')
+
+    g = heatmap.float()
+    d = direction.float()
+    i_idx = torch.as_tensor(PAIR_GEOMETRY_I, dtype=torch.long, device=g.device)
+    j_idx = torch.as_tensor(PAIR_GEOMETRY_J, dtype=torch.long, device=g.device)
+    a_idx = torch.as_tensor(
+        PAIR_GEOMETRY_ATTACHMENTS, dtype=torch.long, device=g.device)
+
+    g_i = g.index_select(1, i_idx)
+    g_j = g.index_select(1, j_idx)
+    t_pair = g_i + g_j
+    d_pair = d[:, :4].unsqueeze(-1).unsqueeze(-1)  # [B, 4, 3, 1, 1]
+    v_pair = (g_i - g_j).unsqueeze(2) * d_pair     # [B, 4, 3, H, W]
+
+    g_att = g.index_select(1, a_idx)
+    d_att = d[:, 4:].unsqueeze(-1).unsqueeze(-1)
+    v_att = g_att.unsqueeze(2) * d_att
+
+    target_pos = torch.cat((t_pair, g_att), dim=1)
+    target_dir = torch.cat((v_pair, v_att), dim=1)
+    return target_pos, target_dir
+
+
+class LossPairGeometryMSE(nn.Module):
+    """Paired-geometry MSE (MiDGeom-PairGeometry / Pair-PairGeometry).
+
+    L_pos = sum_{b,k,x,y} (T_pred - T_gt)^2 / (B * 11)
+    L_dir = sum_{b,k,c,x,y} (V_pred - V_gt)^2 / (B * 11)
+    L_geo = 0.5 * (L_pos + L_dir)
+
+    The denominator stays the original 11 keypoints even though the head has
+    7 geometry units.  XYZ components are summed, not averaged.  Spatial area
+    is summed.  Pairs are not multiplied by an extra factor of 2.
+    """
+
+    def __init__(self, num_keypoints=11):
+        super(LossPairGeometryMSE, self).__init__()
+        self.num_keypoints = int(num_keypoints)
+        if self.num_keypoints != PAIR_GEOMETRY_NORM_KEYPOINTS:
+            raise ValueError('PairGeometry loss expects the 11-keypoint set')
+        self.num_geometry_units = PAIR_GEOMETRY_UNITS
+        self.last_components = {}
+
+    def forward(self, pred, heatmap, direction):
+        if heatmap.ndim != 4:
+            raise ValueError('heatmap target must be [B, 11, H, W]')
+        b, k, h, w = heatmap.shape
+        if k != self.num_keypoints:
+            raise ValueError(
+                f'heatmap has {k} keypoints, loss expects {self.num_keypoints}')
+        if pred.shape != (b, PAIR_GEOMETRY_CHANNELS, h, w):
+            raise ValueError(
+                f'prediction shape {tuple(pred.shape)} does not match '
+                f'[B, {PAIR_GEOMETRY_CHANNELS}, {h}, {w}]')
+        if direction.shape != (b, PAIR_GEOMETRY_UNITS, 3):
+            raise ValueError(
+                f'direction target shape {tuple(direction.shape)} does not '
+                f'match [B, {PAIR_GEOMETRY_UNITS}, 3]')
+
+        device_type = pred.device.type
+        with torch.no_grad(), torch.amp.autocast(
+                device_type=device_type, enabled=False):
+            target_pos, target_dir = build_pair_geometry_targets(
+                heatmap, direction)
+
+        with torch.amp.autocast(device_type=device_type, enabled=False):
+            pos_pred, dir_pred = _split_pair_geometry_prediction(pred.float())
+            denom = float(b * PAIR_GEOMETRY_NORM_KEYPOINTS)
+            l_pos = (pos_pred - target_pos).square().sum() / denom
+            l_dir = (dir_pred - target_dir).square().sum() / denom
+            loss = 0.5 * (l_pos + l_dir)
 
         self.last_components = {
             'geom_pos': l_pos.detach(),

@@ -207,6 +207,7 @@ def make_geom_dir_head(in_channels, cfg, index=0):
         'spatially_weighted': 'geom_dir_weighted_mse',
         'gaussian_target_global': 'geom_dir_global_mse',
         'edge_extended': 'geom_dir_edge_mse',
+        'pair_geometry': 'geom_dir_pair_geometry_mse',
     }
     if direction_loss not in loss_names:
         raise ValueError(
@@ -235,7 +236,8 @@ def make_geom_dir_head(in_channels, cfg, index=0):
             supervision_mode=supervision_mode,
             block_indices=block_indices,
             seed=int(cfg.SEED) if cfg.SEED is not None else 0,
-            loss_kwargs=loss_kwargs)
+            loss_kwargs=loss_kwargs,
+            pair_geometry=(direction_loss == 'pair_geometry'))
     finally:
         torch.random.set_rng_state(rng_state)
 

@@ -27,6 +27,15 @@ Multi-depth modes:
   in FP32 into the all-layer mean F_avg and eleven adjacent-layer increments
   F_l - F_(l-1); the resulting 12 maps go through the same independent
   projection modules as H before channel concatenation.
+
+PairGeometry keeps the H decoder and 12 independent projections, and only
+changes the final linear output from 44 channels to 28 channels
+[position 7, x 7, y 7, z 7].  ``dataset.num_keypoints`` stays 11; the head
+tracks ``num_geometry_units = 7`` internally.  The 44-channel head is built
+and initialised first so the 12 DepthProjection modules keep the original H
+RNG stream; the 28-channel output then copies the randomly initialised
+weights of keypoint indices [0, 1, 4, 5, 8, 9, 10] from each 11-channel
+group.  No trained checkpoint is loaded.
 '''
 
 from __future__ import absolute_import
@@ -44,6 +53,11 @@ from ..loss import build_loss
 
 # Number of independent 32-channel projections used by H / I (12 layers).
 MULTI_PROJECTION_DEPTH = 12
+# PairGeometry keeps 11 keypoints and 7 geometry units (4 pairs + 3 attachments).
+PAIR_GEOMETRY_UNITS = 7
+PAIR_GEOMETRY_CHANNELS = 28
+# Per 11-channel group, copy randomly initialised H weights of these indices.
+PAIR_GEOMETRY_INIT_INDICES = (0, 1, 4, 5, 8, 9, 10)
 
 
 class DepthProjection(nn.Module):
@@ -68,10 +82,25 @@ class GeomDirectionHead(nn.Module):
     def __init__(self, in_channels, num_keypoints, mid_channels=128,
                  block_index=9, feature_index=1,
                  loss_name='geom_dir_mse', supervision_mode='single',
-                 block_indices=None, seed=0, loss_kwargs=None):
+                 block_indices=None, seed=0, loss_kwargs=None,
+                 pair_geometry=False):
         super(GeomDirectionHead, self).__init__()
 
         self.num_keypoints = int(num_keypoints)
+        self.pair_geometry = bool(pair_geometry)
+        if self.pair_geometry:
+            if self.num_keypoints != 11:
+                raise ValueError(
+                    'PairGeometry auxiliary head expects the 11-keypoint set')
+            if str(supervision_mode) != 'multi_layer_projection':
+                raise ValueError(
+                    'PairGeometry auxiliary head requires '
+                    "supervision_mode 'multi_layer_projection'")
+            self.num_geometry_units = PAIR_GEOMETRY_UNITS
+        else:
+            self.num_geometry_units = self.num_keypoints
+        # Always construct the original 44-channel output first so the later
+        # DepthProjection modules consume the same RNG stream as MiDGeom-H.
         self.out_channels = 4 * self.num_keypoints
         self.block_index = int(block_index)
         self.feature_index = int(feature_index)
@@ -147,6 +176,42 @@ class GeomDirectionHead(nn.Module):
             self.depth_projections = nn.ModuleList([
                 DepthProjection(in_channels, out_channels=32)
                 for _ in range(MULTI_PROJECTION_DEPTH)])
+
+        if self.pair_geometry:
+            self._replace_output_with_pair_geometry(mid_channels)
+
+    def _replace_output_with_pair_geometry(self, mid_channels):
+        """Swap the 44-channel output for 28 channels without changing RNG.
+
+        The 12 DepthProjection modules are already initialised.  The new
+        Conv2d is created inside an isolated RNG context and copies the
+        randomly initialised 44-channel weights of indices
+        [0, 1, 4, 5, 8, 9, 10] from each of the four original groups.
+        """
+        cpu_rng = torch.random.get_rng_state()
+        cuda_rng = None
+        if torch.cuda.is_available():
+            cuda_rng = torch.cuda.get_rng_state_all()
+        try:
+            new_head = nn.Conv2d(
+                int(mid_channels), PAIR_GEOMETRY_CHANNELS, kernel_size=1)
+            src_weight = self.head.weight.detach()
+            src_bias = self.head.bias.detach()
+            with torch.no_grad():
+                for group in range(4):
+                    src_offset = group * self.num_keypoints
+                    dst_offset = group * PAIR_GEOMETRY_UNITS
+                    for dst_k, src_k in enumerate(PAIR_GEOMETRY_INIT_INDICES):
+                        new_head.weight[dst_offset + dst_k].copy_(
+                            src_weight[src_offset + src_k])
+                        new_head.bias[dst_offset + dst_k].copy_(
+                            src_bias[src_offset + src_k])
+            self.head = new_head
+            self.out_channels = PAIR_GEOMETRY_CHANNELS
+        finally:
+            torch.random.set_rng_state(cpu_rng)
+            if cuda_rng is not None:
+                torch.cuda.set_rng_state_all(cuda_rng)
 
     # ------------------------------------------------------------------ #
     # Depth feature selection / fusion

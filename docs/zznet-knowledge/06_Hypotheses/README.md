@@ -6,7 +6,7 @@ type: index
 status: active
 language: zh
 created: 2026-12-18
-updated: 2026-12-23
+updated: 2026-12-24
 audience: [human, agent]
 tags: [hypotheses, ideas, motivation, novelty, open-questions]
 sources:
@@ -35,6 +35,7 @@ evidence_level: hypothesis
 | [pair-s-context-conditioned-position.md](pair-s-context-conditioned-position.md) | **2026-12-22 Stage 4 v3 Pair-S**：Pair-R + 上下文条件化共享位置预测（`R_DYNAMIC_POSITION`）；假设、公式、初始化、配置隔离、自检与拟执行命令（仅实现，未训练） |
 | [pair-split-affine.md](pair-split-affine.md) | **2026-12-23 Stage 4 Pair-Split / Pair-Affine**：共享位置解码器 + 独立空间身份解码或仿射身份场（`PAIR_VARIANT`）；假设、公式、配置隔离、自检与拟执行命令（仅实现，未训练） |
 | [midgeom-pair-residual.md](midgeom-pair-residual.md) | **2026-12-23 Stage 4 MiDGeom-PairResidual**：原始 MiDGeom-H + 上下文条件成对残差修正（`PAIR_RESIDUAL`）；假设、公式、初始化、配置隔离、自检与拟执行命令（仅实现，未训练） |
+| [midgeom-pair-geometry.md](midgeom-pair-geometry.md) | **2026-12-24 Stage 4 MiDGeom-PairGeometry / Pair-PairGeometry**：将 MiDGeom 辅助监督重组为 28 通道点对几何（`DIRECTION_LOSS pair_geometry`）；假设、公式、初始化、配置隔离、自检与拟执行命令（仅实现，未训练） |
 | [motivation-and-novelty.md](motivation-and-novelty.md) | 各候选的研究动机、prior-art 检索与 novelty 评估状态 |
 | [novelty-review.md](novelty-review.md) | Prior-art 检索协议、当前搜索记录与缺口（Citation tracker 对应页） |
 | [open-questions.md](open-questions.md) | 尚未解决的诊断/方法/协议问题 |

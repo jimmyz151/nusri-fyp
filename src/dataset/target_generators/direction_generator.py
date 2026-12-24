@@ -115,3 +115,63 @@ class DirectionGenerator(object):
         v = _unit(center_cam)
         q = minimal_rotation(v, np.array([0.0, 0.0, 1.0]))
         return (d_cam @ q.T).astype(np.float32)
+
+
+# PairGeometry uses the same Pair-R body pairs and attachments.
+PAIR_GEOMETRY_I = (0, 1, 4, 5)
+PAIR_GEOMETRY_J = (2, 3, 6, 7)
+PAIR_GEOMETRY_ATTACHMENTS = (8, 9, 10)
+PAIR_GEOMETRY_UNITS = 7
+
+
+class PairGeometryDirectionGenerator(object):
+    """Paired-geometry 3D unit directions ``[7, 3]``.
+
+    Body pairs use the raw CAD difference ``u_k = (X_i - X_j) / ||X_i - X_j||``.
+    Attachments keep the original MiDGeom-H radial definition
+    ``u_a = (X_a - C) / ||X_a - C||`` with ``C`` the mean of all 11 keypoints.
+    Camera-frame directions follow the repository convention
+    ``d = rotationmatrix.T @ u`` (row form ``u @ rotationmatrix``).
+    """
+
+    def __init__(self, keypoints_3d, frame='camera'):
+        points = np.asarray(keypoints_3d, dtype=np.float64)
+        if points.shape != (11, 3):
+            raise ValueError(
+                f'PairGeometryDirectionGenerator expects [11, 3] CAD points, '
+                f'got {points.shape}')
+        self.frame = str(frame)
+        if self.frame != 'camera':
+            raise ValueError(
+                "PairGeometryDirectionGenerator only supports frame 'camera'")
+        self.pair_i = tuple(PAIR_GEOMETRY_I)
+        self.pair_j = tuple(PAIR_GEOMETRY_J)
+        self.attachments = tuple(PAIR_GEOMETRY_ATTACHMENTS)
+        all_indices = self.pair_i + self.pair_j + self.attachments
+        if (len(all_indices) != 11 or len(set(all_indices)) != 11
+                or sorted(all_indices) != list(range(11))):
+            raise ValueError(
+                'PairGeometry indices must cover 11 unique keypoints')
+
+        units = []
+        for idx_i, idx_j in zip(self.pair_i, self.pair_j):
+            delta = points[idx_i] - points[idx_j]
+            units.append(_unit(delta))
+        self.center = points.mean(axis=0)
+        for idx_a in self.attachments:
+            units.append(_unit(points[idx_a] - self.center))
+        self.unit_directions = np.stack(units, axis=0).astype(np.float32)
+        if self.unit_directions.shape != (PAIR_GEOMETRY_UNITS, 3):
+            raise ValueError('PairGeometry unit directions must be [7, 3]')
+
+    def __call__(self, rotationmatrix=None, translation=None):
+        del translation  # PairGeometry directions never use translation.
+        if rotationmatrix is None:
+            raise ValueError('camera-frame pair-geometry directions require '
+                             'rotationmatrix')
+        rotation = np.asarray(rotationmatrix, dtype=np.float64)
+        if rotation.shape != (3, 3):
+            raise ValueError(
+                f'rotationmatrix must be [3, 3], got {rotation.shape}')
+        d_cam = self.unit_directions.astype(np.float64) @ rotation
+        return d_cam.astype(np.float32)

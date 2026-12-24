@@ -5,11 +5,12 @@ Author: Tae Ha Park (tpark94@stanford.edu)
 '''
 
 from .heatmap_generator import HeatmapGenerator
-from .direction_generator import DirectionGenerator
+from .direction_generator import DirectionGenerator, PairGeometryDirectionGenerator
 from .dense_generator import DenseTargetGenerator
 
 __all__ = [
     'HeatmapGenerator',
     'DirectionGenerator',
+    'PairGeometryDirectionGenerator',
     'DenseTargetGenerator',
 ]

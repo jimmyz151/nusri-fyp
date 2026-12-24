@@ -6,7 +6,7 @@ type: note
 status: active
 language: zh
 created: 2026-12-19
-updated: 2026-12-23
+updated: 2026-12-24
 audience: [human, agent]
 tags: [stage4, middle-supervision, geometry-supervision, 3D-direction, ViT, Block10, deep-supervision, D2-B]
 sources:
@@ -330,3 +330,12 @@ evidence_level: primary
 - 工程自检：`src/tools/diagnostics/verify_midgeom_edge.py` 25/25 通过（`results/diagnostics/midgeom_edge_verify/summary.json`）。
 - 实测 Params：训练 23,927,991 / 推理 22,725,003；推理 FLOPs 48,070,150,144，与 H 相同。训练目标构造增加计算，训练成本不宣称不变。
 - 未启动训练或测试；三域指标 `missing`。不标记为已验证或正式闭环。
+
+## 16. 2026-12-24 MiDGeom-PairGeometry / Pair-PairGeometry（仅实现）
+
+> 将 H 的 44 通道单点几何辅助监督重组为 28 通道点对几何监督。实验一保持原始 ViTPose 主头；实验二保持原始 Pair-R 主头。详见 [midgeom-pair-geometry.md](midgeom-pair-geometry.md)。
+
+- 配置：`configs/active/zznet-S-midgeom-pair-geometry.yaml`、`configs/active/zznet-S-pair-pair-geometry.yaml`。
+- 拟用 `EXP_NAME`：`zznet-S_baseline_v2_midgeom_pair_geometry_261224_seed2025`、`zznet-S_baseline_v3_pair_pair_geometry_261224_seed2025`。
+- 工程自检：`src/tools/diagnostics/verify_pair_geometry.py` 31/31 通过（`results/diagnostics/pair_geometry_verify/summary.json`）。
+- 未启动训练或测试；三域指标 `missing`。novelty `insufficient-search`。

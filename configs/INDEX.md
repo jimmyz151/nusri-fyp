@@ -34,6 +34,8 @@
 | `zznet-S-pair-split.yaml` | 阶段 4 **Pair-Split**：共享位置解码器 + 独立空间身份解码器（`PAIR_VARIANT='split'`）；仅实现与无数据自检，未启动训练 |
 | `zznet-S-pair-affine.yaml` | 阶段 4 **Pair-Affine**：共享位置解码器 + 等方差 Gaussian 仿射身份分配（`PAIR_VARIANT='affine'`）；仅实现与无数据自检，未启动训练 |
 | `zznet-S-midgeom-pair-residual.yaml` | 阶段 4 **MiDGeom-PairResidual**：原始 MiDGeom-H + 上下文条件成对残差修正（`PAIR_RESIDUAL=True`）；保留独立 11 通道热图，推理保留残差分支；仅实现与无数据自检，未启动训练 |
+| `zznet-S-midgeom-pair-geometry.yaml` | 阶段 4 **MiDGeom-PairGeometry**：MiDGeom-H 主头不变，辅助监督改为 28 通道点对几何（`DIRECTION_LOSS pair_geometry`）；仅实现与无数据自检，未启动训练 |
+| `zznet-S-pair-pair-geometry.yaml` | 阶段 4 **Pair-PairGeometry**：原始 Pair-R + 与实验一相同的 28 通道点对几何辅助监督；仅实现与无数据自检，未启动训练 |
 
 ## archive/
 

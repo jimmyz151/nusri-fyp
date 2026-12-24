@@ -14,7 +14,9 @@ import random
 
 from .ROISPEEDPLUSDataset import ROISPEEDPLUSDataset
 from .transforms        import *
-from .target_generators import HeatmapGenerator, DirectionGenerator, DenseTargetGenerator
+from .target_generators import (
+    HeatmapGenerator, DirectionGenerator, PairGeometryDirectionGenerator,
+    DenseTargetGenerator)
 from utils.utils        import load_tango_3d_keypoints
 
 def _seed_worker(worker_id):
@@ -50,9 +52,17 @@ def build_dataset(cfg, split='train', load_labels=True):
                     raise ValueError(
                         'geom_dir supervision requires MIDDLE_SUPERVISION.ENABLE True')
                 if direction_generator is None:
-                    direction_generator = DirectionGenerator(
-                        load_tango_3d_keypoints(cfg.DATASET.KEYPOINTS),
-                        frame=str(cfg.MIDDLE_SUPERVISION.DIRECTION_FRAME))
+                    keypoints_3d = load_tango_3d_keypoints(cfg.DATASET.KEYPOINTS)
+                    if str(cfg.MIDDLE_SUPERVISION.DIRECTION_LOSS) == 'pair_geometry':
+                        # PairGeometry returns [7, 3]; historical H/B/Edge/Pair-T
+                        # keep the original [11, 3] radial directions.
+                        direction_generator = PairGeometryDirectionGenerator(
+                            keypoints_3d,
+                            frame=str(cfg.MIDDLE_SUPERVISION.DIRECTION_FRAME))
+                    else:
+                        direction_generator = DirectionGenerator(
+                            keypoints_3d,
+                            frame=str(cfg.MIDDLE_SUPERVISION.DIRECTION_FRAME))
                 g = direction_generator
             elif h == 'dense':
                 if cfg.MODE != 'dense':

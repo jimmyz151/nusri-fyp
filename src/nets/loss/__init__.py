@@ -12,6 +12,7 @@ from .middle_geometry_loss import (
     LossGeomDirectionWeightedMSE,
     LossGeomDirectionGlobalMSE,
     LossGeomDirectionEdgeMSE,
+    LossPairGeometryMSE,
 )
 from .dense_loss import DenseSurfaceLoss
 
@@ -27,6 +28,7 @@ LOSSES = {
     'geom_dir_weighted_mse': LossGeomDirectionWeightedMSE,
     'geom_dir_global_mse': LossGeomDirectionGlobalMSE,
     'geom_dir_edge_mse': LossGeomDirectionEdgeMSE,
+    'geom_dir_pair_geometry_mse': LossPairGeometryMSE,
     'dense_surface': DenseSurfaceLoss,
 }
 
@@ -54,6 +56,7 @@ __all__ = [
     'LossGeomDirectionWeightedMSE',
     'LossGeomDirectionGlobalMSE',
     'LossGeomDirectionEdgeMSE',
+    'LossPairGeometryMSE',
     'DenseSurfaceLoss',
     'LOSSES',
     'register_loss',
