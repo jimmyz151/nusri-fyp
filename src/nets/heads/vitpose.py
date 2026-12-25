@@ -110,6 +110,18 @@ class ViTPoseHead(nn.Module):
                         'the normalized crop keypoints from the data adapter')
                 loss = self.loss(heatmap, targets[self.target_key],
                                  targets['keypoints'])
+            elif getattr(self.loss, 'uses_rotation_projection', False):
+                missing = [key for key in (
+                    'keypoints', 'rotationmatrix', 'translation', 'roi_affine')
+                    if key not in targets]
+                if missing:
+                    raise KeyError(
+                        'rotation projection loss needs training targets '
+                        f'{missing}')
+                loss = self.loss(
+                    heatmap, targets[self.target_key], targets['keypoints'],
+                    targets['rotationmatrix'], targets['translation'],
+                    targets['roi_affine'])
             else:
                 loss = self.loss(heatmap, targets[self.target_key])
             loss_item = {self.loss_tag: loss.detach()}

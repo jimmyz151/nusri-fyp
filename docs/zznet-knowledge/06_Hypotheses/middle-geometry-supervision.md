@@ -339,3 +339,12 @@ evidence_level: primary
 - 拟用 `EXP_NAME`：`zznet-S_baseline_v2_midgeom_pair_geometry_261224_seed2025`、`zznet-S_baseline_v3_pair_pair_geometry_261224_seed2025`。
 - 工程自检：`src/tools/diagnostics/verify_pair_geometry.py` 31/31 通过（`results/diagnostics/pair_geometry_verify/summary.json`）。
 - 未启动训练或测试；三域指标 `missing`。novelty `insufficient-search`。
+
+## 17. 2026-12-24 MiDGeom-RotationProjection（仅实现）
+
+> 直接对照 MiDGeom-H。保持 H 结构与 `L_geo`，只在主热图损失上增加 GT 投影 Jacobian 的旋转残差项。详见 [midgeom-rotation-projection.md](midgeom-rotation-projection.md)。
+
+- 配置：`configs/active/zznet-S-midgeom-rotation-projection.yaml`。
+- 拟用 `EXP_NAME`：`zznet-S_baseline_v2_midgeom_rotation_projection_261224_seed2025`。
+- 工程自检：`src/tools/diagnostics/verify_midgeom_rotation_projection.py` 23/23 通过。
+- 未启动训练或测试；三域指标 `missing`。novelty `insufficient-search`。

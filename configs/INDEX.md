@@ -36,6 +36,8 @@
 | `zznet-S-midgeom-pair-residual.yaml` | 阶段 4 **MiDGeom-PairResidual**：原始 MiDGeom-H + 上下文条件成对残差修正（`PAIR_RESIDUAL=True`）；保留独立 11 通道热图，推理保留残差分支；仅实现与无数据自检，未启动训练 |
 | `zznet-S-midgeom-pair-geometry.yaml` | 阶段 4 **MiDGeom-PairGeometry**：MiDGeom-H 主头不变，辅助监督改为 28 通道点对几何（`DIRECTION_LOSS pair_geometry`）；仅实现与无数据自检，未启动训练 |
 | `zznet-S-pair-pair-geometry.yaml` | 阶段 4 **Pair-PairGeometry**：原始 Pair-R + 与实验一相同的 28 通道点对几何辅助监督；仅实现与无数据自检，未启动训练 |
+| `zznet-S-midgeom-rotation-projection.yaml` | 阶段 4 **MiDGeom-RotationProjection**：MiDGeom-H + 主热图残差旋转投影损失（`ROTATION_PROJECTION_ENABLE`）；仅实现与无数据自检，未启动训练 |
+| `zznet-S-pair-direction.yaml` | 阶段 4 **Pair-Direction**：原始 Pair-R + 动态身份向量点对方向监督（`R_DIRECTION_ENABLE`）；仅实现与无数据自检，未启动训练 |
 
 ## archive/
 

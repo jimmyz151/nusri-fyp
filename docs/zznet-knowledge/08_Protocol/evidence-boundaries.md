@@ -6,7 +6,7 @@ type: protocol
 status: active
 language: zh
 created: 2026-12-18
-updated: 2026-12-24
+updated: 2026-12-25
 audience: [human, agent]
 tags: [evidence-boundary, data-roles, HIL, GT-RoI, SHIRT, disclosure, provenance]
 sources:
@@ -88,3 +88,5 @@ evidence_level: primary
 - ❌ 仅凭 MiDGeom-PairResidual seed 2025 单模型结果（相对直接对照 H 两真实域 `E_q*`/`E_pose*` 均更高：LB 2.763739° / 0.06594 / fail30 50 vs 2.739549° / 0.06312 / 50；SL 3.496120° / 0.08130 / 24 vs 3.261023° / 0.07482 / 19）就正式关闭“H + 成对残差头”方向，或把差值单独归因于残差头；Pair-R 不是该臂 parent。单 seed 探索未做配对 bootstrap / 多 seed 确认。HIL 为开发域。
 - ❌ 仅凭 MiDGeom-PairGeometry seed 2025 单模型结果（相对直接对照 H 两真实域 `E_q*`/`E_pose*`/fail30 均更高：LB 2.759057° / 0.06903 / 52 vs 2.739549° / 0.06312 / 50；SL 3.439015° / 0.07739 / 25 vs 3.261023° / 0.07482 / 19；仅 SL `E_t*` 0.01791→0.01737 略低）就正式关闭“H + 28 通道点对几何监督”方向，或宣称该机制无效。单 seed 探索未做配对 bootstrap / 多 seed 确认。HIL 为开发域。
 - ❌ 仅凭 Pair-PairGeometry seed 2025 单模型结果宣称跨域共同收益或正式关闭该方向：相对直接对照 Pair-T，LB `E_q*` 2.674912° vs 2.909193°、fail30 40 vs 62，但 SL `E_q*` 3.512679° vs 3.505546° 略高；相对 Pair-R / H，LB `E_q*` 与 fail30 更好、SL 退化。Pair-R seed 2025 续训限制仍在。单 seed 探索未做配对 bootstrap / 多 seed 确认。HIL 为开发域。
+- ❌ 仅凭 MiDGeom-RotationProjection seed 2025 单模型结果宣称两域共同改善或正式关闭该方向：相对直接对照 H，SL `E_q*` 3.239164° vs 3.261023° 略低，但 SL `E_t*` 0.01791→0.02168、`E_pose*` 0.07482→0.07821、fail30 19→20 更差；LB `E_q*` 2.769201° vs 2.739549°、`E_t*`/`E_pose*` 更高，fail30 50→48。单 seed 探索未做配对 bootstrap / 多 seed 确认。HIL 为开发域。
+- ❌ 仅凭 Pair-Direction seed 2025 单模型结果正式关闭“Pair-R + 身份向量方向监督”方向，或宣称该机制无效：相对直接对照 Pair-R，两真实域 `E_q*`/`E_t*`/`E_pose*`/fail30 均更差（LB 3.017968° / 0.07130 / 67 vs 2.684621° / 0.06267 / 51；SL 3.601000° / 0.08232 / 28 vs 3.352699° / 0.07564 / 24）。Pair-R seed 2025 续训限制仍在。单 seed 探索未做配对 bootstrap / 多 seed 确认。HIL 为开发域。

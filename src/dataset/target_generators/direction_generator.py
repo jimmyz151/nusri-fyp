@@ -175,3 +175,23 @@ class PairGeometryDirectionGenerator(object):
                 f'rotationmatrix must be [3, 3], got {rotation.shape}')
         d_cam = self.unit_directions.astype(np.float64) @ rotation
         return d_cam.astype(np.float32)
+
+
+class PairDirectionGenerator(object):
+    """Camera-frame body-pair directions ``[4, 3]``.
+
+    Reuses the first four labels of ``PairGeometryDirectionGenerator``:
+    ``u_k = (X_i - X_j) / ||X_i - X_j||`` for pairs ``(0,2)(1,3)(4,6)(5,7)``,
+    then ``d_k = rotationmatrix.T @ u_k``.  Attachment radial directions are
+    not returned.
+    """
+
+    def __init__(self, keypoints_3d, frame='camera'):
+        self.inner = PairGeometryDirectionGenerator(keypoints_3d, frame=frame)
+
+    def __call__(self, rotationmatrix=None, translation=None):
+        directions = self.inner(rotationmatrix, translation)
+        if directions.shape != (PAIR_GEOMETRY_UNITS, 3):
+            raise ValueError(
+                f'PairGeometry directions must be [7, 3], got {directions.shape}')
+        return np.ascontiguousarray(directions[:4], dtype=np.float32)

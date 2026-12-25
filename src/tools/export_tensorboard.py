@@ -81,6 +81,14 @@ KEY_TAGS = {
     'train/geom_global_weighted',
     'train/geom_ori_mixed',
     'train/geom_net_delta',
+    'train/rot_main',
+    'train/rot_projection',
+    'train/rot_projection_over_main',
+    'train/rot_effective_rank',
+    'train/pair_direction_loss',
+    'train/pair_direction_weighted',
+    'train/pair_direction_cosine',
+    'train/pair_direction_pred_norm',
     'train/distill_eff_grad',
     'train/distill_teacher_share',
     'train/distill_grad_cos',
@@ -243,6 +251,13 @@ def parse_log(fp: str) -> List[Dict[str, Any]]:
             # Joint-Q per-epoch components (q_*).
             for key, value in re.findall(
                     rf'\|\s*(q_[A-Za-z0-9_]+)\s+({NUM})', raw):
+                pending['train_' + key] = _f(value)
+            # Rotation-projection and Pair-Direction diagnostics.
+            for key, value in re.findall(
+                    rf'\|\s*(rot_[A-Za-z0-9_]+)\s+({NUM})', raw):
+                pending['train_' + key] = _f(value)
+            for key, value in re.findall(
+                    rf'\|\s*(pair_direction_[A-Za-z0-9_]+)\s+({NUM})', raw):
                 pending['train_' + key] = _f(value)
             mm = re.search(rf'({NUM})\s*ms/batch', raw)
             if mm:

@@ -126,6 +126,25 @@ class SPNv2(nn.Module):
                          or pair_variant in ('split', 'affine'))
                     and 'keypoints' not in self.head_target_keys):
                 self.head_target_keys = tuple(self.head_target_keys) + ('keypoints',)
+            # RotationProjection reads GT pose and the frozen RoI affine.
+            # Keep the global research whitelist unchanged.
+            if (self.mode == 'research'
+                    and bool(getattr(
+                        cfg.MODEL.HEAD, 'ROTATION_PROJECTION_ENABLE', False))):
+                extra = []
+                for key in ('keypoints', 'rotationmatrix', 'translation',
+                            'roi_affine'):
+                    if key not in self.head_target_keys:
+                        extra.append(key)
+                if extra:
+                    self.head_target_keys = tuple(self.head_target_keys) + tuple(extra)
+            # Pair-Direction uses an independent training label.
+            if (self.mode == 'research'
+                    and bool(getattr(
+                        cfg.MODEL.HEAD, 'R_DIRECTION_ENABLE', False))
+                    and 'pair_direction_target' not in self.head_target_keys):
+                self.head_target_keys = tuple(self.head_target_keys) + (
+                    'pair_direction_target',)
         # Joint-Q and MiDGeom-Edge are the losses that read normalized crop
         # keypoints.  Extend the instance-level training whitelist once; keep
         # the global _RESEARCH_TARGETS tuple unchanged for every other head.
@@ -211,6 +230,16 @@ class SPNv2(nn.Module):
                             'gt': factor * terms['gt'],
                             'kd': factor * terms['kd'],
                         }
+
+            if ('pair_direction_loss' in losses
+                    and 'pair_direction' in self.loss_head_names):
+                dir_factor = float(
+                    self.loss_factors[
+                        self.loss_head_names.index('pair_direction')])
+                raw_dir = losses['pair_direction_loss']
+                losses['pair_direction_weighted'] = (
+                    (dir_factor * raw_dir).detach()
+                    if torch.is_tensor(raw_dir) else dir_factor * raw_dir)
 
             if (self.log_pair_t_scales and 'hmap' in losses
                     and 'geom_dir' in losses):

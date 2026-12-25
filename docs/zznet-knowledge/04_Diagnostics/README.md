@@ -82,6 +82,8 @@ evidence_level: primary
 | `probe_feature_mirror.py` / `probe_style_mechanism.py` / `probe_gap_p123.py` | historical B/SPNv3 probes | `05_Experiments/probes.md` |
 | `verify_midgeom_edge.py` | MiDGeom-Edge 无数据工程自检（边扩展方向支持） | `06_Hypotheses/midgeom-edge.md` |
 | `verify_pair_geometry.py` | MiDGeom-PairGeometry / Pair-PairGeometry 无数据工程自检（28 通道点对几何辅助监督） | `06_Hypotheses/midgeom-pair-geometry.md` |
+| `verify_midgeom_rotation_projection.py` | MiDGeom-RotationProjection 无数据工程自检（主热图残差旋转投影） | `06_Hypotheses/midgeom-rotation-projection.md` |
+| `verify_pair_direction.py` | Pair-Direction 无数据工程自检（Pair-R 身份向量点对方向监督） | `06_Hypotheses/pair-direction.md` |
 
 > 运行命令的环境统一见 `08_Protocol/server-and-tensorboard.md` §1；脚本已迁移到 `src/tools/diagnostics/`，旧文档中的 `src/tools/<name>.py` 路径已失效，统一使用 `src/tools/diagnostics/<name>.py`。
 

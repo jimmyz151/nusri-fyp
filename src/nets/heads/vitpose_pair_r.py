@@ -104,7 +104,8 @@ class ViTPosePairRHead(ViTPoseHead):
                  deconv_kernel=2, deconv_bias=True, init='torch',
                  target_key='heatmap', loss_name='mse', loss_tag='hmap',
                  loss_kwargs=None,                  pair_weight=0.10, assign_weight=0.25,
-                 context_dim=R_CONTEXT_DIM, dynamic_position=False):
+                 context_dim=R_CONTEXT_DIM, dynamic_position=False,
+                 direction_enable=False):
         if loss_name != 'mse':
             raise ValueError("R head keeps the original 'mse' main loss")
         if int(num_keypoints) != 11 or int(in_channels) != 384 \
@@ -134,6 +135,7 @@ class ViTPosePairRHead(ViTPoseHead):
         self.num_pairs = len(PAIR_I)
         self.num_keypoints_r = int(num_keypoints)
         self.dynamic_position = bool(dynamic_position)
+        self.direction_enable = bool(direction_enable)
 
         # Construct and initialize new layers after the original modules and
         # restore the CPU RNG state so the common/backbone/data stream is not
@@ -365,6 +367,11 @@ class ViTPosePairRHead(ViTPoseHead):
 
     def forward(self, features, context=None, **targets):
         parts = self._forward_parts(features)
+        # Pair-Direction reads the original identity vectors from the current
+        # forward context only.  The tensor stays connected; it is never cached
+        # on the module.
+        if (self.direction_enable and self.training and context is not None):
+            context['pair_identity_u'] = parts['U']
         if targets:
             if self.target_key not in targets:
                 raise KeyError(

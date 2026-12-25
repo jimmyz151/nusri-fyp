@@ -30,6 +30,7 @@ from .vitpose_pair_r import ViTPosePairRHead
 from .vitpose_pair_residual import ViTPosePairResidualHead
 from .vitpose_pair_structured import ViTPosePairHead, PairSplitHead, PairAffineHead
 from .geom_direction import GeomDirectionHead
+from .pair_direction import PairDirectionHead
 from .dense import DenseSurfaceHead
 
 # Log tag per head.  `heatmap` stays `hmap` so the frozen baseline scalars and
@@ -40,6 +41,7 @@ LOSS_TAGS = {
     'segmentation': 'segm',
     'geometry': 'geom',
     'geom_dir': 'geom_dir',
+    'pair_direction': 'pair_direction',
     'dense': 'dense',
 }
 
@@ -132,6 +134,8 @@ def make_heatmap_head(in_channels, cfg, index=0):
             context_dim=int(cfg.MODEL.HEAD.R_CONTEXT_DIM),
             dynamic_position=bool(getattr(
                 cfg.MODEL.HEAD, 'R_DYNAMIC_POSITION', False)),
+            direction_enable=bool(getattr(
+                cfg.MODEL.HEAD, 'R_DIRECTION_ENABLE', False)),
             **_head_kwargs(cfg))
     if bool(getattr(cfg.MODEL.HEAD, 'PAIR_RESIDUAL', False)):
         if cfg.MODE != 'research':
@@ -153,7 +157,7 @@ def make_heatmap_head(in_channels, cfg, index=0):
             loss_kwargs=None,
             context_dim=int(cfg.MODEL.HEAD.R_CONTEXT_DIM),
             **_head_kwargs(cfg))
-    return head_cls(
+    head = head_cls(
         in_channels, cfg.DATASET.NUM_KEYPOINTS,
         mid_channels=128,
         target_key='heatmap',
@@ -161,6 +165,33 @@ def make_heatmap_head(in_channels, cfg, index=0):
         loss_tag=head_loss_tag('heatmap'),
         loss_kwargs=_heatmap_loss_kwargs(cfg),
         **_head_kwargs(cfg))
+    if bool(getattr(cfg.MODEL.HEAD, 'ROTATION_PROJECTION_ENABLE', False)):
+        if cfg.MODE != 'research':
+            raise ValueError(
+                'ROTATION_PROJECTION_ENABLE requires MODE research')
+        if fuse != 'none':
+            raise ValueError(
+                "ROTATION_PROJECTION_ENABLE requires HEATMAP_FUSE 'none'")
+        if cfg.MODEL.HEAD.HEATMAP_LOSS != 'mse':
+            raise ValueError(
+                "ROTATION_PROJECTION_ENABLE keeps HEATMAP_LOSS 'mse'")
+        from ..loss.rotation_projection_loss import (
+            LossHeatmapMSERotationProjection,
+            load_rotation_projection_geometry,
+        )
+        geometry = load_rotation_projection_geometry(cfg)
+        heatmap_size = [
+            int(s / cfg.DATASET.OUTPUT_SIZE[0]) for s in cfg.DATASET.INPUT_SIZE]
+        head.loss = LossHeatmapMSERotationProjection(
+            weight=float(cfg.MODEL.HEAD.ROTATION_PROJECTION_WEIGHT),
+            sigma=float(cfg.DATASET.SIGMA),
+            input_size=[float(v) for v in cfg.DATASET.INPUT_SIZE],
+            heatmap_size=heatmap_size,
+            keypoints_3d=geometry['keypoints_3d'],
+            camera_matrix=geometry['camera_matrix'],
+            dist_coeffs=geometry['dist_coeffs'],
+        )
+    return head
 
 
 def make_heatmap_ds_head(in_channels, cfg, index=0):
@@ -242,6 +273,22 @@ def make_geom_dir_head(in_channels, cfg, index=0):
         torch.random.set_rng_state(rng_state)
 
 
+def make_pair_direction_head(in_channels, cfg, index=0):
+    """Training-only Pair-Direction head on the original Pair-R identity U."""
+    del in_channels, index
+    if not bool(getattr(cfg.MODEL.HEAD, 'R_DIRECTION_ENABLE', False)):
+        raise ValueError(
+            "head 'pair_direction' requires MODEL.HEAD.R_DIRECTION_ENABLE True")
+    if not bool(getattr(cfg.MODEL.HEAD, 'R_ENABLE', False)):
+        raise ValueError("head 'pair_direction' requires MODEL.HEAD.R_ENABLE True")
+    rng_state = torch.random.get_rng_state()
+    try:
+        return PairDirectionHead(
+            context_dim=int(cfg.MODEL.HEAD.R_CONTEXT_DIM))
+    finally:
+        torch.random.set_rng_state(rng_state)
+
+
 def make_dense_head(in_channels, cfg, index=0):
     """Dense P surface-fragment head (MODE=dense only)."""
     if cfg.MODE != 'dense':
@@ -255,6 +302,7 @@ HEADS = {
     'segmentation': make_segmentation_head,
     'geometry': make_geometry_head,
     'geom_dir': make_geom_dir_head,
+    'pair_direction': make_pair_direction_head,
     'dense': make_dense_head,
 }
 
@@ -284,6 +332,7 @@ __all__ = [
     'PairSplitHead',
     'PairAffineHead',
     'GeomDirectionHead',
+    'PairDirectionHead',
     'DenseSurfaceHead',
     'HEADS',
     'LOSS_TAGS',

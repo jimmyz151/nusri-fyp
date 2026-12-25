@@ -36,6 +36,8 @@ evidence_level: hypothesis
 | [pair-split-affine.md](pair-split-affine.md) | **2026-12-23 Stage 4 Pair-Split / Pair-Affine**：共享位置解码器 + 独立空间身份解码或仿射身份场（`PAIR_VARIANT`）；假设、公式、配置隔离、自检与拟执行命令（仅实现，未训练） |
 | [midgeom-pair-residual.md](midgeom-pair-residual.md) | **2026-12-23 Stage 4 MiDGeom-PairResidual**：原始 MiDGeom-H + 上下文条件成对残差修正（`PAIR_RESIDUAL`）；假设、公式、初始化、配置隔离、自检与拟执行命令（仅实现，未训练） |
 | [midgeom-pair-geometry.md](midgeom-pair-geometry.md) | **2026-12-24 Stage 4 MiDGeom-PairGeometry / Pair-PairGeometry**：将 MiDGeom 辅助监督重组为 28 通道点对几何（`DIRECTION_LOSS pair_geometry`）；假设、公式、初始化、配置隔离、自检与拟执行命令（仅实现，未训练） |
+| [midgeom-rotation-projection.md](midgeom-rotation-projection.md) | **2026-12-24 Stage 4 MiDGeom-RotationProjection**：MiDGeom-H + 主热图残差旋转投影监督（`ROTATION_PROJECTION_ENABLE`）；假设、公式、配置隔离、自检与拟执行命令（仅实现，未训练） |
+| [pair-direction.md](pair-direction.md) | **2026-12-24 Stage 4 Pair-Direction**：原始 Pair-R + 动态身份向量点对方向监督（`R_DIRECTION_ENABLE`）；假设、公式、配置隔离、自检与拟执行命令（仅实现，未训练） |
 | [motivation-and-novelty.md](motivation-and-novelty.md) | 各候选的研究动机、prior-art 检索与 novelty 评估状态 |
 | [novelty-review.md](novelty-review.md) | Prior-art 检索协议、当前搜索记录与缺口（Citation tracker 对应页） |
 | [open-questions.md](open-questions.md) | 尚未解决的诊断/方法/协议问题 |

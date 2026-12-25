@@ -443,8 +443,11 @@ _C.MODEL.HEAD.R_ASSIGN_WEIGHT = 0.25                        # R: weight of soft-
 _C.MODEL.HEAD.R_CONTEXT_DIM = 32                            # R: per-pair context width (first version fixed to 32; 4*32=128)
 _C.MODEL.HEAD.R_WITH_MIDGEOM_H = False                      # Pair-T / Pair-PairGeometry: allow original Pair-R + MiDGeom auxiliary; False keeps R isolated from middle supervision
 _C.MODEL.HEAD.R_DYNAMIC_POSITION = False                    # Pair-S: context-conditioned shared position S = S0 + delta_S; requires R_ENABLE; False keeps original R
+_C.MODEL.HEAD.R_DIRECTION_ENABLE = False                    # Pair-Direction: supervise original Pair-R identity vectors U with camera-frame pair directions; False keeps original R
 _C.MODEL.HEAD.PAIR_VARIANT = 'none'                         # Pair series identity predictor: 'none' (historical path), 'split' (independent identity decoder) or 'affine' (affine assignment); research only
 _C.MODEL.HEAD.PAIR_RESIDUAL = False                         # MiDGeom-PairResidual: keep H independent 11-channel heatmaps and add context-conditioned pairwise residual correction; False keeps the original ViTPose head
+_C.MODEL.HEAD.ROTATION_PROJECTION_ENABLE = False            # MiDGeom-RotationProjection: add GT-Jacobian rotation residual term on the main heatmap loss; False keeps original MSE
+_C.MODEL.HEAD.ROTATION_PROJECTION_WEIGHT = 1.0              # Rotation-projection loss weight; finite and nonnegative; unused when the switch is False
 _C.MODEL.HEAD.VITPOSE_ACT = 'gelu'                          # ViTPose head activation: 'relu' or 'gelu'
 _C.MODEL.HEAD.VITPOSE_DECONV_KERNEL = 4                     # transposed-conv kernel: 2 (pad 0) or 4 (pad 1)
                                                             # 4 matches the paper's 22.7M parameter count
@@ -572,6 +575,16 @@ def update_config(cfg, args):
         raise ValueError('MODEL.HEAD.R_WITH_MIDGEOM_H must be boolean')
     if not isinstance(rh.R_DYNAMIC_POSITION, bool):
         raise ValueError('MODEL.HEAD.R_DYNAMIC_POSITION must be boolean')
+    if not isinstance(getattr(rh, 'R_DIRECTION_ENABLE', False), bool):
+        raise ValueError('MODEL.HEAD.R_DIRECTION_ENABLE must be boolean')
+    if not isinstance(getattr(rh, 'ROTATION_PROJECTION_ENABLE', False), bool):
+        raise ValueError('MODEL.HEAD.ROTATION_PROJECTION_ENABLE must be boolean')
+    rot_weight = getattr(rh, 'ROTATION_PROJECTION_WEIGHT', 1.0)
+    if isinstance(rot_weight, bool) or not isinstance(rot_weight, (int, float)) \
+            or not math.isfinite(float(rot_weight)) or float(rot_weight) < 0.0:
+        raise ValueError(
+            'MODEL.HEAD.ROTATION_PROJECTION_WEIGHT must be a finite '
+            'nonnegative number')
     if not isinstance(getattr(rh, 'PAIR_RESIDUAL', False), bool):
         raise ValueError('MODEL.HEAD.PAIR_RESIDUAL must be boolean')
     if not isinstance(cfg.TEST.PAIR_DIAGNOSTIC, bool):
@@ -596,6 +609,17 @@ def update_config(cfg, args):
         raise ValueError(
             'MODEL.HEAD.R_DYNAMIC_POSITION (Pair-S) cannot be stacked with '
             'MODEL.HEAD.R_WITH_MIDGEOM_H (Pair-T)')
+    if bool(getattr(rh, 'R_DIRECTION_ENABLE', False)) and not rh.R_ENABLE:
+        raise ValueError(
+            'MODEL.HEAD.R_DIRECTION_ENABLE requires MODEL.HEAD.R_ENABLE True')
+    if bool(getattr(rh, 'R_DIRECTION_ENABLE', False)) and rh.R_WITH_MIDGEOM_H:
+        raise ValueError(
+            'MODEL.HEAD.R_DIRECTION_ENABLE (Pair-Direction) cannot be stacked '
+            'with MODEL.HEAD.R_WITH_MIDGEOM_H (Pair-T)')
+    if bool(getattr(rh, 'R_DIRECTION_ENABLE', False)) and rh.R_DYNAMIC_POSITION:
+        raise ValueError(
+            'MODEL.HEAD.R_DIRECTION_ENABLE (Pair-Direction) cannot be stacked '
+            'with MODEL.HEAD.R_DYNAMIC_POSITION (Pair-S)')
     if rh.R_ENABLE and bool(getattr(rh, 'PAIR_RESIDUAL', False)):
         raise ValueError('MODEL.HEAD.R_ENABLE cannot be stacked with PAIR_RESIDUAL')
     if rh.R_ENABLE:
@@ -603,6 +627,7 @@ def update_config(cfg, args):
         # strict protocol.  The original isolation from middle supervision is
         # kept unless the explicit Pair-T combination switch is on.
         combo_h = bool(rh.R_WITH_MIDGEOM_H)
+        combo_dir = bool(getattr(rh, 'R_DIRECTION_ENABLE', False))
         if cfg.MODE != 'research':
             raise ValueError('MODEL.HEAD.R_ENABLE requires MODE research')
         if cfg.DATASET.NUM_KEYPOINTS != 11:
@@ -617,6 +642,16 @@ def update_config(cfg, args):
                 raise ValueError('Pair-T requires LOSS_FACTORS [1.0, 0.1]')
             if [int(v) for v in rh.LOSS_NUMS] != [1, 1]:
                 raise ValueError('Pair-T requires LOSS_NUMS [1, 1]')
+        elif combo_dir:
+            if (rh.NAMES != ['heatmap', 'pair_direction']
+                    or rh.LOSS_HEADS != ['heatmap', 'pair_direction']):
+                raise ValueError(
+                    "Pair-Direction requires HEAD.NAMES/LOSS_HEADS "
+                    "['heatmap', 'pair_direction']")
+            if [float(v) for v in rh.LOSS_FACTORS] != [1.0, 0.1]:
+                raise ValueError('Pair-Direction requires LOSS_FACTORS [1.0, 0.1]')
+            if [int(v) for v in rh.LOSS_NUMS] != [1, 1]:
+                raise ValueError('Pair-Direction requires LOSS_NUMS [1, 1]')
         else:
             if rh.NAMES != ['heatmap'] or rh.LOSS_HEADS != ['heatmap']:
                 raise ValueError('R keeps the single heatmap head')
@@ -662,6 +697,15 @@ def update_config(cfg, args):
         elif (cfg.MIDDLE_SUPERVISION.ENABLE or cfg.CONSISTENCY.ENABLE
                 or cfg.DISTILL.ENABLE):
             raise ValueError('R cannot be stacked with middle supervision, consistency or distillation')
+        if combo_dir and (cfg.MIDDLE_SUPERVISION.ENABLE
+                          or cfg.MIDDLE_SUPERVISION.GRAD_PROJECTION
+                          or cfg.CONSISTENCY.ENABLE or cfg.DISTILL.ENABLE):
+            raise ValueError(
+                'Pair-Direction cannot be stacked with middle supervision, '
+                'gradient projection, consistency or distillation')
+        if bool(getattr(rh, 'ROTATION_PROJECTION_ENABLE', False)):
+            raise ValueError(
+                'R cannot be stacked with ROTATION_PROJECTION_ENABLE')
         if cfg.ODR.MIN_ENTROPY:
             raise ValueError('R does not use the legacy ODR switch')
         if cfg.TEST.ENSEMBLE_MODELS or cfg.TEST.ENSEMBLE_DIAGNOSTIC:
@@ -687,9 +731,11 @@ def update_config(cfg, args):
         # replace the original R identity path.  They stay isolated from R/S/T.
         if cfg.MODE != 'research':
             raise ValueError('MODEL.HEAD.PAIR_VARIANT split/affine requires MODE research')
-        if rh.R_ENABLE or rh.R_DYNAMIC_POSITION or rh.R_WITH_MIDGEOM_H:
+        if (rh.R_ENABLE or rh.R_DYNAMIC_POSITION or rh.R_WITH_MIDGEOM_H
+                or bool(getattr(rh, 'R_DIRECTION_ENABLE', False))):
             raise ValueError(
-                'PAIR_VARIANT cannot be stacked with R_ENABLE, Pair-S or Pair-T')
+                'PAIR_VARIANT cannot be stacked with R_ENABLE, Pair-S, Pair-T '
+                'or Pair-Direction')
         if bool(getattr(rh, 'PAIR_RESIDUAL', False)):
             raise ValueError('PAIR_VARIANT cannot be stacked with PAIR_RESIDUAL')
         if cfg.DATASET.NUM_KEYPOINTS != 11:
@@ -759,9 +805,11 @@ def update_config(cfg, args):
         # correction.  Do not reuse R_ENABLE or PAIR_VARIANT to open this path.
         if cfg.MODE != 'research':
             raise ValueError('MODEL.HEAD.PAIR_RESIDUAL requires MODE research')
-        if rh.R_ENABLE or rh.R_DYNAMIC_POSITION or rh.R_WITH_MIDGEOM_H:
+        if (rh.R_ENABLE or rh.R_DYNAMIC_POSITION or rh.R_WITH_MIDGEOM_H
+                or bool(getattr(rh, 'R_DIRECTION_ENABLE', False))):
             raise ValueError(
-                'PAIR_RESIDUAL cannot be stacked with R_ENABLE, Pair-S or Pair-T')
+                'PAIR_RESIDUAL cannot be stacked with R_ENABLE, Pair-S, Pair-T '
+                'or Pair-Direction')
         if pair_variant != 'none':
             raise ValueError(
                 'PAIR_RESIDUAL cannot be stacked with PAIR_VARIANT split/affine')
@@ -1236,6 +1284,103 @@ def update_config(cfg, args):
             raise ValueError(
                 'MIDDLE_SUPERVISION.GRAD_PROJECTION requires MIDDLE_SUPERVISION.ENABLE True')
 
+    if bool(getattr(cfg.MODEL.HEAD, 'R_DIRECTION_ENABLE', False)):
+        if ('pair_direction' not in cfg.MODEL.HEAD.NAMES
+                or 'pair_direction' not in cfg.MODEL.HEAD.LOSS_HEADS):
+            raise ValueError(
+                "R_DIRECTION_ENABLE requires head 'pair_direction' in "
+                'MODEL.HEAD.NAMES and MODEL.HEAD.LOSS_HEADS')
+    elif ('pair_direction' in cfg.MODEL.HEAD.NAMES
+          or 'pair_direction' in cfg.MODEL.HEAD.LOSS_HEADS):
+        raise ValueError(
+            "head 'pair_direction' requires MODEL.HEAD.R_DIRECTION_ENABLE True")
+
+    if bool(getattr(cfg.MODEL.HEAD, 'ROTATION_PROJECTION_ENABLE', False)):
+        # MiDGeom-RotationProjection keeps the original H recipe and only
+        # changes the main heatmap training loss.
+        if cfg.MODE != 'research':
+            raise ValueError(
+                'MODEL.HEAD.ROTATION_PROJECTION_ENABLE requires MODE research')
+        if not ms.ENABLE:
+            raise ValueError(
+                'ROTATION_PROJECTION_ENABLE requires MIDDLE_SUPERVISION.ENABLE True')
+        if str(ms.MODE) != 'multi_layer_projection':
+            raise ValueError(
+                "ROTATION_PROJECTION_ENABLE requires MODE "
+                "'multi_layer_projection' (MiDGeom-H layout)")
+        if list(ms.BLOCK_INDICES) != list(range(12)):
+            raise ValueError(
+                'ROTATION_PROJECTION_ENABLE requires BLOCK_INDICES [0..11]')
+        if str(ms.DIRECTION_FRAME) != 'camera':
+            raise ValueError(
+                "ROTATION_PROJECTION_ENABLE requires DIRECTION_FRAME 'camera'")
+        if str(ms.DIRECTION_LOSS) != 'gaussian_target':
+            raise ValueError(
+                "ROTATION_PROJECTION_ENABLE requires DIRECTION_LOSS "
+                "'gaussian_target'")
+        if bool(ms.GRAD_PROJECTION):
+            raise ValueError(
+                'ROTATION_PROJECTION_ENABLE cannot be stacked with '
+                'GRAD_PROJECTION')
+        if (cfg.MODEL.HEAD.NAMES != ['heatmap', 'geom_dir']
+                or cfg.MODEL.HEAD.LOSS_HEADS != ['heatmap', 'geom_dir']):
+            raise ValueError(
+                "RotationProjection expects MAIN/aux heads "
+                "['heatmap', 'geom_dir']")
+        if [float(v) for v in cfg.MODEL.HEAD.LOSS_FACTORS] != [1.0, 0.1]:
+            raise ValueError(
+                'RotationProjection expects LOSS_FACTORS [1.0, 0.1]')
+        if [int(v) for v in cfg.MODEL.HEAD.LOSS_NUMS] != [1, 1]:
+            raise ValueError('RotationProjection expects LOSS_NUMS [1, 1]')
+        if (cfg.MODEL.HEAD.HEATMAP_ARCH != 'vitpose'
+                or str(cfg.MODEL.HEAD.HEATMAP_FUSE) != 'none'
+                or str(cfg.MODEL.HEAD.HEATMAP_LOSS) != 'mse'):
+            raise ValueError(
+                'RotationProjection keeps HEATMAP_ARCH vitpose, HEATMAP_FUSE '
+                "none and HEATMAP_LOSS mse")
+        if (bool(getattr(cfg.MODEL.HEAD, 'R_ENABLE', False))
+                or bool(getattr(cfg.MODEL.HEAD, 'R_DIRECTION_ENABLE', False))
+                or bool(getattr(cfg.MODEL.HEAD, 'R_DYNAMIC_POSITION', False))
+                or bool(getattr(cfg.MODEL.HEAD, 'R_WITH_MIDGEOM_H', False))
+                or bool(getattr(cfg.MODEL.HEAD, 'PAIR_RESIDUAL', False))
+                or str(getattr(cfg.MODEL.HEAD, 'PAIR_VARIANT', 'none')) != 'none'):
+            raise ValueError(
+                'RotationProjection cannot be stacked with Pair-R, '
+                'Pair-Direction, Pair-S, Pair-T, PairResidual, Pair-Split '
+                'or Pair-Affine')
+        if cfg.CONSISTENCY.ENABLE or cfg.DISTILL.ENABLE:
+            raise ValueError(
+                'RotationProjection cannot be stacked with consistency or '
+                'distillation')
+        if (cfg.MODEL.BACKBONE.NAME != 'vitpose_vits16'
+                or cfg.MODEL.BACKBONE.VIT_BACKEND != 'timm'
+                or cfg.MODEL.BACKBONE.VIT_MODEL_NAME != 'deit3_small_patch16_224'):
+            raise ValueError(
+                'RotationProjection keeps the DeiT III ViT-S/16 backbone')
+        heatmap_hw = [
+            int(s / cfg.DATASET.OUTPUT_SIZE[0]) for s in cfg.DATASET.INPUT_SIZE]
+        if (not cfg.DATASET.UDP or cfg.DATASET.NUM_KEYPOINTS != 11
+                or list(cfg.DATASET.INPUT_SIZE) != [448, 448]
+                or heatmap_hw != [112, 112]
+                or float(cfg.DATASET.SIGMA) != 2.0
+                or cfg.DATASET.ROI.REFLECT_KEYPOINTS):
+            raise ValueError(
+                'RotationProjection requires UDP, 11 keypoints, 448x448 input, '
+                '112x112 heatmaps, SIGMA 2 and REFLECT_KEYPOINTS False')
+        if cfg.MODEL.NECK.NAME != 'none':
+            raise ValueError("RotationProjection keeps MODEL.NECK.NAME 'none'")
+        if cfg.TRAIN.FREEZE_BACKBONE:
+            raise ValueError('RotationProjection fine-tunes the full backbone')
+        if cfg.MODEL.PRETRAIN_FILE:
+            raise ValueError(
+                'RotationProjection trains from the original pretrained '
+                'backbone, not a full-model checkpoint')
+        if cfg.TEST.HEAD != ['heatmap']:
+            raise ValueError("RotationProjection keeps TEST.HEAD ['heatmap']")
+        if cfg.TEST.POSE_PROTOCOL != 'spnv3' or cfg.TEST.PNP_RANSAC:
+            raise ValueError(
+                'RotationProjection keeps strict spnv3 and plain EPnP')
+
     # Dense P block checks (defaults must stay valid for every historical config).
     dense = cfg.DENSE
     if not isinstance(dense.MESH, str) or not dense.MESH.strip():
@@ -1300,6 +1445,11 @@ def update_config(cfg, args):
             raise ValueError("MODE=baseline keeps MODEL.HEAD.PAIR_VARIANT 'none'")
         if bool(getattr(cfg.MODEL.HEAD, 'R_ENABLE', False)):
             raise ValueError('MODE=baseline keeps MODEL.HEAD.R_ENABLE False')
+        if bool(getattr(cfg.MODEL.HEAD, 'R_DIRECTION_ENABLE', False)):
+            raise ValueError('MODE=baseline keeps MODEL.HEAD.R_DIRECTION_ENABLE False')
+        if bool(getattr(cfg.MODEL.HEAD, 'ROTATION_PROJECTION_ENABLE', False)):
+            raise ValueError(
+                'MODE=baseline keeps MODEL.HEAD.ROTATION_PROJECTION_ENABLE False')
         if bool(getattr(cfg.MODEL.HEAD, 'PAIR_RESIDUAL', False)):
             raise ValueError('MODE=baseline keeps MODEL.HEAD.PAIR_RESIDUAL False')
     elif cfg.MODE == 'research':
@@ -1433,12 +1583,15 @@ def update_config(cfg, args):
                 or cfg.ODR.MIN_ENTROPY or cfg.TEST.ENSEMBLE_MODELS
                 or cfg.TEST.ENSEMBLE_DIAGNOSTIC or cfg.TEST.PROBE_ENABLE
                 or bool(getattr(cfg.MODEL.HEAD, 'R_ENABLE', False))
+                or bool(getattr(cfg.MODEL.HEAD, 'R_DIRECTION_ENABLE', False))
+                or bool(getattr(cfg.MODEL.HEAD, 'ROTATION_PROJECTION_ENABLE', False))
                 or str(getattr(cfg.MODEL.HEAD, 'PAIR_VARIANT', 'none')) != 'none'
                 or bool(getattr(cfg.MODEL.HEAD, 'PAIR_RESIDUAL', False))):
             raise ValueError(
                 "HEATMAP_LOSS 'mse_joint_q' is isolated from middle supervision, "
                 'gradient projection, KD, consistency, ODR, ensemble, probe, R, '
-                'Pair-Split/Pair-Affine and PairResidual')
+                'Pair-Split/Pair-Affine, PairResidual, Pair-Direction and '
+                'RotationProjection')
 
     if cfg.MODE == 'baseline' and cfg.MODEL.HEAD.HEATMAP_ARCH == 'vitpose' and \
             'vitpose' not in cfg.MODEL.BACKBONE.NAME:

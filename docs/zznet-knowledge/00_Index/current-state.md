@@ -1,12 +1,12 @@
 ---
 id: KB-00-003
-title: 当前状态与待决策事项（2026-12-24）
+title: 当前状态与待决策事项（2026-12-25）
 category: 00_Index
 type: note
 status: active
 language: zh
 created: 2026-12-18
-updated: 2026-12-24
+updated: 2026-12-25
 audience: [human, agent]
 tags: [status, zznet_v1.1, D2-B, fail30, E_q, evidence-boundary]
 sources:
@@ -38,6 +38,10 @@ sources:
   - results/tables/baseline_s/zznet-S_baseline_v2_midgeom_pair_geometry_261224_seed2025/
   - experiments/baseline_s/zznet-S_baseline_v3_pair_pair_geometry_261224_seed2025/metrics.csv
   - results/tables/baseline_s/zznet-S_baseline_v3_pair_pair_geometry_261224_seed2025/
+  - experiments/baseline_s/zznet-S_baseline_v2_midgeom_rotation_projection_261224_seed2025/metrics.csv
+  - results/tables/baseline_s/zznet-S_baseline_v2_midgeom_rotation_projection_261224_seed2025/
+  - experiments/baseline_s/zznet-S_baseline_v3_pair_direction_261224_seed2025/metrics.csv
+  - results/tables/baseline_s/zznet-S_baseline_v3_pair_direction_261224_seed2025/
 related:
   - 00_Index/project-overview.md
   - 05_Experiments/baseline-s.md
@@ -46,7 +50,7 @@ related:
 evidence_level: primary
 ---
 
-# 当前状态与待决策事项（2026-12-24）
+# 当前状态与待决策事项（2026-12-25）
 
 > 本页是知识库的现行状态记录，由 `independent-reviewer` 在每次训练/测试/评估结束后在同一轮刷新。判定以本页与磁盘 `experiments/<EXP>/metrics.csv` 为准；与原始记录冲突时以磁盘记录为准并同步更新本页。
 
@@ -64,6 +68,7 @@ evidence_level: primary
 10. **2026-12-23 Pair-Split / Pair-Affine seed 2025 探索完成**：相对直接对照 Pair-R 同 seed，两臂两真实域 `E_q*`/`E_pose*` 均更高。Pair-Split LB/SL `E_q*` 2.868655° / 3.744501°，fail30 57 / 28；Pair-Affine LB/SL `E_q*` 3.003167° / 3.361731°，fail30 65 / 19。Affine 仅 SL fail30 24→19 且 `E_q*` 几乎不变。单 seed，状态均为 `negative`；不宣称显著、不锁定、不正式关闭。HIL 为开发域。当前方法线配方仍为 `zznet_v2`。
 11. **2026-12-24 MiDGeom-Edge / MiDGeom-PairResidual seed 2025 探索完成**：相对直接对照 MiDGeom-H 同 seed，两臂两真实域 `E_q*`/`E_pose*` 均更高。Edge LB/SL `E_q*` 2.873176° / 3.433747°，fail30 55 / 24；PairResidual LB/SL `E_q*` 2.763739° / 3.496120°，fail30 50 / 24。单 seed，状态均为 `negative`；不宣称显著、不锁定、不正式关闭。HIL 为开发域。当前方法线配方仍为 `zznet_v2`。
 12. **2026-12-24 MiDGeom-PairGeometry / Pair-PairGeometry seed 2025 探索完成**：PairGeometry 相对直接对照 H，两真实域 `E_q*`/`E_pose*`/fail30 均更高（LB 2.759057° / 0.06903 / 52，SL 3.439015° / 0.07739 / 25），仅 SL `E_t*` 略低，状态 `mixed`。Pair-PairGeometry 相对直接对照 Pair-T：LB 全指标更好（`E_q*` 2.674912°、fail30 40），SL `E_q*` 3.512679° 略高于 3.505546° 但 `E_t*`/`E_pose*`/fail30 更好；相对 Pair-R / H，LB `E_q*` 与 fail30 更好、SL 退化，状态 `mixed`。单 seed，不宣称显著、不锁定、不正式关闭。HIL 为开发域。当前方法线配方仍为 `zznet_v2`。
+13. **2026-12-25 MiDGeom-RotationProjection / Pair-Direction seed 2025 探索完成**：RotationProjection 相对直接对照 H，SL `E_q*` 3.239164° 略低（−0.021859°），但 SL `E_t*`/`E_pose*`/fail30 更差，LB `E_q*`/`E_t*`/`E_pose*` 更差、fail30 50→48，状态 `mixed`。Pair-Direction 相对直接对照 Pair-R，两真实域 `E_q*`/`E_t*`/`E_pose*`/fail30 均更差（LB 3.017968° / 0.07130 / 67，SL 3.601000° / 0.08232 / 28），状态 `negative`。单 seed，不宣称显著、不锁定、不正式关闭。HIL 为开发域。当前方法线配方仍为 `zznet_v2`。
 
 ## 冻结基线（3-seed reproduction）
 
@@ -343,6 +348,26 @@ evidence_level: primary
 - 成本（Pair-PairGeometry `cost.json`）：推理 Params 22,845,579（backbone 21,674,496 + head 1,171,083，训练专用 1,200,924）；训练 Params 24,046,503；FLOPs 48,185,985,024；latency `missing`（`latency_measured false`）；训练峰值显存 `missing`。
 - 判读：seed 2025 单模型探索。实验一相对直接对照 H 两真实域 `E_q*`/`E_pose*`/fail30 均更高，仅 SL `E_t*` 略低，状态 `mixed`。实验二相对 Pair-T / Pair-R / H 跨域与终点方向不一致，状态 `mixed`。未做配对 bootstrap / 多 seed。不宣称显著、跨域共同收益或 novelty；不锁定、不正式关闭。HIL 为开发域。当前方法线配方仍为 `zznet_v2`。
 
+## 2026-12-25 MiDGeom-RotationProjection / Pair-Direction（seed 2025）
+
+配置：`configs/active/zznet-S-midgeom-rotation-projection.yaml`（MiDGeom-RotationProjection：H + 训练期主热图残差旋转投影项 `ROTATION_PROJECTION_ENABLE`；推理仍为 Backbone + 原热图头）与 `configs/active/zznet-S-pair-direction.yaml`（Pair-Direction：Pair-R + 训练期身份向量方向监督 `R_DIRECTION_ENABLE`；推理仍为 Backbone + Pair-R 头）。实验一直接对照 MiDGeom-H seed 2025；次对照同 seed MidGeom-B / `zznet_v2`。实验二直接对照 Pair-R seed 2025；次对照同 seed D2-B 与 MiDGeom-H。Pair-R seed 2025 曾在 epoch 22 中断后续训，比较时作为历史限制，不修改旧记录。记录：`experiments/baseline_s/zznet-S_baseline_v2_midgeom_rotation_projection_261224_seed2025/`、`experiments/baseline_s/zznet-S_baseline_v3_pair_direction_261224_seed2025/`。RotationProjection 训练 20:06:15–03:02:16（GPU0），03:03:00–03:12:17 三域全量测试。Pair-Direction 训练 20:06:16–02:20:26（GPU1），02:21:00–02:35:43 三域全量测试。两者均为 `model_final.pth.tar`，Protocol A + strict spnv3，reject 0。
+
+| 臂（seed 2025） | lightbox `E_q*` / `E_t*` / `E_pose*` / fail30 | sunlamp `E_q*` / `E_t*` / `E_pose*` / fail30 | synthetic `E_q*` / `E_t*` / `E_pose*` / fail30 |
+| --- | --- | --- | --- |
+| H（实验一直接对照） | 2.739549° / 0.01530 / 0.06312 / 0.742% (50) | 3.261023° / 0.01791 / 0.07482 / 0.681% (19) | 0.596417° / 0.00393 / 0.01434 / 0.042% (5) |
+| **MiDGeom-RotationProjection** | **2.769201° / 0.01611 / 0.06444 / 0.712% (48)** | **3.239164° / 0.02168 / 0.07821 / 0.717% (20)** | **0.602275° / 0.00409 / 0.01460 / 0.050% (6)** |
+| B camera（同 seed 次对照） | 2.723277° / 0.01594 / 0.06347 / 0.772% (52) | 3.483873° / 0.01761 / 0.07842 / 0.932% (26) | 0.585053° / 0.00383 / 0.01404 / 0.033% (4) |
+| Pair-R（实验二直接对照） | 2.684621° / 0.01582 / 0.06267 / 0.757% (51) | 3.352699° / 0.01713 / 0.07564 / 0.860% (24) | 0.597300° / 0.00396 / 0.01439 / 0.033% (4) |
+| **Pair-Direction** | **3.017968° / 0.01863 / 0.07130 / 0.994% (67)** | **3.601000° / 0.01947 / 0.08232 / 1.003% (28)** | **0.611499° / 0.00410 / 0.01477 / 0.042% (5)** |
+| D2-B（同 seed 次对照） | 2.882204° / 0.01541 / 0.06571 / 0.772% (52) | 3.441076° / 0.01803 / 0.07809 / 0.824% (23) | 0.622636° / 0.00405 / 0.01492 / 0.033% (4) |
+
+- 覆盖：三域 n=6740 / 2791 / 11994，reject 0。RotationProjection raw `E_q` 2.77019° / 3.23925° / 0.60228°；Pair-Direction raw `E_q` 3.01887° / 3.60149° / 0.61150°。
+- RotationProjection 相对同 seed H：LB `E_q*` +0.029652°、SL −0.021859°、SY +0.005858°；LB `E_t*`/`E_pose*` 更高，fail30 LB 50→48、SL 19→20、SY 5→6；SL `E_t*` 0.01791→0.02168、`E_pose*` 0.07482→0.07821 更高。相对同 seed B：LB/SY `E_q*` +0.045924° / +0.017222°，SL −0.244709°。
+- Pair-Direction 相对同 seed Pair-R：LB `E_q*` +0.333347°、SL +0.248301°、SY +0.014199°；两真实域 `E_t*`/`E_pose*` 更高；fail30 LB 51→67、SL 24→28、SY 4→5。相对同 seed D2-B：LB/SL `E_q*` +0.135764° / +0.159924°，SY −0.011137°。相对同 seed H：三域 `E_q*` +0.278419° / +0.339977° / +0.015082°。
+- 成本（RotationProjection）：推理 Params 22,725,003（backbone 21,674,496 + head 1,050,507，训练专用 1,202,988）；训练 Params 23,927,991；FLOPs 48,070,150,144；lightbox REPORT_COST log latency 4.275 ms median / 4.340 ms P95（batch 1，1500 frames）；后续 sunlamp/synthetic 覆盖 `cost.json` 为 `latency_measured false`；训练峰值显存 `missing`。
+- 成本（Pair-Direction）：推理 Params 22,845,579（backbone 21,674,496 + head 1,171,083，训练专用 96）；训练 Params 22,845,675；FLOPs 48,185,985,024；lightbox REPORT_COST log latency 5.202 ms median / 9.460 ms P95（batch 1，1500 frames）；后续 sunlamp/synthetic 覆盖 `cost.json` 为 `latency_measured false`；训练峰值显存 `missing`。
+- 判读：seed 2025 单模型探索。实验一相对直接对照 H 跨域与终点方向不一致，状态 `mixed`。实验二相对直接对照 Pair-R 两真实域全指标退化，状态 `negative`。未做配对 bootstrap / 多 seed。不宣称显著、跨域共同收益或 novelty；不锁定、不正式关闭。HIL 为开发域。当前方法线配方仍为 `zznet_v2`。
+
 ## 关键风险与证据边界
 
 0. **`zznet_v2`（MidGeom-B）证据边界**：Lightbox 三 seed 均改善；Sunlamp 相对 v1.9 均值仅 −0.021°、逐 seed 方向不一致（+0.043/+0.034/−0.140°）、`E_pose*` 均值 0.07800 vs 0.07721 略高；synthetic 0.5969° vs v1.9 0.6069° 逐 seed 混合（−0.038/−0.005/+0.013）；未做 paired bootstrap / 5-seed 扩展；不宣称两域稳定共同改善。
@@ -352,6 +377,7 @@ evidence_level: primary
 0e. **Pair-Split / Pair-Affine（v3）边界**：仅 seed 2025。两臂相对直接对照 Pair-R 两真实域 `E_q*`/`E_pose*` 均更高；Pair-Affine 仅 SL fail30 24→19 且 SL `E_q*` 几乎不变。lightbox REPORT_COST 测到 latency，但后续测试覆盖 `cost.json` 为 `latency_measured false`。无配对 bootstrap、无消融，不能把差值单独归因于独立身份解码或仿射身份场。HIL 为开发域。单 seed `negative`，不正式关闭。
 0f. **MiDGeom-Edge / MiDGeom-PairResidual（v2）边界**：仅 seed 2025。两臂相对直接对照 H 两真实域 `E_q*`/`E_pose*` 均更高；Edge 仅 SL `E_q*` 低于同 seed B。Edge latency `missing`；PairResidual lightbox REPORT_COST 测到 latency，但后续测试覆盖 `cost.json` 为 `latency_measured false`。无配对 bootstrap、无消融，不能把差值单独归因于边扩展方向支持或成对残差头。HIL 为开发域。单 seed `negative`，不正式关闭。
 0g. **MiDGeom-PairGeometry / Pair-PairGeometry 边界**：仅 seed 2025。PairGeometry 相对直接对照 H 两真实域 `E_q*`/`E_pose*`/fail30 均更高，仅 SL `E_t*` 略低。Pair-PairGeometry 相对 Pair-T 的 LB 改善不能单独写成跨域收益：SL `E_q*` 略高；相对 Pair-R / H 则 LB `E_q*`/fail30 更好、SL 退化。两臂 `cost.json` 均为 `latency_measured false`。Pair-R seed 2025 续训限制仍在。无配对 bootstrap、无消融，不能把差值单独归因于 28 通道点对几何监督。HIL 为开发域。单 seed `mixed`，不正式关闭。
+0h. **MiDGeom-RotationProjection / Pair-Direction 边界**：仅 seed 2025。RotationProjection 相对直接对照 H：SL `E_q*` 略低，但 SL `E_t*`/`E_pose*`/fail30 更差，LB `E_q*`/`E_t*`/`E_pose*` 更差、fail30 50→48；不能写成两域共同改善。Pair-Direction 相对直接对照 Pair-R 两真实域 `E_q*`/`E_t*`/`E_pose*`/fail30 均更差。两臂 lightbox REPORT_COST 测到 latency，但后续测试覆盖 `cost.json` 为 `latency_measured false`。Pair-R seed 2025 续训限制仍在。无配对 bootstrap、无消融，不能把差值单独归因于旋转投影项或身份向量方向监督。HIL 为开发域。单 seed `mixed` / `negative`，不正式关闭。
 1. **HIL 不是盲测**：Lightbox / Sunlamp 已被用于探针与 D2-B 触发确认，任何 HIL-informed 选择均属 target-domain development；HIL labels/images/statistics 从未进入训练。
 2. **GT RoI 不是全图评测**：`E_t*` 由 EPnP 从定位点解出，不是 crop 常数，但不是独立 full-image translation 指标；全图平移只在 Protocol C 评价。
 3. **均值由尾部撑起**：不能用去掉失败帧的方式倒推目标；`fail30` 是预登记严重失效事件。
@@ -379,6 +405,8 @@ evidence_level: primary
 - 2026-12-24 MiDGeom-PairResidual（`zznet-S_baseline_v2_midgeom_pair_residual_261223_seed2025`，seed 2025）训练与三域全量测试完成：LB/SL `E_q*` 2.763739° / 3.496120°、`E_pose*` 0.06594 / 0.08130、fail30 50 / 24，reject 0。相对直接对照 H 两真实域 `E_q*`/`E_pose*` 均更高，状态 `negative`。单 seed 探索，不自动补 seed、不做消融、不锁定、不关闭。是否暂停该方向待用户确认。
 - 2026-12-24 MiDGeom-PairGeometry（`zznet-S_baseline_v2_midgeom_pair_geometry_261224_seed2025`，seed 2025）训练与三域全量测试完成：LB/SL `E_q*` 2.759057° / 3.439015°、`E_pose*` 0.06903 / 0.07739、fail30 52 / 25，reject 0。相对直接对照 H 两真实域 `E_q*`/`E_pose*`/fail30 均更高，仅 SL `E_t*` 略低，状态 `mixed`。单 seed 探索，不自动补 seed、不做消融、不锁定、不关闭。是否暂停该方向待用户确认。
 - 2026-12-24 Pair-PairGeometry（`zznet-S_baseline_v3_pair_pair_geometry_261224_seed2025`，seed 2025）训练与三域全量测试完成：LB/SL `E_q*` 2.674912° / 3.512679°、`E_pose*` 0.06340 / 0.07969、fail30 40 / 27，reject 0。相对直接对照 Pair-T，LB 全指标更好，SL `E_q*` 略高但 `E_t*`/`E_pose*`/fail30 更好；相对 Pair-R / H，LB `E_q*` 与 fail30 更好、SL 退化。状态 `mixed`。单 seed 探索，不自动补 seed、不做消融、不锁定、不关闭。是否暂停该方向待用户确认。
+- 2026-12-25 MiDGeom-RotationProjection（`zznet-S_baseline_v2_midgeom_rotation_projection_261224_seed2025`，seed 2025）训练与三域全量测试完成：LB/SL `E_q*` 2.769201° / 3.239164°、`E_pose*` 0.06444 / 0.07821、fail30 48 / 20，reject 0。相对直接对照 H，SL `E_q*` 略低，但 SL `E_t*`/`E_pose*`/fail30 更差，LB `E_q*`/`E_t*`/`E_pose*` 更差、fail30 50→48。状态 `mixed`。单 seed 探索，不自动补 seed、不做消融、不锁定、不关闭。是否暂停该方向待用户确认。
+- 2026-12-25 Pair-Direction（`zznet-S_baseline_v3_pair_direction_261224_seed2025`，seed 2025）训练与三域全量测试完成：LB/SL `E_q*` 3.017968° / 3.601000°、`E_pose*` 0.07130 / 0.08232、fail30 67 / 28，reject 0。相对直接对照 Pair-R 两真实域 `E_q*`/`E_t*`/`E_pose*`/fail30 均更差，状态 `negative`。单 seed 探索，不自动补 seed、不做消融、不锁定、不关闭。是否暂停该方向待用户确认。
 - 若锁定，是否按协议进入 Stage 5（主表、ablation、efficiency、rescued/new failure、hard cases、negative results）；
 - 是否正式关闭/重开某些 `negative` / `paused` 方向（C1/C2、N2、N3、K1、attw、FG_LOCK、keypoints 路线等）；
 - Stage 6（Protocol B/C、SHIRT、第二目标）与论文投稿路线选择。

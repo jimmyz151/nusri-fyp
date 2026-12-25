@@ -16,7 +16,7 @@ from .ROISPEEDPLUSDataset import ROISPEEDPLUSDataset
 from .transforms        import *
 from .target_generators import (
     HeatmapGenerator, DirectionGenerator, PairGeometryDirectionGenerator,
-    DenseTargetGenerator)
+    PairDirectionGenerator, DenseTargetGenerator)
 from utils.utils        import load_tango_3d_keypoints
 
 def _seed_worker(worker_id):
@@ -64,6 +64,13 @@ def build_dataset(cfg, split='train', load_labels=True):
                             keypoints_3d,
                             frame=str(cfg.MIDDLE_SUPERVISION.DIRECTION_FRAME))
                 g = direction_generator
+            elif h == 'pair_direction':
+                if not bool(getattr(cfg.MODEL.HEAD, 'R_DIRECTION_ENABLE', False)):
+                    raise ValueError(
+                        'pair_direction supervision requires '
+                        'MODEL.HEAD.R_DIRECTION_ENABLE True')
+                keypoints_3d = load_tango_3d_keypoints(cfg.DATASET.KEYPOINTS)
+                g = PairDirectionGenerator(keypoints_3d, frame='camera')
             elif h == 'dense':
                 if cfg.MODE != 'dense':
                     raise ValueError("head 'dense' requires MODE=dense")
@@ -74,7 +81,8 @@ def build_dataset(cfg, split='train', load_labels=True):
             else:
                 raise ValueError(
                     f'{h} supervision needs a registered data adapter; only the '
-                    'heatmap / heatmap_ds / geom_dir / dense targets exist in this tree')
+                    'heatmap / heatmap_ds / geom_dir / pair_direction / dense '
+                    'targets exist in this tree')
 
             target_generators.append(g)
     else:

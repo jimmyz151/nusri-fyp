@@ -120,7 +120,11 @@ evidence_level: hypothesis
 - 从逐帧结果按域和唯一 `filename` 配对 D2-B 同 seed，检查缺失与重复；使用 `heat_eR` 的度数，避免对 raw 重复转弧度；分别列出救回、新增和持续失败。用 `dark_error_px` 统计每帧超过 10 个输入 crop 像素的点数 0–11，按 `fail30` 分层。B、H 同 seed 仅作横向参考。
 - 真实域已接触，不能用来调权重、阈值或选 checkpoint。单 seed 只作探索，不宣称显著或首创；SHIRT 保持封存；HIL 为开发域，不写盲测。
 
-## 9. 拟执行命令（未执行）
+## 9. 2026-12-24 Pair-Direction（仅实现）
+
+> 直接对照 Pair-R。保持原始 Pair-R 表示与损失，只监督动态身份向量 `U` 的相机系点对方向。详见 [pair-direction.md](pair-direction.md)。未启动训练或测试。
+
+## 10. 拟执行命令（未执行）
 
 建议 GPU 1；以下命令均**未执行**。实际启动前必须按安全不变量获得用户确认并核对 `EXP_NAME`、配置、GPU 与命令。
 
