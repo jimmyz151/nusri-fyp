@@ -28,6 +28,13 @@ Multi-depth modes:
   F_l - F_(l-1); the resulting 12 maps go through the same independent
   projection modules as H before channel concatenation.
 
+MiDGeom-Structural keeps the same 12 independent projections and the single
+shared 44-channel decoder.  The position path decodes raw Z; the direction
+path decodes a parameter-free multi-depth local self-similarity map R(Z)
+(two 16-channel groups per depth, per-depth spatial centering, L2
+normalisation, radii 1/2 x 8 reflection-padded offsets, channel order
+depth -> group -> radius -> direction).  No parameters are added.
+
 PairGeometry keeps the H decoder and 12 independent projections, and only
 changes the final linear output from 44 channels to 28 channels
 [position 7, x 7, y 7, z 7].  ``dataset.num_keypoints`` stays 11; the head
@@ -59,6 +66,74 @@ PAIR_GEOMETRY_CHANNELS = 28
 # Per 11-channel group, copy randomly initialised H weights of these indices.
 PAIR_GEOMETRY_INIT_INDICES = (0, 1, 4, 5, 8, 9, 10)
 
+# MiDGeom-Structural: each depth's 32 channels are split into two 16-channel
+# groups.  Two local radii x eight offsets give 2*2*8 = 32 structural channels.
+STRUCTURAL_GROUPS = 2
+STRUCTURAL_GROUP_CHANNELS = 16
+STRUCTURAL_RADII = (1, 2)
+STRUCTURAL_PAD = 2
+
+
+def _structural_offsets(radius):
+    """Fixed offset order: (-r,-r), (-r,0), (-r,+r), (0,-r), (0,+r), (+r,-r), (+r,0), (+r,+r)."""
+    r = int(radius)
+    return ((-r, -r), (-r, 0), (-r, r),
+            (0, -r), (0, r),
+            (r, -r), (r, 0), (r, r))
+
+
+def _build_structural_features(z):
+    """Build parameter-free local self-similarity features from projected maps.
+
+    Input  ``z``: [B, 12*32, H, W] = concatenated independent depth projections.
+    Split : [B, depth, group(2), group_channels(16), H, W].
+    Steps : per (sample, depth, group, channel) spatial centering, L2
+            normalisation over the 16 group channels, cosine similarity to the
+            eight neighbours at radii r=1 and r=2 with reflection padding.
+    Output: [B, 12*32, H, W] channel order depth -> group -> radius -> direction.
+    Computed in FP32 with autocast disabled; gradients are preserved.
+    """
+    if z.ndim != 4:
+        raise ValueError('structural input must be [B, C, H, W]')
+    b, c, h, w = z.shape
+    expected = (MULTI_PROJECTION_DEPTH * STRUCTURAL_GROUPS
+                * STRUCTURAL_GROUP_CHANNELS)
+    if c != expected:
+        raise ValueError(
+            f'structural input expects {expected} channels, got {c}')
+    if h <= STRUCTURAL_PAD or w <= STRUCTURAL_PAD:
+        raise ValueError('structural input H and W must exceed padding 2')
+
+    device_type = z.device.type
+    with torch.amp.autocast(device_type=device_type, enabled=False):
+        x = z.float()
+        x = x.reshape(
+            b, MULTI_PROJECTION_DEPTH, STRUCTURAL_GROUPS,
+            STRUCTURAL_GROUP_CHANNELS, h, w)
+        # 1. spatial centering (per sample/depth/group/channel, never across them)
+        centered = x - x.mean(dim=(-2, -1), keepdim=True)
+        # 2. L2 normalisation along the 16-channel axis of each group
+        normalized = F.normalize(centered, p=2, dim=3, eps=1e-6)
+        q = normalized.reshape(b, c, h, w)
+        # 3. local self-similarity with reflection padding (no circular wrap)
+        q_pad = F.pad(q, (STRUCTURAL_PAD, STRUCTURAL_PAD,
+                          STRUCTURAL_PAD, STRUCTURAL_PAD), mode='reflect')
+        radius_maps = []
+        for radius in STRUCTURAL_RADII:
+            offset_maps = []
+            for dy, dx in _structural_offsets(radius):
+                y0 = STRUCTURAL_PAD + dy
+                x0 = STRUCTURAL_PAD + dx
+                shifted = q_pad[:, :, y0:y0 + h, x0:x0 + w]
+                sim = (q * shifted).reshape(
+                    b, MULTI_PROJECTION_DEPTH, STRUCTURAL_GROUPS,
+                    STRUCTURAL_GROUP_CHANNELS, h, w).sum(dim=3)
+                offset_maps.append(sim)
+            radius_maps.append(torch.stack(offset_maps, dim=3))
+        # [B, depth, group, radius, direction, H, W] -> [B, 384, H, W]
+        structural = torch.stack(radius_maps, dim=3).reshape(b, c, h, w)
+    return structural
+
 
 class DepthProjection(nn.Module):
     """Independent per-depth projection: LayerNorm(no affine) -> 1x1 Conv -> GELU."""
@@ -83,11 +158,12 @@ class GeomDirectionHead(nn.Module):
                  block_index=9, feature_index=1,
                  loss_name='geom_dir_mse', supervision_mode='single',
                  block_indices=None, seed=0, loss_kwargs=None,
-                 pair_geometry=False):
+                 pair_geometry=False, structural_direction=False):
         super(GeomDirectionHead, self).__init__()
 
         self.num_keypoints = int(num_keypoints)
         self.pair_geometry = bool(pair_geometry)
+        self.structural_direction = bool(structural_direction)
         if self.pair_geometry:
             if self.num_keypoints != 11:
                 raise ValueError(
@@ -99,6 +175,17 @@ class GeomDirectionHead(nn.Module):
             self.num_geometry_units = PAIR_GEOMETRY_UNITS
         else:
             self.num_geometry_units = self.num_keypoints
+        if self.structural_direction:
+            if self.pair_geometry:
+                raise ValueError(
+                    'Structural direction cannot be stacked with PairGeometry')
+            if str(supervision_mode) != 'multi_layer_projection':
+                raise ValueError(
+                    'Structural direction requires '
+                    "supervision_mode 'multi_layer_projection'")
+            if str(loss_name) != 'geom_dir_mse':
+                raise ValueError(
+                    'Structural direction requires loss_name geom_dir_mse')
         # Always construct the original 44-channel output first so the later
         # DepthProjection modules consume the same RNG stream as MiDGeom-H.
         self.out_channels = 4 * self.num_keypoints
@@ -346,6 +433,14 @@ class GeomDirectionHead(nn.Module):
         if self.supervision_mode == 'multi_layer_projection':
             layer_features = self._layer_features(features)
             x = self._project_concat(layer_features)
+            if self.structural_direction:
+                # MiDGeom-Structural: shared decoder sees raw Z for position
+                # and structural R for direction; direction path adds no Z.
+                r = _build_structural_features(x)
+                k = self.num_keypoints
+                pred_position = self._decode_map(x)[:, :k]
+                pred_direction = self._decode_map(r)[:, k:4 * k]
+                return torch.cat([pred_position, pred_direction], dim=1)
         elif self.supervision_mode == 'mean_delta_projection':
             layer_features = self._layer_features(features)
             x = self._mean_delta_concat(layer_features)

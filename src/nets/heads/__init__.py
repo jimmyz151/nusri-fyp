@@ -27,6 +27,7 @@ import torch
 from .vitpose import ViTPoseHead
 from .vitpose_fuse import ViTPoseMDFuseHead, ViTPoseMSFuseHead, ViTPoseMSFuse2Head
 from .vitpose_pair_r import ViTPosePairRHead
+from .pair_transport import PairMidpointBranch
 from .vitpose_pair_residual import ViTPosePairResidualHead
 from .vitpose_pair_structured import ViTPosePairHead, PairSplitHead, PairAffineHead
 from .geom_direction import GeomDirectionHead
@@ -136,6 +137,14 @@ def make_heatmap_head(in_channels, cfg, index=0):
                 cfg.MODEL.HEAD, 'R_DYNAMIC_POSITION', False)),
             direction_enable=bool(getattr(
                 cfg.MODEL.HEAD, 'R_DIRECTION_ENABLE', False)),
+            transport_enable=bool(getattr(
+                cfg.MODEL.HEAD, 'R_TRANSPORT_ENABLE', False)),
+            transport_weight=float(getattr(
+                cfg.MODEL.HEAD, 'R_TRANSPORT_WEIGHT', 0.25)),
+            midpoint_weight=float(getattr(
+                cfg.MODEL.HEAD, 'R_MIDPOINT_WEIGHT', 0.10)),
+            midpoint_sigma=float(getattr(
+                cfg.MODEL.HEAD, 'R_MIDPOINT_SIGMA', 1.0)),
             **_head_kwargs(cfg))
     if bool(getattr(cfg.MODEL.HEAD, 'PAIR_RESIDUAL', False)):
         if cfg.MODE != 'research':
@@ -245,6 +254,14 @@ def make_geom_dir_head(in_channels, cfg, index=0):
             f"unknown MIDDLE_SUPERVISION.DIRECTION_LOSS: {direction_loss!r}")
     supervision_mode = str(getattr(cfg.MIDDLE_SUPERVISION, 'MODE', 'single'))
     block_indices = list(getattr(cfg.MIDDLE_SUPERVISION, 'BLOCK_INDICES', []))
+    structural_direction = bool(getattr(
+        cfg.MIDDLE_SUPERVISION, 'STRUCTURAL_DIRECTION', False))
+    if (structural_direction
+            and (direction_loss != 'gaussian_target'
+                 or supervision_mode != 'multi_layer_projection')):
+        raise ValueError(
+            'STRUCTURAL_DIRECTION requires multi_layer_projection with '
+            "DIRECTION_LOSS 'gaussian_target'")
     loss_kwargs = None
     if direction_loss == 'edge_extended':
         # Edge-extended targets reuse the main-task UDP mapping and sigma.
@@ -268,7 +285,8 @@ def make_geom_dir_head(in_channels, cfg, index=0):
             block_indices=block_indices,
             seed=int(cfg.SEED) if cfg.SEED is not None else 0,
             loss_kwargs=loss_kwargs,
-            pair_geometry=(direction_loss == 'pair_geometry'))
+            pair_geometry=(direction_loss == 'pair_geometry'),
+            structural_direction=structural_direction)
     finally:
         torch.random.set_rng_state(rng_state)
 
@@ -327,6 +345,7 @@ __all__ = [
     'ViTPoseMSFuseHead',
     'ViTPoseMSFuse2Head',
     'ViTPosePairRHead',
+    'PairMidpointBranch',
     'ViTPosePairResidualHead',
     'ViTPosePairHead',
     'PairSplitHead',

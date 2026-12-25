@@ -38,6 +38,8 @@
 | `zznet-S-pair-pair-geometry.yaml` | 阶段 4 **Pair-PairGeometry**：原始 Pair-R + 与实验一相同的 28 通道点对几何辅助监督；仅实现与无数据自检，未启动训练 |
 | `zznet-S-midgeom-rotation-projection.yaml` | 阶段 4 **MiDGeom-RotationProjection**：MiDGeom-H + 主热图残差旋转投影损失（`ROTATION_PROJECTION_ENABLE`）；仅实现与无数据自检，未启动训练 |
 | `zznet-S-pair-direction.yaml` | 阶段 4 **Pair-Direction**：原始 Pair-R + 动态身份向量点对方向监督（`R_DIRECTION_ENABLE`）；仅实现与无数据自检，未启动训练 |
+| `zznet-S-pair-transport.yaml` | 阶段 4 **Pair-Transport**：原始 Pair-R + 无序点对中点概率分布与双向空间证据传递（`R_TRANSPORT_ENABLE`）；新分支 2,064 参数保留在推理路径；仅实现与无数据自检，未启动训练 |
+| `zznet-S-midgeom-structural.yaml` | 阶段 4 **MiDGeom-Structural**：MiDGeom-H + 多深度局部自相似性结构方向监督（`STRUCTURAL_DIRECTION`）；位置路径保留原始 Z，方向路径只读无参数结构表示 R(Z)；仅实现与无数据自检，未启动训练 |
 
 ## archive/
 

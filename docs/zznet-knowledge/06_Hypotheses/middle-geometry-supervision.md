@@ -348,3 +348,14 @@ evidence_level: primary
 - 拟用 `EXP_NAME`：`zznet-S_baseline_v2_midgeom_rotation_projection_261224_seed2025`。
 - 工程自检：`src/tools/diagnostics/verify_midgeom_rotation_projection.py` 23/23 通过。
 - 未启动训练或测试；三域指标 `missing`。novelty `insufficient-search`。
+
+## 18. 2026-12-25 MiDGeom-Structural（仅实现）
+
+> 直接对照 MiDGeom-H。保留 H 全部 12 层独立投影与共享 44 通道解码器；位置路径只解码原始 `Z`，方向路径只解码无参数多深度局部自相似性 `R(Z)`。详见 [midgeom-structural.md](midgeom-structural.md)。
+
+- 配置：`configs/active/zznet-S-midgeom-structural.yaml`，相对 H 仅 `EXP_NAME` 与 `MIDDLE_SUPERVISION.STRUCTURAL_DIRECTION=True`。
+- 拟用 `EXP_NAME`：`zznet-S_baseline_v2_midgeom_structural_261225_seed2025`。当前无同名实验/权重目录。
+- 结构变换：`[B,384,28,28] → [B,12,2,16,28,28]`；逐样本/深度/组/通道空间中心化，组内 16 通道 L2 归一化，半径 1/2 × 8 偏移反射填充局部余弦相似性，输出 `[B,384,28,28]`，顺序 `depth → group → radius → direction`；FP32、显式关闭 autocast、保留梯度。
+- 工程自检：`src/tools/diagnostics/verify_midgeom_structural.py` 20/20 通过（`results/diagnostics/midgeom_structural_verify/summary.json`）。
+- 实测 Params：训练 23,927,991 / 推理 22,725,003；推理 FLOPs 48,070,150,144，与 H 相同；latency、训练峰值显存 `missing`。
+- 未启动训练或测试；三域指标 `missing`。novelty `insufficient-search`；自相似性不等同完全光照不变。

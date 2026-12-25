@@ -28,9 +28,23 @@ Linear(768 -> 128) 98,432 + Linear(128 -> 128) 16,512 + Conv1x1(128 -> 32,
 bias=False) 4,096 = 120,576.  Pair-S adds Linear(128 -> 128) 16,512 +
 Conv1x1(128 -> 32, bias=False) 4,096 = 20,608.
 
+Pair-Transport (`R_TRANSPORT_ENABLE`) keeps every original Pair-R module and
+only adds an unordered-pair midpoint branch and spatial evidence transport on
+the shared position map:
+
+    q = p_i + p_j                       (continuous heatmap coords, 223x223)
+    C = spatial softmax of logits      (1x1 Conv 128->16 + PixelShuffle(2))
+    M(x) = sum_y C(x + y) * relu(S0)(y) (FFT 2-D cross-correlation, FP32)
+    S = S0 + relu(alpha * M - relu(S0))
+
+The identity branch D, P, U and attachment maps A are untouched.  Training
+adds L_mid = KL(C_gt || C); L_pair explicitly supervises the original S0 while
+L_main uses the fused S.  Training-only targets stay in the loss path.
+
 Training adds L_total = L_main + R_PAIR_WEIGHT * L_pair +
-R_ASSIGN_WEIGHT * L_assign.  L_main is the original LossHeatmapMSE on all 11
-channels.  Inference returns the reconstructed 11-channel heatmap tensor; the
+R_ASSIGN_WEIGHT * L_assign (plus R_MIDPOINT_WEIGHT * L_mid under
+Pair-Transport).  L_main is the original LossHeatmapMSE on all 11 channels.
+Inference returns the reconstructed 11-channel heatmap tensor; the
 training-only targets (heatmap, keypoints) are read only in the loss path.
 '''
 
@@ -45,6 +59,14 @@ import torch.nn as nn
 import torch.nn.functional as F
 
 from .vitpose import ViTPoseHead
+from .pair_transport import (
+    PairMidpointBranch,
+    build_midpoint_probability_target,
+    evidence_transport,
+    fuse_evidence_transport,
+    midpoint_kl_loss,
+    pair_midpoint_coordinates,
+)
 
 # Fixed Tango3Dpoints.T zero-based body pairs and attachments (11 unique ids).
 PAIR_I = (0, 1, 4, 5)
@@ -105,7 +127,9 @@ class ViTPosePairRHead(ViTPoseHead):
                  target_key='heatmap', loss_name='mse', loss_tag='hmap',
                  loss_kwargs=None,                  pair_weight=0.10, assign_weight=0.25,
                  context_dim=R_CONTEXT_DIM, dynamic_position=False,
-                 direction_enable=False):
+                 direction_enable=False, transport_enable=False,
+                 transport_weight=0.25, midpoint_weight=0.10,
+                 midpoint_sigma=1.0):
         if loss_name != 'mse':
             raise ValueError("R head keeps the original 'mse' main loss")
         if int(num_keypoints) != 11 or int(in_channels) != 384 \
@@ -116,11 +140,26 @@ class ViTPosePairRHead(ViTPoseHead):
             raise ValueError(f'R context dimension is fixed to {R_CONTEXT_DIM}')
         if loss_kwargs:
             raise ValueError('R head keeps unweighted LossHeatmapMSE (no point_weights)')
+        if not isinstance(transport_enable, bool):
+            raise ValueError('transport_enable must be boolean')
         for value, name in ((pair_weight, 'pair_weight'),
-                            (assign_weight, 'assign_weight')):
+                            (assign_weight, 'assign_weight'),
+                            (transport_weight, 'transport_weight'),
+                            (midpoint_weight, 'midpoint_weight')):
             if isinstance(value, bool) or not isinstance(value, (int, float)) \
                     or not math.isfinite(float(value)) or float(value) < 0.0:
                 raise ValueError(f'{name} must be finite and nonnegative')
+        if isinstance(midpoint_sigma, bool) \
+                or not isinstance(midpoint_sigma, (int, float)) \
+                or not math.isfinite(float(midpoint_sigma)) \
+                or float(midpoint_sigma) <= 0.0:
+            raise ValueError('midpoint_sigma must be finite and positive')
+        if transport_enable and dynamic_position:
+            raise ValueError(
+                'Pair-Transport cannot be stacked with R_DYNAMIC_POSITION')
+        if transport_enable and direction_enable:
+            raise ValueError(
+                'Pair-Transport cannot be stacked with R_DIRECTION_ENABLE')
 
         # Original deconv/LayerNorm/GELU/1x1 Conv and ViTPose init happen here.
         super(ViTPosePairRHead, self).__init__(
@@ -136,6 +175,10 @@ class ViTPosePairRHead(ViTPoseHead):
         self.num_keypoints_r = int(num_keypoints)
         self.dynamic_position = bool(dynamic_position)
         self.direction_enable = bool(direction_enable)
+        self.transport_enable = bool(transport_enable)
+        self.transport_weight = float(transport_weight)
+        self.midpoint_weight = float(midpoint_weight)
+        self.midpoint_sigma = float(midpoint_sigma)
 
         # Construct and initialize new layers after the original modules and
         # restore the CPU RNG state so the common/backbone/data stream is not
@@ -170,6 +213,13 @@ class ViTPosePairRHead(ViTPoseHead):
                 nn.init.zeros_(self.position_fc.weight)
                 nn.init.zeros_(self.position_fc.bias)
                 nn.init.xavier_uniform_(self.position_proj.weight)
+
+            if self.transport_enable:
+                # Created after every original Pair-R module and inside the
+                # same RNG guard so common modules and data streams stay fixed.
+                self.midpoint_branch = PairMidpointBranch(int(mid_channels))
+            else:
+                self.midpoint_branch = None
         finally:
             torch.random.set_rng_state(rng_state)
 
@@ -233,6 +283,26 @@ class ViTPosePairRHead(ViTPoseHead):
                 Z_S32 = None
                 delta_S = None
                 S32 = S0_32
+
+            if self.transport_enable:
+                # Unordered-pair midpoint distribution over q = p_i + p_j in
+                # the 223x223 doubled coordinate grid; spatial LogSoftmax is
+                # independent for every sample and pair.  Conv/PixelShuffle
+                # also run in FP32 inside this autocast-disabled block.
+                midpoint_logits = self.midpoint_branch(F32)
+                logits32 = midpoint_logits.float()
+                logC = F.log_softmax(
+                    logits32.flatten(2), dim=-1).reshape_as(logits32)
+                C = torch.exp(logC)
+                M = evidence_transport(C, S0_32)
+                S32, delta_transport = fuse_evidence_transport(
+                    S0_32, M, self.transport_weight)
+            else:
+                logits32 = None
+                logC = None
+                C = None
+                M = None
+                delta_transport = None
             H = reconstruct_heatmaps(S32, P, A32)
 
         parts = {
@@ -244,6 +314,12 @@ class ViTPosePairRHead(ViTPoseHead):
             parts['U_S'] = U_S
             parts['Z_S'] = Z_S32
             parts['delta_S'] = delta_S
+        if self.transport_enable:
+            parts['mid_logits'] = logits32
+            parts['logC'] = logC
+            parts['C'] = C
+            parts['M'] = M
+            parts['transport_delta'] = delta_transport
         return parts
 
     def decode(self, features):
@@ -306,8 +382,10 @@ class ViTPosePairRHead(ViTPoseHead):
 
         # Shared-position regression with spatial-sum / pair-mean / batch-mean;
         # keeps one- or two-out-of-frame tails.  Pair-S uses the updated S
-        # (S0 + delta_S); R keeps S = S0.
-        l_pair = (parts['S'] - T).square().sum(dim=(2, 3)).mean()
+        # (S0 + delta_S); historical R keeps S = S0; Pair-Transport explicitly
+        # supervises the original S0 rather than the transported S.
+        pair_source = parts['S0'] if self.transport_enable else parts['S']
+        l_pair = (pair_source - T).square().sum(dim=(2, 3)).mean()
 
         # Stable T-weighted soft-label BCEWithLogits form (avoid dividing by
         # tiny per-pixel T):
@@ -323,8 +401,28 @@ class ViTPosePairRHead(ViTPoseHead):
         per_image = (ell * valid_f).sum(dim=1) / torch.clamp(valid_count, min=1.0)
         l_assign = per_image.mean()                         # differentiably 0 if empty
 
-        total = (l_main + self.pair_weight * l_pair
-                 + self.assign_weight * l_assign)
+        if self.transport_enable:
+            if tuple(G.shape[-2:]) != (112, 112):
+                raise ValueError(
+                    'Pair-Transport expects 112x112 heatmap targets, got '
+                    f'{tuple(G.shape[-2:])}')
+            # Continuous UDP endpoint coords -> q = p_i + p_j -> 223x223 C_gt.
+            q_gt, _ = pair_midpoint_coordinates(
+                p, self.i_idx, self.j_idx,
+                input_size=(448.0, 448.0), heatmap_size=(112.0, 112.0),
+                udp=True, reflect=False)
+            C_gt = build_midpoint_probability_target(
+                q_gt, valid, sigma=self.midpoint_sigma)
+            l_mid, mid_valid_count = midpoint_kl_loss(
+                parts['logC'], C_gt, valid)
+            total = (l_main + self.pair_weight * l_pair
+                     + self.assign_weight * l_assign
+                     + self.midpoint_weight * l_mid)
+        else:
+            l_mid = None
+            mid_valid_count = None
+            total = (l_main + self.pair_weight * l_pair
+                     + self.assign_weight * l_assign)
 
         # Detached diagnostics only; no graph is kept across batches.
         with torch.no_grad():
@@ -362,6 +460,17 @@ class ViTPosePairRHead(ViTPoseHead):
             terms['s_base_rms'] = s_base_rms.detach()
             terms['s_delta_rms'] = s_delta_rms.detach()
             terms['s_delta_over_base'] = s_delta_over_base.detach()
+        if self.transport_enable:
+            with torch.no_grad():
+                delta_rms = parts['transport_delta'].square().mean().sqrt()
+                source_rms = F.relu(parts['S0']).square().mean().sqrt()
+                transport_valid_pairs = mid_valid_count.float().mean()
+            terms['r_midpoint'] = l_mid.detach()
+            terms['r_midpoint_weighted'] = (
+                self.midpoint_weight * l_mid).detach()
+            terms['r_transport_delta_rms'] = delta_rms.detach()
+            terms['r_transport_source_rms'] = source_rms.detach()
+            terms['r_transport_valid_pairs'] = transport_valid_pairs.detach()
         self.last_loss_terms = None
         return total, terms
 

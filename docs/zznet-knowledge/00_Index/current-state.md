@@ -42,6 +42,10 @@ sources:
   - results/tables/baseline_s/zznet-S_baseline_v2_midgeom_rotation_projection_261224_seed2025/
   - experiments/baseline_s/zznet-S_baseline_v3_pair_direction_261224_seed2025/metrics.csv
   - results/tables/baseline_s/zznet-S_baseline_v3_pair_direction_261224_seed2025/
+  - experiments/baseline_s/zznet-S_baseline_v2_midgeom_structural_261225_seed2025/metrics.csv
+  - results/tables/baseline_s/zznet-S_baseline_v2_midgeom_structural_261225_seed2025/
+  - experiments/baseline_s/zznet-S_baseline_v3_pair_transport_261225_seed2025/metrics.csv
+  - results/tables/baseline_s/zznet-S_baseline_v3_pair_transport_261225_seed2025/
 related:
   - 00_Index/project-overview.md
   - 05_Experiments/baseline-s.md
@@ -69,6 +73,7 @@ evidence_level: primary
 11. **2026-12-24 MiDGeom-Edge / MiDGeom-PairResidual seed 2025 探索完成**：相对直接对照 MiDGeom-H 同 seed，两臂两真实域 `E_q*`/`E_pose*` 均更高。Edge LB/SL `E_q*` 2.873176° / 3.433747°，fail30 55 / 24；PairResidual LB/SL `E_q*` 2.763739° / 3.496120°，fail30 50 / 24。单 seed，状态均为 `negative`；不宣称显著、不锁定、不正式关闭。HIL 为开发域。当前方法线配方仍为 `zznet_v2`。
 12. **2026-12-24 MiDGeom-PairGeometry / Pair-PairGeometry seed 2025 探索完成**：PairGeometry 相对直接对照 H，两真实域 `E_q*`/`E_pose*`/fail30 均更高（LB 2.759057° / 0.06903 / 52，SL 3.439015° / 0.07739 / 25），仅 SL `E_t*` 略低，状态 `mixed`。Pair-PairGeometry 相对直接对照 Pair-T：LB 全指标更好（`E_q*` 2.674912°、fail30 40），SL `E_q*` 3.512679° 略高于 3.505546° 但 `E_t*`/`E_pose*`/fail30 更好；相对 Pair-R / H，LB `E_q*` 与 fail30 更好、SL 退化，状态 `mixed`。单 seed，不宣称显著、不锁定、不正式关闭。HIL 为开发域。当前方法线配方仍为 `zznet_v2`。
 13. **2026-12-25 MiDGeom-RotationProjection / Pair-Direction seed 2025 探索完成**：RotationProjection 相对直接对照 H，SL `E_q*` 3.239164° 略低（−0.021859°），但 SL `E_t*`/`E_pose*`/fail30 更差，LB `E_q*`/`E_t*`/`E_pose*` 更差、fail30 50→48，状态 `mixed`。Pair-Direction 相对直接对照 Pair-R，两真实域 `E_q*`/`E_t*`/`E_pose*`/fail30 均更差（LB 3.017968° / 0.07130 / 67，SL 3.601000° / 0.08232 / 28），状态 `negative`。单 seed，不宣称显著、不锁定、不正式关闭。HIL 为开发域。当前方法线配方仍为 `zznet_v2`。
+14. **2026-12-25 MiDGeom-Structural / Pair-Transport seed 2025 探索完成**：Structural 相对直接对照 H，两真实域 `E_q*`/`E_t*`/`E_pose*`/fail30 均更差（LB 2.792617° / 0.06611 / 51，SL 3.420081° / 0.08472 / 21），状态 `negative`。Pair-Transport 相对直接对照 Pair-R（Pair-R seed 2025 曾 epoch-22 续训）：LB 全指标更差（`E_q*` 2.705391° / `E_pose*` 0.06546 / fail30 54），SL `E_q*` 3.263243° / `E_pose*` 0.07413 / fail30 23 略好（`E_t*` 0.01713→0.01718 略高），SY `E_q*` 0.580693° 但 fail30 4→5，状态 `mixed`。单 seed，不宣称显著、不锁定、不正式关闭。HIL 为开发域。当前方法线配方仍为 `zznet_v2`。
 
 ## 冻结基线（3-seed reproduction）
 

@@ -298,6 +298,10 @@ _C.MIDDLE_SUPERVISION.DIRECTION_FRAME = 'camera'            # 'fixed' = object-f
                                                             # 'camera' = GT camera-frame R_object_to_camera @ u_i (B/C);
                                                             # 'viewpoint' = Q @ R_object_to_camera @ u_i, Q maps the
                                                             # target-center viewing direction to +e_z (D/E)
+_C.MIDDLE_SUPERVISION.STRUCTURAL_DIRECTION = False         # MiDGeom-Structural: position path decodes raw Z, direction
+                                                            # path decodes parameter-free local self-similarity R(Z);
+                                                            # only research + ENABLE True + multi_layer_projection +
+                                                            # BLOCK_INDICES [0..11] + camera + gaussian_target
 _C.MIDDLE_SUPERVISION.DIRECTION_LOSS = 'gaussian_target'    # 'gaussian_target' = ||V - G*d||^2 (A/B/D/E);
                                                             # 'spatially_weighted' = G^2 ||V - d||^2 (C/E);
                                                             # 'gaussian_target_global' = H gaussian_target + 0.2 *
@@ -444,6 +448,10 @@ _C.MODEL.HEAD.R_CONTEXT_DIM = 32                            # R: per-pair contex
 _C.MODEL.HEAD.R_WITH_MIDGEOM_H = False                      # Pair-T / Pair-PairGeometry: allow original Pair-R + MiDGeom auxiliary; False keeps R isolated from middle supervision
 _C.MODEL.HEAD.R_DYNAMIC_POSITION = False                    # Pair-S: context-conditioned shared position S = S0 + delta_S; requires R_ENABLE; False keeps original R
 _C.MODEL.HEAD.R_DIRECTION_ENABLE = False                    # Pair-Direction: supervise original Pair-R identity vectors U with camera-frame pair directions; False keeps original R
+_C.MODEL.HEAD.R_TRANSPORT_ENABLE = False                    # Pair-Transport: unordered-pair midpoint distribution + bidirectional evidence transport on shared S0; requires R_ENABLE; False keeps original R
+_C.MODEL.HEAD.R_TRANSPORT_WEIGHT = 0.25                     # Pair-Transport: alpha in delta_S = relu(alpha*M - relu(S0)); finite nonnegative
+_C.MODEL.HEAD.R_MIDPOINT_WEIGHT = 0.10                      # Pair-Transport: weight of midpoint KL loss L_mid; finite nonnegative
+_C.MODEL.HEAD.R_MIDPOINT_SIGMA = 1.0                        # Pair-Transport: sigma_q of Gaussian C_gt over the 223x223 q grid; finite positive
 _C.MODEL.HEAD.PAIR_VARIANT = 'none'                         # Pair series identity predictor: 'none' (historical path), 'split' (independent identity decoder) or 'affine' (affine assignment); research only
 _C.MODEL.HEAD.PAIR_RESIDUAL = False                         # MiDGeom-PairResidual: keep H independent 11-channel heatmaps and add context-conditioned pairwise residual correction; False keeps the original ViTPose head
 _C.MODEL.HEAD.ROTATION_PROJECTION_ENABLE = False            # MiDGeom-RotationProjection: add GT-Jacobian rotation residual term on the main heatmap loss; False keeps original MSE
@@ -577,6 +585,21 @@ def update_config(cfg, args):
         raise ValueError('MODEL.HEAD.R_DYNAMIC_POSITION must be boolean')
     if not isinstance(getattr(rh, 'R_DIRECTION_ENABLE', False), bool):
         raise ValueError('MODEL.HEAD.R_DIRECTION_ENABLE must be boolean')
+    if not isinstance(getattr(rh, 'R_TRANSPORT_ENABLE', False), bool):
+        raise ValueError('MODEL.HEAD.R_TRANSPORT_ENABLE must be boolean')
+    for key in ('R_TRANSPORT_WEIGHT', 'R_MIDPOINT_WEIGHT'):
+        value = getattr(rh, key)
+        if isinstance(value, bool) or not isinstance(value, (int, float)) \
+                or not math.isfinite(float(value)) or float(value) < 0.0:
+            raise ValueError(
+                f'MODEL.HEAD.{key} must be a finite nonnegative number')
+    midpoint_sigma = getattr(rh, 'R_MIDPOINT_SIGMA', 1.0)
+    if isinstance(midpoint_sigma, bool) \
+            or not isinstance(midpoint_sigma, (int, float)) \
+            or not math.isfinite(float(midpoint_sigma)) \
+            or float(midpoint_sigma) <= 0.0:
+        raise ValueError(
+            'MODEL.HEAD.R_MIDPOINT_SIGMA must be a finite positive number')
     if not isinstance(getattr(rh, 'ROTATION_PROJECTION_ENABLE', False), bool):
         raise ValueError('MODEL.HEAD.ROTATION_PROJECTION_ENABLE must be boolean')
     rot_weight = getattr(rh, 'ROTATION_PROJECTION_WEIGHT', 1.0)
@@ -620,6 +643,28 @@ def update_config(cfg, args):
         raise ValueError(
             'MODEL.HEAD.R_DIRECTION_ENABLE (Pair-Direction) cannot be stacked '
             'with MODEL.HEAD.R_DYNAMIC_POSITION (Pair-S)')
+    transport = bool(getattr(rh, 'R_TRANSPORT_ENABLE', False))
+    if transport and not rh.R_ENABLE:
+        raise ValueError(
+            'MODEL.HEAD.R_TRANSPORT_ENABLE requires MODEL.HEAD.R_ENABLE True')
+    if transport and rh.R_DYNAMIC_POSITION:
+        raise ValueError(
+            'MODEL.HEAD.R_TRANSPORT_ENABLE (Pair-Transport) cannot be stacked '
+            'with MODEL.HEAD.R_DYNAMIC_POSITION (Pair-S)')
+    if transport and rh.R_WITH_MIDGEOM_H:
+        raise ValueError(
+            'MODEL.HEAD.R_TRANSPORT_ENABLE (Pair-Transport) cannot be stacked '
+            'with MODEL.HEAD.R_WITH_MIDGEOM_H (Pair-T)')
+    if transport and bool(getattr(rh, 'R_DIRECTION_ENABLE', False)):
+        raise ValueError(
+            'MODEL.HEAD.R_TRANSPORT_ENABLE (Pair-Transport) cannot be stacked '
+            'with MODEL.HEAD.R_DIRECTION_ENABLE (Pair-Direction)')
+    if transport and bool(getattr(rh, 'PAIR_RESIDUAL', False)):
+        raise ValueError(
+            'MODEL.HEAD.R_TRANSPORT_ENABLE cannot be stacked with PAIR_RESIDUAL')
+    if transport and str(getattr(rh, 'PAIR_VARIANT', 'none')) != 'none':
+        raise ValueError(
+            'MODEL.HEAD.R_TRANSPORT_ENABLE cannot be stacked with PAIR_VARIANT')
     if rh.R_ENABLE and bool(getattr(rh, 'PAIR_RESIDUAL', False)):
         raise ValueError('MODEL.HEAD.R_ENABLE cannot be stacked with PAIR_RESIDUAL')
     if rh.R_ENABLE:
@@ -1036,6 +1081,9 @@ def update_config(cfg, args):
             "'deepest_projection' or 'mean_delta_projection'")
     if not isinstance(ms.GRAD_PROJECTION, bool):
         raise ValueError('MIDDLE_SUPERVISION.GRAD_PROJECTION must be boolean')
+    if not isinstance(getattr(ms, 'STRUCTURAL_DIRECTION', False), bool):
+        raise ValueError(
+            'MIDDLE_SUPERVISION.STRUCTURAL_DIRECTION must be boolean')
     raw_indices = ms.BLOCK_INDICES
     if (not isinstance(raw_indices, (list, tuple))
             or any(isinstance(i, bool) or not isinstance(i, int) for i in raw_indices)
@@ -1234,6 +1282,112 @@ def update_config(cfg, args):
             raise ValueError(
                 'pair_geometry trains from the original pretrained backbone, '
                 'not a full-model checkpoint')
+    if bool(getattr(ms, 'STRUCTURAL_DIRECTION', False)):
+        # MiDGeom-Structural: direction path reads parameter-free local
+        # self-similarity R(Z) while position path keeps raw Z.  Allowed only
+        # on the original MiDGeom-H layout and isolated from other mechanisms.
+        if cfg.MODE != 'research':
+            raise ValueError(
+                'MIDDLE_SUPERVISION.STRUCTURAL_DIRECTION requires MODE research')
+        if not ms.ENABLE:
+            raise ValueError(
+                'MIDDLE_SUPERVISION.STRUCTURAL_DIRECTION requires '
+                'MIDDLE_SUPERVISION.ENABLE True')
+        if str(ms.MODE) != 'multi_layer_projection':
+            raise ValueError(
+                'MIDDLE_SUPERVISION.STRUCTURAL_DIRECTION requires MODE '
+                "'multi_layer_projection'")
+        if list(ms.BLOCK_INDICES) != list(range(12)):
+            raise ValueError(
+                'MIDDLE_SUPERVISION.STRUCTURAL_DIRECTION requires '
+                'BLOCK_INDICES [0..11] (MiDGeom-H layout)')
+        if str(ms.DIRECTION_FRAME) != 'camera':
+            raise ValueError(
+                'MIDDLE_SUPERVISION.STRUCTURAL_DIRECTION requires '
+                "DIRECTION_FRAME 'camera'")
+        if str(ms.DIRECTION_LOSS) != 'gaussian_target':
+            raise ValueError(
+                'MIDDLE_SUPERVISION.STRUCTURAL_DIRECTION requires '
+                "DIRECTION_LOSS 'gaussian_target'")
+        if bool(ms.GRAD_PROJECTION):
+            raise ValueError(
+                'MIDDLE_SUPERVISION.STRUCTURAL_DIRECTION cannot be stacked '
+                'with GRAD_PROJECTION')
+        if (cfg.MODEL.HEAD.NAMES != ['heatmap', 'geom_dir']
+                or cfg.MODEL.HEAD.LOSS_HEADS != ['heatmap', 'geom_dir']):
+            raise ValueError(
+                'Structural direction expects MAIN/aux heads '
+                "['heatmap', 'geom_dir']")
+        if [float(v) for v in cfg.MODEL.HEAD.LOSS_FACTORS] != [1.0, 0.1]:
+            raise ValueError(
+                'Structural direction expects LOSS_FACTORS [1.0, 0.1]')
+        if [int(v) for v in cfg.MODEL.HEAD.LOSS_NUMS] != [1, 1]:
+            raise ValueError('Structural direction expects LOSS_NUMS [1, 1]')
+        if (cfg.MODEL.HEAD.HEATMAP_ARCH != 'vitpose'
+                or str(cfg.MODEL.HEAD.HEATMAP_FUSE) != 'none'
+                or str(cfg.MODEL.HEAD.HEATMAP_LOSS) != 'mse'):
+            raise ValueError(
+                'Structural direction keeps HEATMAP_ARCH vitpose, '
+                'HEATMAP_FUSE none and HEATMAP_LOSS mse')
+        if (bool(getattr(cfg.MODEL.HEAD, 'R_ENABLE', False))
+                or bool(getattr(cfg.MODEL.HEAD, 'R_DIRECTION_ENABLE', False))
+                or bool(getattr(cfg.MODEL.HEAD, 'R_DYNAMIC_POSITION', False))
+                or bool(getattr(cfg.MODEL.HEAD, 'R_WITH_MIDGEOM_H', False))
+                or bool(getattr(cfg.MODEL.HEAD, 'PAIR_RESIDUAL', False))
+                or bool(getattr(cfg.MODEL.HEAD, 'ROTATION_PROJECTION_ENABLE', False))
+                or str(getattr(cfg.MODEL.HEAD, 'PAIR_VARIANT', 'none')) != 'none'):
+            raise ValueError(
+                'STRUCTURAL_DIRECTION cannot be stacked with Pair-R, '
+                'Pair-Direction, Pair-S, Pair-T, PairResidual, Pair-Split, '
+                'Pair-Affine or RotationProjection')
+        if cfg.CONSISTENCY.ENABLE or cfg.DISTILL.ENABLE:
+            raise ValueError(
+                'STRUCTURAL_DIRECTION cannot be stacked with consistency or '
+                'distillation')
+        if cfg.ODR.MIN_ENTROPY:
+            raise ValueError(
+                'STRUCTURAL_DIRECTION does not use the legacy ODR switch')
+        if cfg.TEST.ENSEMBLE_MODELS or cfg.TEST.ENSEMBLE_DIAGNOSTIC:
+            raise ValueError(
+                'STRUCTURAL_DIRECTION is single-model, single-forward; '
+                'no ensemble or TTA')
+        if cfg.TEST.PROBE_ENABLE:
+            raise ValueError(
+                'STRUCTURAL_DIRECTION keeps TEST.PROBE_ENABLE False')
+        if cfg.MODEL.BACKBONE.NAME != 'vitpose_vits16':
+            raise ValueError(
+                'STRUCTURAL_DIRECTION keeps the DeiT III ViT-S/16 backbone '
+                '(vitpose_vits16)')
+        if (cfg.MODEL.BACKBONE.VIT_BACKEND != 'timm'
+                or cfg.MODEL.BACKBONE.VIT_MODEL_NAME != 'deit3_small_patch16_224'):
+            raise ValueError(
+                'STRUCTURAL_DIRECTION requires timm deit3_small_patch16_224')
+        heatmap_hw = [
+            int(s / cfg.DATASET.OUTPUT_SIZE[0]) for s in cfg.DATASET.INPUT_SIZE]
+        if (not cfg.DATASET.UDP or cfg.DATASET.NUM_KEYPOINTS != 11
+                or list(cfg.DATASET.INPUT_SIZE) != [448, 448]
+                or heatmap_hw != [112, 112]
+                or float(cfg.DATASET.SIGMA) != 2.0
+                or cfg.DATASET.ROI.REFLECT_KEYPOINTS):
+            raise ValueError(
+                'STRUCTURAL_DIRECTION requires UDP, 11 keypoints, 448x448 '
+                'input, 112x112 heatmaps, SIGMA 2 and REFLECT_KEYPOINTS False')
+        if cfg.MODEL.NECK.NAME != 'none':
+            raise ValueError(
+                "STRUCTURAL_DIRECTION keeps MODEL.NECK.NAME 'none'")
+        if cfg.TRAIN.FREEZE_BACKBONE:
+            raise ValueError(
+                'STRUCTURAL_DIRECTION fine-tunes the full backbone')
+        if cfg.MODEL.PRETRAIN_FILE:
+            raise ValueError(
+                'STRUCTURAL_DIRECTION trains from the original pretrained '
+                'backbone, not a full-model checkpoint')
+        if cfg.TEST.HEAD != ['heatmap']:
+            raise ValueError(
+                "STRUCTURAL_DIRECTION keeps TEST.HEAD ['heatmap']")
+        if cfg.TEST.POSE_PROTOCOL != 'spnv3' or cfg.TEST.PNP_RANSAC:
+            raise ValueError(
+                'STRUCTURAL_DIRECTION keeps strict spnv3 and plain EPnP')
     if ms.ENABLE:
         if cfg.MODE != 'research':
             raise ValueError('MIDDLE_SUPERVISION.ENABLE requires MODE research')
@@ -1447,6 +1601,8 @@ def update_config(cfg, args):
             raise ValueError('MODE=baseline keeps MODEL.HEAD.R_ENABLE False')
         if bool(getattr(cfg.MODEL.HEAD, 'R_DIRECTION_ENABLE', False)):
             raise ValueError('MODE=baseline keeps MODEL.HEAD.R_DIRECTION_ENABLE False')
+        if bool(getattr(cfg.MODEL.HEAD, 'R_TRANSPORT_ENABLE', False)):
+            raise ValueError('MODE=baseline keeps MODEL.HEAD.R_TRANSPORT_ENABLE False')
         if bool(getattr(cfg.MODEL.HEAD, 'ROTATION_PROJECTION_ENABLE', False)):
             raise ValueError(
                 'MODE=baseline keeps MODEL.HEAD.ROTATION_PROJECTION_ENABLE False')

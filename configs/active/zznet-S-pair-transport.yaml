@@ -1,0 +1,189 @@
+# zznet-S Pair-Transport | Pair-R + unordered-pair midpoint distribution and
+# bidirectional spatial evidence transport on the shared position map.
+# Base: Pair-R (D2-B + noflip + shift + surface local exposure).  All original
+# Pair-R modules/identity/attachment paths are kept; new 1x1 Conv(128->16) +
+# PixelShuffle(2) predicts 4 x 223x223 spatially normalized midpoint
+# distributions C (q = p_i + p_j); M = corr_FFT(C, relu(S0));
+# S = S0 + relu(0.25*M - relu(S0)); L_total = L_main + 0.10 L_pair +
+# 0.25 L_assign + 0.10 L_mid.  Strict spnv3, 11 heatmaps, single model single
+# forward, plain EPnP unchanged.
+OUTPUT_DIR: 'checkpoints'
+LOG_DIR: 'logs'
+EXP_NAME: 'zznet-S_baseline_v3_pair_transport_261225_seed2025'
+SEED: 2025
+AUTO_RESUME: False
+CUDA: True
+FP16: True  # AMP switch. Actual dtype is TRAIN.AMP_DTYPE.
+VERBOSE: True
+MODE: 'research'  # head representation + training loss arm; strict spnv3 unchanged
+DIST:
+  MULTIPROCESSING_DISTRIBUTED: False
+  BACKEND: 'nccl'
+  RANK: 0
+CUDNN:
+  BENCHMARK: True
+  DETERMINISTIC: False
+  ENABLED: True
+
+DATASET:
+  ROOT: '/opt/data/private/SPEED+'
+  DATANAME: 'speedplusv2'
+  CAMERA: 'camera.json'
+  KEYPOINTS: '/opt/data/private/zznet/src/utils/models/tangoPoints.mat'
+  IMAGE_SIZE: [1920, 1200]
+  INPUT_SIZE: [448, 448]
+  OUTPUT_SIZE: [4]
+  NUM_KEYPOINTS: 11
+  SIGMA: 2
+  UDP: True
+  SURFACE_MASK_DIR: 'mask_sets/legrand_surface_mask/synthetic/train/faces'
+  ROI:
+    ENABLE: True
+    BOX_SOURCE: 'keypoints'
+    IMAGE_DIR: 'images'
+    CROP_MODE: 'warp'
+    CROP_BORDER: 'reflect101'
+    MIN_SIDE: 1
+    K_MIN: 1.0
+    K_MAX: 1.5
+    CENTER_JITTER: 0.1
+    VAL_K: 1.2
+    KEEP_KEYPOINTS: False
+    REFLECT_KEYPOINTS: False  # Do not move off-crop labels to fictitious peaks.
+
+MODEL:
+  BACKBONE:
+    NAME: 'vitpose_vits16'
+    PRETRAINED: 'checkpoints/pretrained/deit3_small_patch16_224_in22k_ft_in1k.pth'
+    VIT_BACKEND: 'timm'
+    VIT_MODEL_NAME: 'deit3_small_patch16_224'
+    POS_EMBED_ANTIALIAS: True
+  HEAD:
+    NAMES: ['heatmap']
+    LOSS_HEADS: ['heatmap']
+    LOSS_FACTORS: [1.0]
+    LOSS_NUMS: [1]
+    HEATMAP_ARCH: 'vitpose'
+    HEATMAP_FUSE: 'none'
+    HEATMAP_LOSS: 'mse'
+    R_ENABLE: True
+    R_PAIR_WEIGHT: 0.10
+    R_ASSIGN_WEIGHT: 0.25
+    R_CONTEXT_DIM: 32
+    R_DYNAMIC_POSITION: False
+    R_WITH_MIDGEOM_H: False
+    R_DIRECTION_ENABLE: False
+    PAIR_VARIANT: 'none'
+    R_TRANSPORT_ENABLE: True
+    R_TRANSPORT_WEIGHT: 0.25
+    R_MIDPOINT_WEIGHT: 0.10
+    R_MIDPOINT_SIGMA: 1.0
+    VITPOSE_ACT: 'gelu'
+    VITPOSE_DECONV_KERNEL: 4
+    VITPOSE_DECONV_BIAS: False
+    VITPOSE_INIT: 'vitpose'
+  NECK:
+    NAME: 'none'
+  USE_GROUPNORM_BACKBONE: False
+  USE_GROUPNORM_HEADS: False
+
+AUGMENT:
+  # v1.1: RC_mix -> online CAE (noflip + shift) -> style -> five Table 1 ops
+  # -> D2 local exposure -> normalization.
+  APPLY_TEXTURE_RANDOMIZATION: False
+  ONLINE_TEXTURE: True
+  ONLINE_TEXTURE_BEFORE_AUGMENT: True
+  RANDOM_TEXTURE:
+    ALPHA: 0.5
+    PROB: 0.5
+  RANDAUGMENT: True
+  RANDAUGMENT_N: 5
+  DEFAULT_FLARE: True
+  APPLY_RANDOM_CONV: True
+  RANDOM_CONV_PROB: 0.5
+  RANDCONV_FIRST: True
+  RANDCONV_MIX: True
+  DEEPAUGMENT:
+    ENABLE: True
+    PROB: 0.5
+    WEIGHTS: 'checkpoints/pretrained/deepaugment_cae.pth'
+    INPUT_SIZE: 512
+    RESAMPLE_SCOPE: 'image'
+    RESAMPLE_PROB: 0.05
+    SKIP_GLOBAL_FLIP: True   # zznet_v1.1
+    SHIFT_ONLY: False        # zznet_v1.1
+
+# D2-B: geometry-aware physical-surface exposure (aligned Legrand masks).
+LOCAL_EXPOSURE:
+  ENABLE: True
+  REGION: 'surface'
+  PROB: 0.3
+  MIN_REGIONS: 1
+  MAX_REGIONS: 2
+  MIN_AREA: 0.02
+  SHADOW_GAIN_MIN: 0.25
+  SHADOW_GAIN_MAX: 0.65
+  HIGHLIGHT_GAIN_MIN: 1.4
+  HIGHLIGHT_GAIN_MAX: 2.5
+  HIGHLIGHT_BIAS_MIN: 0.05
+  HIGHLIGHT_BIAS_MAX: 0.20
+  GAMMA_MIN: 0.8
+  GAMMA_MAX: 1.2
+  SIGMA_MIN: 3.0
+  SIGMA_MAX: 6.0
+  DIRECTION_RAMP: 0.25
+  FIELD_SIGMA_MIN: 24.0
+  FIELD_SIGMA_MAX: 64.0
+  SATURATION_THRESHOLD: 0.98
+  UNDEREXPOSURE_THRESHOLD: 0.02
+  KEYPOINT_RADIUS: 8.0
+  KEYPOINT_DAMAGE_SHARE: 0.5
+  GRADIENT_DAMAGE_RATIO: 0.5
+
+MIDDLE_SUPERVISION:
+  ENABLE: False
+  GRAD_PROJECTION: False
+CONSISTENCY:
+  ENABLE: False
+DISTILL:
+  ENABLE: False
+
+TRAIN:
+  TRAIN_CSV: 'synthetic/labels/train.csv'
+  VAL_CSV: 'synthetic/labels/validation.csv'
+  BEGIN_EPOCH: 0
+  END_EPOCH: 30
+  VALID_FREQ: 5
+  VALID_FRACTION: 0.1
+  IMAGES_PER_GPU: 32
+  SHUFFLE: True
+  FREEZE_BACKBONE: False
+  OPTIMIZER: 'AdamW'
+  LR: 1.0e-3
+  SCHEDULER: 'cosine'
+  WARMUP_EPOCHS: 1
+  GAMMA1: 0.9
+  GAMMA2: 0.999
+  WD: 1.0e-4
+  ADAM_EPS: 1.0e-4
+  CLIP_GRAD_NORM: 1.0
+  WORKERS: 8
+  AUGMENT_WORKERS: 8
+  AUGMENT_PREFETCH: 2
+  AMP_DTYPE: 'bf16'
+  TB_IMAGES: False
+  TB_IMAGE_SAMPLES: 4
+
+TEST:
+  TEST_CSV: 'lightbox/labels/lightbox.csv'
+  IMAGES_PER_GPU: 32
+  HEAD: ['heatmap']
+  POSE_PROTOCOL: 'spnv3'
+  PNP_RANSAC: False
+  SPEED_THRESHOLD_Q: 0.169
+  SPEED_THRESHOLD_T: 2.173e-3
+  PROBE_ENABLE: False
+  ENSEMBLE_MODELS: []
+  PAIR_DIAGNOSTIC: False  # R enables the extra pair-cost diagnostics automatically
+ODR:
+  MIN_ENTROPY: False

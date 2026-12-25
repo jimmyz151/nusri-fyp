@@ -6,7 +6,7 @@ type: index
 status: active
 language: zh
 created: 2026-12-18
-updated: 2026-12-24
+updated: 2026-12-25
 audience: [human, agent]
 tags: [hypotheses, ideas, motivation, novelty, open-questions]
 sources:
@@ -37,7 +37,9 @@ evidence_level: hypothesis
 | [midgeom-pair-residual.md](midgeom-pair-residual.md) | **2026-12-23 Stage 4 MiDGeom-PairResidual**：原始 MiDGeom-H + 上下文条件成对残差修正（`PAIR_RESIDUAL`）；假设、公式、初始化、配置隔离、自检与拟执行命令（仅实现，未训练） |
 | [midgeom-pair-geometry.md](midgeom-pair-geometry.md) | **2026-12-24 Stage 4 MiDGeom-PairGeometry / Pair-PairGeometry**：将 MiDGeom 辅助监督重组为 28 通道点对几何（`DIRECTION_LOSS pair_geometry`）；假设、公式、初始化、配置隔离、自检与拟执行命令（仅实现，未训练） |
 | [midgeom-rotation-projection.md](midgeom-rotation-projection.md) | **2026-12-24 Stage 4 MiDGeom-RotationProjection**：MiDGeom-H + 主热图残差旋转投影监督（`ROTATION_PROJECTION_ENABLE`）；假设、公式、配置隔离、自检与拟执行命令（仅实现，未训练） |
+| [midgeom-structural.md](midgeom-structural.md) | **2026-12-25 Stage 4 MiDGeom-Structural**：MiDGeom-H + 多深度局部自相似性结构方向监督（`STRUCTURAL_DIRECTION`）；假设、结构变换、配置隔离、自检与拟执行命令（仅实现，未训练） |
 | [pair-direction.md](pair-direction.md) | **2026-12-24 Stage 4 Pair-Direction**：原始 Pair-R + 动态身份向量点对方向监督（`R_DIRECTION_ENABLE`）；假设、公式、配置隔离、自检与拟执行命令（仅实现，未训练） |
+| [pair-transport.md](pair-transport.md) | **2026-12-25 Stage 4 Pair-Transport**：Pair-R + 无序点对中点概率分布与双向空间证据传递（`R_TRANSPORT_ENABLE`）；假设、公式、配置隔离、自检与拟执行命令（仅实现，未训练） |
 | [motivation-and-novelty.md](motivation-and-novelty.md) | 各候选的研究动机、prior-art 检索与 novelty 评估状态 |
 | [novelty-review.md](novelty-review.md) | Prior-art 检索协议、当前搜索记录与缺口（Citation tracker 对应页） |
 | [open-questions.md](open-questions.md) | 尚未解决的诊断/方法/协议问题 |
