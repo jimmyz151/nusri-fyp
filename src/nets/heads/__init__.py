@@ -32,6 +32,7 @@ from .vitpose_pair_residual import ViTPosePairResidualHead
 from .vitpose_pair_structured import ViTPosePairHead, PairSplitHead, PairAffineHead
 from .geom_direction import GeomDirectionHead
 from .pair_direction import PairDirectionHead
+from .pair_midpoint import PairMidpointHead
 from .dense import DenseSurfaceHead
 
 # Log tag per head.  `heatmap` stays `hmap` so the frozen baseline scalars and
@@ -43,6 +44,7 @@ LOSS_TAGS = {
     'geometry': 'geom',
     'geom_dir': 'geom_dir',
     'pair_direction': 'pair_direction',
+    'pair_midpoint': 'pair_midpoint',
     'dense': 'dense',
 }
 
@@ -145,6 +147,10 @@ def make_heatmap_head(in_channels, cfg, index=0):
                 cfg.MODEL.HEAD, 'R_MIDPOINT_WEIGHT', 0.10)),
             midpoint_sigma=float(getattr(
                 cfg.MODEL.HEAD, 'R_MIDPOINT_SIGMA', 1.0)),
+            complement_enable=bool(getattr(
+                cfg.MODEL.HEAD, 'R_COMPLEMENT_ENABLE', False)),
+            midpoint_only=bool(getattr(
+                cfg.MODEL.HEAD, 'R_MIDPOINT_ONLY', False)),
             **_head_kwargs(cfg))
     if bool(getattr(cfg.MODEL.HEAD, 'PAIR_RESIDUAL', False)):
         if cfg.MODE != 'research':
@@ -307,6 +313,25 @@ def make_pair_direction_head(in_channels, cfg, index=0):
         torch.random.set_rng_state(rng_state)
 
 
+def make_pair_midpoint_head(in_channels, cfg, index=0):
+    """Training-only Pair-Midpoint head on the original Pair-R feature F."""
+    del in_channels, index
+    if not bool(getattr(cfg.MODEL.HEAD, 'R_MIDPOINT_ONLY', False)):
+        raise ValueError(
+            "head 'pair_midpoint' requires MODEL.HEAD.R_MIDPOINT_ONLY True")
+    if not bool(getattr(cfg.MODEL.HEAD, 'R_ENABLE', False)):
+        raise ValueError("head 'pair_midpoint' requires MODEL.HEAD.R_ENABLE True")
+    # Preserve the CPU RNG state so the shared backbone / Pair-R modules are
+    # initialized identically to the parent recipe.
+    rng_state = torch.random.get_rng_state()
+    try:
+        return PairMidpointHead(
+            midpoint_weight=float(cfg.MODEL.HEAD.R_MIDPOINT_WEIGHT),
+            midpoint_sigma=float(cfg.MODEL.HEAD.R_MIDPOINT_SIGMA))
+    finally:
+        torch.random.set_rng_state(rng_state)
+
+
 def make_dense_head(in_channels, cfg, index=0):
     """Dense P surface-fragment head (MODE=dense only)."""
     if cfg.MODE != 'dense':
@@ -321,6 +346,7 @@ HEADS = {
     'geometry': make_geometry_head,
     'geom_dir': make_geom_dir_head,
     'pair_direction': make_pair_direction_head,
+    'pair_midpoint': make_pair_midpoint_head,
     'dense': make_dense_head,
 }
 
@@ -352,6 +378,7 @@ __all__ = [
     'PairAffineHead',
     'GeomDirectionHead',
     'PairDirectionHead',
+    'PairMidpointHead',
     'DenseSurfaceHead',
     'HEADS',
     'LOSS_TAGS',

@@ -37,6 +37,7 @@ MIDPOINT_HIDDEN_CHANNELS = 16
 MIDPOINT_OUT_CHANNELS = 4
 UDP_INPUT_SIZE = (448.0, 448.0)
 UDP_HEATMAP_SIZE = (112.0, 112.0)
+COMPLEMENT_EPS = 1e-6
 
 
 class PairMidpointBranch(nn.Module):
@@ -225,10 +226,96 @@ def fuse_evidence_transport(s0, m, alpha=0.25):
         return s0_f + delta, delta
 
 
+def evidence_transport_complement(c, s0, p):
+    """Conserved total transport plus one complementary identity source.
+
+    Computes both historical total transport and the swapped identity source
+    in one batched FP32 FFT cross-correlation:
+
+        E     = relu(S0)
+        M     = T_C(E)          = T_C(E * P) + T_C(E * (1 - P))
+        M_i   = T_C(E * (1-P))  = T_C(E_j)
+
+    Returns ``(M, M_i)``.  The historical ``evidence_transport`` is untouched.
+    All arithmetic runs in FP32 with autocast disabled; no tensor is detached.
+    """
+    device_type = c.device.type
+    with torch.autocast(device_type=device_type, enabled=False):
+        if c.ndim != 4 or c.shape[-2:] != (MIDPOINT_GRID, MIDPOINT_GRID):
+            raise ValueError(
+                f'C must be [B, 4, 223, 223], got {tuple(c.shape)}')
+        if s0.ndim != 4 or s0.shape[-2:] != (HEATMAP_SIZE, HEATMAP_SIZE):
+            raise ValueError(
+                f'S0 must be [B, 4, 112, 112], got {tuple(s0.shape)}')
+        if p.ndim != 4 or p.shape[-2:] != (HEATMAP_SIZE, HEATMAP_SIZE):
+            raise ValueError(
+                f'P must be [B, 4, 112, 112], got {tuple(p.shape)}')
+        if c.shape[:2] != s0.shape[:2] or p.shape[:2] != s0.shape[:2]:
+            raise ValueError(
+                f'C {tuple(c.shape)}, S0 {tuple(s0.shape)} and P {tuple(p.shape)} '
+                'batch/pair dimensions differ')
+        c32 = c.float()
+        s0_32 = s0.float()
+        p32 = p.float()
+        e32 = F.relu(s0_32)
+        sources = torch.stack((e32, e32 * (1.0 - p32)), dim=2)
+        fc = torch.fft.rfft2(c32, s=(FFT_SIZE, FFT_SIZE), dim=(-2, -1))
+        fe = torch.fft.rfft2(sources, s=(FFT_SIZE, FFT_SIZE), dim=(-2, -1))
+        corr = torch.fft.irfft2(
+            fc.unsqueeze(2) * fe.conj(), s=(FFT_SIZE, FFT_SIZE), dim=(-2, -1))
+        corr = corr[..., :HEATMAP_SIZE, :HEATMAP_SIZE].clamp_min(0.0)
+        m, m_i = corr.unbind(dim=2)
+        return m, m_i
+
+
+def fuse_evidence_complement(s0, m, m_i, p, alpha=0.25):
+    """Redistribute only newly positive transport evidence by swapped identity.
+
+    The shared position response S = S0 + relu(alpha*M - relu(S0)) is exactly
+    the historical Pair-Transport fusion.  New positive gain B = relu(S) -
+    relu(S0) is assigned with the complementary identity weights
+
+        W_i = clamp((M_i + eps*P) / (M + eps), 0, 1),  W_j = 1 - W_i
+
+    while the non-gain base keeps the original Pair-R identity allocation:
+
+        base = S - B
+        H_i  = base * P     + B * W_i
+        H_j  = base * (1-P) + B * W_j
+
+    Returns ``(H_i, H_j, S, delta, B, W_i)``.  Every identity and conservation
+    path keeps full gradients; no gating or extra loss is added.
+    """
+    if isinstance(alpha, bool) or not isinstance(alpha, (int, float)) \
+            or not math.isfinite(float(alpha)) or float(alpha) < 0.0:
+        raise ValueError('alpha must be a finite nonnegative number')
+    device_type = s0.device.type
+    with torch.autocast(device_type=device_type, enabled=False):
+        s0_f = s0.float()
+        m_f = m.float()
+        mi_f = m_i.float()
+        p_f = p.float()
+        if m_f.shape != s0_f.shape or mi_f.shape != s0_f.shape \
+                or p_f.shape != s0_f.shape:
+            raise ValueError(
+                f'S0 {tuple(s0_f.shape)}, M {tuple(m_f.shape)}, '
+                f'M_i {tuple(mi_f.shape)} and P {tuple(p_f.shape)} must match')
+        s_f, delta = fuse_evidence_transport(s0_f, m_f, alpha)
+        gain = F.relu(s_f) - F.relu(s0_f)
+        base = s_f - gain
+        w_i = torch.clamp(
+            (mi_f + COMPLEMENT_EPS * p_f) / (m_f + COMPLEMENT_EPS), 0.0, 1.0)
+        w_j = 1.0 - w_i
+        h_i = base * p_f + gain * w_i
+        h_j = base * (1.0 - p_f) + gain * w_j
+        return h_i, h_j, s_f, delta, gain, w_i
+
+
 __all__ = [
     'HEATMAP_SIZE',
     'MIDPOINT_GRID',
     'FFT_SIZE',
+    'COMPLEMENT_EPS',
     'PairMidpointBranch',
     'pair_midpoint_coordinates',
     'pair_valid_mask',
@@ -236,4 +323,6 @@ __all__ = [
     'midpoint_kl_loss',
     'evidence_transport',
     'fuse_evidence_transport',
+    'evidence_transport_complement',
+    'fuse_evidence_complement',
 ]

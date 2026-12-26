@@ -41,6 +41,13 @@ The identity branch D, P, U and attachment maps A are untouched.  Training
 adds L_mid = KL(C_gt || C); L_pair explicitly supervises the original S0 while
 L_main uses the fused S.  Training-only targets stay in the loss path.
 
+Pair-Complement (`R_COMPLEMENT_ENABLE`, requires R_TRANSPORT_ENABLE) carries the
+source endpoint identity with the spatial evidence: M and M_i = T_C(E_j) come
+from one paired FP32 FFT, the shared position response S and gain B = relu(S) -
+relu(S0) are unchanged, and only B is reassigned by W_i = clamp((M_i + eps*P) /
+(M + eps), 0, 1): H_i = base*P + B*W_i, H_j = base*(1-P) + B*(1-W_i), with
+base = S - B.  No new learnable parameter or loss is added.
+
 Training adds L_total = L_main + R_PAIR_WEIGHT * L_pair +
 R_ASSIGN_WEIGHT * L_assign (plus R_MIDPOINT_WEIGHT * L_mid under
 Pair-Transport).  L_main is the original LossHeatmapMSE on all 11 channels.
@@ -63,6 +70,8 @@ from .pair_transport import (
     PairMidpointBranch,
     build_midpoint_probability_target,
     evidence_transport,
+    evidence_transport_complement,
+    fuse_evidence_complement,
     fuse_evidence_transport,
     midpoint_kl_loss,
     pair_midpoint_coordinates,
@@ -129,7 +138,8 @@ class ViTPosePairRHead(ViTPoseHead):
                  context_dim=R_CONTEXT_DIM, dynamic_position=False,
                  direction_enable=False, transport_enable=False,
                  transport_weight=0.25, midpoint_weight=0.10,
-                 midpoint_sigma=1.0):
+                 midpoint_sigma=1.0, complement_enable=False,
+                 midpoint_only=False):
         if loss_name != 'mse':
             raise ValueError("R head keeps the original 'mse' main loss")
         if int(num_keypoints) != 11 or int(in_channels) != 384 \
@@ -142,6 +152,15 @@ class ViTPosePairRHead(ViTPoseHead):
             raise ValueError('R head keeps unweighted LossHeatmapMSE (no point_weights)')
         if not isinstance(transport_enable, bool):
             raise ValueError('transport_enable must be boolean')
+        if not isinstance(complement_enable, bool):
+            raise ValueError('complement_enable must be boolean')
+        if not isinstance(midpoint_only, bool):
+            raise ValueError('midpoint_only must be boolean')
+        if midpoint_only and (transport_enable or complement_enable
+                              or dynamic_position or direction_enable):
+            raise ValueError(
+                'Pair-Midpoint (midpoint_only) cannot be stacked with '
+                'Pair-Transport, Pair-Complement, Pair-S or Pair-Direction')
         for value, name in ((pair_weight, 'pair_weight'),
                             (assign_weight, 'assign_weight'),
                             (transport_weight, 'transport_weight'),
@@ -160,6 +179,9 @@ class ViTPosePairRHead(ViTPoseHead):
         if transport_enable and direction_enable:
             raise ValueError(
                 'Pair-Transport cannot be stacked with R_DIRECTION_ENABLE')
+        if complement_enable and not transport_enable:
+            raise ValueError(
+                'Pair-Complement requires R_TRANSPORT_ENABLE True')
 
         # Original deconv/LayerNorm/GELU/1x1 Conv and ViTPose init happen here.
         super(ViTPosePairRHead, self).__init__(
@@ -179,6 +201,8 @@ class ViTPosePairRHead(ViTPoseHead):
         self.transport_weight = float(transport_weight)
         self.midpoint_weight = float(midpoint_weight)
         self.midpoint_sigma = float(midpoint_sigma)
+        self.complement_enable = bool(complement_enable)
+        self.midpoint_only = bool(midpoint_only)
 
         # Construct and initialize new layers after the original modules and
         # restore the CPU RNG state so the common/backbone/data stream is not
@@ -294,16 +318,31 @@ class ViTPosePairRHead(ViTPoseHead):
                 logC = F.log_softmax(
                     logits32.flatten(2), dim=-1).reshape_as(logits32)
                 C = torch.exp(logC)
-                M = evidence_transport(C, S0_32)
-                S32, delta_transport = fuse_evidence_transport(
-                    S0_32, M, self.transport_weight)
+                if self.complement_enable:
+                    M, M_i = evidence_transport_complement(C, S0_32, P)
+                    H_i, H_j, S32, delta_transport, positive_gain, W_i = \
+                        fuse_evidence_complement(
+                            S0_32, M, M_i, P, self.transport_weight)
+                    grouped = torch.cat((H_i, H_j, A32), dim=1)
+                    H = grouped[:, self.group_order]
+                else:
+                    M = evidence_transport(C, S0_32)
+                    S32, delta_transport = fuse_evidence_transport(
+                        S0_32, M, self.transport_weight)
+                    M_i = None
+                    positive_gain = None
+                    W_i = None
             else:
                 logits32 = None
                 logC = None
                 C = None
                 M = None
                 delta_transport = None
-            H = reconstruct_heatmaps(S32, P, A32)
+                M_i = None
+                positive_gain = None
+                W_i = None
+            if not self.transport_enable or not self.complement_enable:
+                H = reconstruct_heatmaps(S32, P, A32)
 
         parts = {
             'V': V32, 'F': F32, 'S': S32, 'S0': S0_32, 'D0': D0_32, 'A': A32,
@@ -320,6 +359,12 @@ class ViTPosePairRHead(ViTPoseHead):
             parts['C'] = C
             parts['M'] = M
             parts['transport_delta'] = delta_transport
+            if self.complement_enable:
+                parts['M_i'] = M_i
+                parts['positive_gain'] = positive_gain
+                parts['W_i'] = W_i
+                parts['H_i'] = H_i
+                parts['H_j'] = H_j
         return parts
 
     def decode(self, features):
@@ -471,6 +516,22 @@ class ViTPosePairRHead(ViTPoseHead):
             terms['r_transport_delta_rms'] = delta_rms.detach()
             terms['r_transport_source_rms'] = source_rms.detach()
             terms['r_transport_valid_pairs'] = transport_valid_pairs.detach()
+            if self.complement_enable:
+                # Detached scalar diagnostics only; never added to the loss.
+                with torch.no_grad():
+                    gain = parts['positive_gain']
+                    gain_rms = gain.square().mean().sqrt()
+                    gain_sum = gain.sum()
+                    identity_change = (
+                        (gain * (parts['W_i'] - parts['P']).abs()).sum()
+                        / torch.clamp(gain_sum, min=EPS))
+                    conservation = (
+                        parts['H_i'] + parts['H_j'] - parts['S']).abs().max()
+                terms['r_complement_positive_gain_rms'] = gain_rms.detach()
+                terms['r_complement_identity_change'] = (
+                    identity_change.detach())
+                terms['r_complement_conservation_error'] = (
+                    conservation.detach())
         self.last_loss_terms = None
         return total, terms
 
@@ -488,6 +549,12 @@ class ViTPosePairRHead(ViTPoseHead):
             if 'keypoints' not in targets:
                 raise KeyError(
                     "'keypoints' target is missing for the R training loss")
+            # Pair-Midpoint: expose the original decoded feature F_map to the
+            # training-only auxiliary head through this forward's context only.
+            # The tensor stays connected (no detach/no_grad, never cached on
+            # the module); inference never enters this training-loss branch.
+            if self.midpoint_only and context is not None:
+                context['pair_midpoint_features'] = parts['F']
             return self._training_loss(
                 parts, targets[self.target_key], targets['keypoints'])
         return parts['H']

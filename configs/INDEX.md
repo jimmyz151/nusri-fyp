@@ -39,6 +39,8 @@
 | `zznet-S-midgeom-rotation-projection.yaml` | 阶段 4 **MiDGeom-RotationProjection**：MiDGeom-H + 主热图残差旋转投影损失（`ROTATION_PROJECTION_ENABLE`）；仅实现与无数据自检，未启动训练 |
 | `zznet-S-pair-direction.yaml` | 阶段 4 **Pair-Direction**：原始 Pair-R + 动态身份向量点对方向监督（`R_DIRECTION_ENABLE`）；仅实现与无数据自检，未启动训练 |
 | `zznet-S-pair-transport.yaml` | 阶段 4 **Pair-Transport**：原始 Pair-R + 无序点对中点概率分布与双向空间证据传递（`R_TRANSPORT_ENABLE`）；新分支 2,064 参数保留在推理路径；仅实现与无数据自检，未启动训练 |
+| `zznet-S-pair-complement.yaml` | 阶段 4 **Pair-Complement**：Pair-Transport + 互补身份感知证据传递（`R_COMPLEMENT_ENABLE`，需 `R_TRANSPORT_ENABLE`）；保持总位置响应守恒，仅按互换来源身份重分配新增正证据；无新增参数；仅实现与无数据自检（26/26），未启动训练 |
+| `zznet-S-pair-midpoint.yaml` | 阶段 4 **Pair-Midpoint**：原始 Pair-R + 训练专用无序点对中点 KL 监督（`R_MIDPOINT_ONLY`）；辅助头读取原始解码特征 `F_map`，无 FFT/证据传递，推理路径与 Pair-R 相同；训练专用参数 2,064，仅实现与无数据自检（28/28），未启动训练 |
 | `zznet-S-midgeom-structural.yaml` | 阶段 4 **MiDGeom-Structural**：MiDGeom-H + 多深度局部自相似性结构方向监督（`STRUCTURAL_DIRECTION`）；位置路径保留原始 Z，方向路径只读无参数结构表示 R(Z)；仅实现与无数据自检，未启动训练 |
 
 ## archive/

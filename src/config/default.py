@@ -451,7 +451,10 @@ _C.MODEL.HEAD.R_DIRECTION_ENABLE = False                    # Pair-Direction: su
 _C.MODEL.HEAD.R_TRANSPORT_ENABLE = False                    # Pair-Transport: unordered-pair midpoint distribution + bidirectional evidence transport on shared S0; requires R_ENABLE; False keeps original R
 _C.MODEL.HEAD.R_TRANSPORT_WEIGHT = 0.25                     # Pair-Transport: alpha in delta_S = relu(alpha*M - relu(S0)); finite nonnegative
 _C.MODEL.HEAD.R_MIDPOINT_WEIGHT = 0.10                      # Pair-Transport: weight of midpoint KL loss L_mid; finite nonnegative
-_C.MODEL.HEAD.R_MIDPOINT_SIGMA = 1.0                        # Pair-Transport: sigma_q of Gaussian C_gt over the 223x223 q grid; finite positive
+_C.MODEL.HEAD.R_MIDPOINT_SIGMA = 1.0                        # Pair-Transport / Pair-Midpoint: sigma_q of Gaussian C_gt over the 223x223 q grid; finite positive
+_C.MODEL.HEAD.R_MIDPOINT_ONLY = False                       # Pair-Midpoint: training-only unordered pair midpoint KL head reading original Pair-R F_map; requires R_ENABLE; no transport at train or inference
+_C.MODEL.HEAD.R_COMPLEMENT_ENABLE = False                   # Pair-Complement: carry source endpoint identity with transported evidence and reassign only new positive gain; requires R_ENABLE+R_TRANSPORT_ENABLE; False keeps original Pair-Transport
+_C.MODEL.HEAD.R_MIDPOINT_ONLY = False                       # Pair-Midpoint: training-only unordered pair midpoint KL head on Pair-R decoded F_map (no inference change); requires R_ENABLE; False keeps original Pair-R
 _C.MODEL.HEAD.PAIR_VARIANT = 'none'                         # Pair series identity predictor: 'none' (historical path), 'split' (independent identity decoder) or 'affine' (affine assignment); research only
 _C.MODEL.HEAD.PAIR_RESIDUAL = False                         # MiDGeom-PairResidual: keep H independent 11-channel heatmaps and add context-conditioned pairwise residual correction; False keeps the original ViTPose head
 _C.MODEL.HEAD.ROTATION_PROJECTION_ENABLE = False            # MiDGeom-RotationProjection: add GT-Jacobian rotation residual term on the main heatmap loss; False keeps original MSE
@@ -587,6 +590,10 @@ def update_config(cfg, args):
         raise ValueError('MODEL.HEAD.R_DIRECTION_ENABLE must be boolean')
     if not isinstance(getattr(rh, 'R_TRANSPORT_ENABLE', False), bool):
         raise ValueError('MODEL.HEAD.R_TRANSPORT_ENABLE must be boolean')
+    if not isinstance(getattr(rh, 'R_COMPLEMENT_ENABLE', False), bool):
+        raise ValueError('MODEL.HEAD.R_COMPLEMENT_ENABLE must be boolean')
+    if not isinstance(getattr(rh, 'R_MIDPOINT_ONLY', False), bool):
+        raise ValueError('MODEL.HEAD.R_MIDPOINT_ONLY must be boolean')
     for key in ('R_TRANSPORT_WEIGHT', 'R_MIDPOINT_WEIGHT'):
         value = getattr(rh, key)
         if isinstance(value, bool) or not isinstance(value, (int, float)) \
@@ -647,6 +654,44 @@ def update_config(cfg, args):
     if transport and not rh.R_ENABLE:
         raise ValueError(
             'MODEL.HEAD.R_TRANSPORT_ENABLE requires MODEL.HEAD.R_ENABLE True')
+    complement = bool(getattr(rh, 'R_COMPLEMENT_ENABLE', False))
+    if complement and not rh.R_ENABLE:
+        raise ValueError(
+            'MODEL.HEAD.R_COMPLEMENT_ENABLE requires MODEL.HEAD.R_ENABLE True')
+    if complement and not transport:
+        raise ValueError(
+            'MODEL.HEAD.R_COMPLEMENT_ENABLE requires '
+            'MODEL.HEAD.R_TRANSPORT_ENABLE True')
+    midpoint_only = bool(getattr(rh, 'R_MIDPOINT_ONLY', False))
+    if midpoint_only and not rh.R_ENABLE:
+        raise ValueError(
+            'MODEL.HEAD.R_MIDPOINT_ONLY requires MODEL.HEAD.R_ENABLE True')
+    if midpoint_only and transport:
+        raise ValueError(
+            'MODEL.HEAD.R_MIDPOINT_ONLY (Pair-Midpoint) cannot be stacked '
+            'with MODEL.HEAD.R_TRANSPORT_ENABLE (Pair-Transport)')
+    if midpoint_only and complement:
+        raise ValueError(
+            'MODEL.HEAD.R_MIDPOINT_ONLY cannot be stacked with '
+            'MODEL.HEAD.R_COMPLEMENT_ENABLE')
+    if midpoint_only and rh.R_DYNAMIC_POSITION:
+        raise ValueError(
+            'MODEL.HEAD.R_MIDPOINT_ONLY cannot be stacked with '
+            'MODEL.HEAD.R_DYNAMIC_POSITION (Pair-S)')
+    if midpoint_only and rh.R_WITH_MIDGEOM_H:
+        raise ValueError(
+            'MODEL.HEAD.R_MIDPOINT_ONLY cannot be stacked with '
+            'MODEL.HEAD.R_WITH_MIDGEOM_H (Pair-T)')
+    if midpoint_only and bool(getattr(rh, 'R_DIRECTION_ENABLE', False)):
+        raise ValueError(
+            'MODEL.HEAD.R_MIDPOINT_ONLY cannot be stacked with '
+            'MODEL.HEAD.R_DIRECTION_ENABLE (Pair-Direction)')
+    if midpoint_only and str(getattr(rh, 'PAIR_VARIANT', 'none')) != 'none':
+        raise ValueError(
+            'MODEL.HEAD.R_MIDPOINT_ONLY cannot be stacked with PAIR_VARIANT')
+    if midpoint_only and bool(getattr(rh, 'PAIR_RESIDUAL', False)):
+        raise ValueError(
+            'MODEL.HEAD.R_MIDPOINT_ONLY cannot be stacked with PAIR_RESIDUAL')
     if transport and rh.R_DYNAMIC_POSITION:
         raise ValueError(
             'MODEL.HEAD.R_TRANSPORT_ENABLE (Pair-Transport) cannot be stacked '
@@ -673,6 +718,7 @@ def update_config(cfg, args):
         # kept unless the explicit Pair-T combination switch is on.
         combo_h = bool(rh.R_WITH_MIDGEOM_H)
         combo_dir = bool(getattr(rh, 'R_DIRECTION_ENABLE', False))
+        combo_mid = bool(getattr(rh, 'R_MIDPOINT_ONLY', False))
         if cfg.MODE != 'research':
             raise ValueError('MODEL.HEAD.R_ENABLE requires MODE research')
         if cfg.DATASET.NUM_KEYPOINTS != 11:
@@ -697,6 +743,22 @@ def update_config(cfg, args):
                 raise ValueError('Pair-Direction requires LOSS_FACTORS [1.0, 0.1]')
             if [int(v) for v in rh.LOSS_NUMS] != [1, 1]:
                 raise ValueError('Pair-Direction requires LOSS_NUMS [1, 1]')
+        elif combo_mid:
+            if (rh.NAMES != ['heatmap', 'pair_midpoint']
+                    or rh.LOSS_HEADS != ['heatmap', 'pair_midpoint']):
+                raise ValueError(
+                    "Pair-Midpoint requires HEAD.NAMES/LOSS_HEADS "
+                    "['heatmap', 'pair_midpoint']")
+            mid_weight = float(getattr(rh, 'R_MIDPOINT_WEIGHT', 0.10))
+            if mid_weight <= 0.0:
+                raise ValueError(
+                    'Pair-Midpoint requires positive MODEL.HEAD.R_MIDPOINT_WEIGHT')
+            if [float(v) for v in rh.LOSS_FACTORS] != [1.0, mid_weight]:
+                raise ValueError(
+                    'Pair-Midpoint requires LOSS_FACTORS [1.0, '
+                    'R_MIDPOINT_WEIGHT]')
+            if [int(v) for v in rh.LOSS_NUMS] != [1, 1]:
+                raise ValueError('Pair-Midpoint requires LOSS_NUMS [1, 1]')
         else:
             if rh.NAMES != ['heatmap'] or rh.LOSS_HEADS != ['heatmap']:
                 raise ValueError('R keeps the single heatmap head')
@@ -1449,6 +1511,17 @@ def update_config(cfg, args):
         raise ValueError(
             "head 'pair_direction' requires MODEL.HEAD.R_DIRECTION_ENABLE True")
 
+    if bool(getattr(cfg.MODEL.HEAD, 'R_MIDPOINT_ONLY', False)):
+        if ('pair_midpoint' not in cfg.MODEL.HEAD.NAMES
+                or 'pair_midpoint' not in cfg.MODEL.HEAD.LOSS_HEADS):
+            raise ValueError(
+                "R_MIDPOINT_ONLY requires head 'pair_midpoint' in "
+                'MODEL.HEAD.NAMES and MODEL.HEAD.LOSS_HEADS')
+    elif ('pair_midpoint' in cfg.MODEL.HEAD.NAMES
+          or 'pair_midpoint' in cfg.MODEL.HEAD.LOSS_HEADS):
+        raise ValueError(
+            "head 'pair_midpoint' requires MODEL.HEAD.R_MIDPOINT_ONLY True")
+
     if bool(getattr(cfg.MODEL.HEAD, 'ROTATION_PROJECTION_ENABLE', False)):
         # MiDGeom-RotationProjection keeps the original H recipe and only
         # changes the main heatmap training loss.
@@ -1603,6 +1676,10 @@ def update_config(cfg, args):
             raise ValueError('MODE=baseline keeps MODEL.HEAD.R_DIRECTION_ENABLE False')
         if bool(getattr(cfg.MODEL.HEAD, 'R_TRANSPORT_ENABLE', False)):
             raise ValueError('MODE=baseline keeps MODEL.HEAD.R_TRANSPORT_ENABLE False')
+        if bool(getattr(cfg.MODEL.HEAD, 'R_COMPLEMENT_ENABLE', False)):
+            raise ValueError('MODE=baseline keeps MODEL.HEAD.R_COMPLEMENT_ENABLE False')
+        if bool(getattr(cfg.MODEL.HEAD, 'R_MIDPOINT_ONLY', False)):
+            raise ValueError('MODE=baseline keeps MODEL.HEAD.R_MIDPOINT_ONLY False')
         if bool(getattr(cfg.MODEL.HEAD, 'ROTATION_PROJECTION_ENABLE', False)):
             raise ValueError(
                 'MODE=baseline keeps MODEL.HEAD.ROTATION_PROJECTION_ENABLE False')

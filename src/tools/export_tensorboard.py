@@ -42,9 +42,13 @@ KEY_TAGS = {
     'train/r_assign_entropy',
     'train/r_midpoint',
     'train/r_midpoint_weighted',
+    'train/r_midpoint_valid_pairs',
     'train/r_transport_delta_rms',
     'train/r_transport_source_rms',
     'train/r_transport_valid_pairs',
+    'train/r_complement_positive_gain_rms',
+    'train/r_complement_identity_change',
+    'train/r_complement_conservation_error',
     'train/pair_main',
     'train/pair_position',
     'train/pair_assignment',
@@ -401,9 +405,13 @@ def export(exp: str) -> bool:
                   'train_r_valid_pairs', 'train_r_empty_pool_ratio',
                   'train_r_assign_entropy',
                   'train_r_midpoint', 'train_r_midpoint_weighted',
+                  'train_r_midpoint_valid_pairs',
                   'train_r_transport_delta_rms',
                   'train_r_transport_source_rms',
                   'train_r_transport_valid_pairs',
+                  'train_r_complement_positive_gain_rms',
+                  'train_r_complement_identity_change',
+                  'train_r_complement_conservation_error',
                   'val_heat_eR', 'val_effi_eT', 'val_final', 'lr', 'train_ms'):
             v = r.get(k)
             if isinstance(v, (int, float)):

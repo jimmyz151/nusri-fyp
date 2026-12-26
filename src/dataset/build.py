@@ -71,6 +71,13 @@ def build_dataset(cfg, split='train', load_labels=True):
                         'MODEL.HEAD.R_DIRECTION_ENABLE True')
                 keypoints_3d = load_tango_3d_keypoints(cfg.DATASET.KEYPOINTS)
                 g = PairDirectionGenerator(keypoints_3d, frame='camera')
+            elif h == 'pair_midpoint':
+                if not bool(getattr(cfg.MODEL.HEAD, 'R_MIDPOINT_ONLY', False)):
+                    raise ValueError(
+                        'pair_midpoint supervision requires '
+                        'MODEL.HEAD.R_MIDPOINT_ONLY True')
+                # Reuses the existing heatmap/keypoints targets; no new field.
+                g = None
             elif h == 'dense':
                 if cfg.MODE != 'dense':
                     raise ValueError("head 'dense' requires MODE=dense")
@@ -81,8 +88,8 @@ def build_dataset(cfg, split='train', load_labels=True):
             else:
                 raise ValueError(
                     f'{h} supervision needs a registered data adapter; only the '
-                    'heatmap / heatmap_ds / geom_dir / pair_direction / dense '
-                    'targets exist in this tree')
+                    'heatmap / heatmap_ds / geom_dir / pair_direction / '
+                    'pair_midpoint / dense targets exist in this tree')
 
             target_generators.append(g)
     else:
