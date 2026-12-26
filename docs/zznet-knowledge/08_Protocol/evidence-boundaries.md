@@ -6,7 +6,7 @@ type: protocol
 status: active
 language: zh
 created: 2026-12-18
-updated: 2026-12-25
+updated: 2026-12-26
 audience: [human, agent]
 tags: [evidence-boundary, data-roles, HIL, GT-RoI, SHIRT, disclosure, provenance]
 sources:
@@ -92,3 +92,5 @@ evidence_level: primary
 - ❌ 仅凭 Pair-Direction seed 2025 单模型结果正式关闭“Pair-R + 身份向量方向监督”方向，或宣称该机制无效：相对直接对照 Pair-R，两真实域 `E_q*`/`E_t*`/`E_pose*`/fail30 均更差（LB 3.017968° / 0.07130 / 67 vs 2.684621° / 0.06267 / 51；SL 3.601000° / 0.08232 / 28 vs 3.352699° / 0.07564 / 24）。Pair-R seed 2025 续训限制仍在。单 seed 探索未做配对 bootstrap / 多 seed 确认。HIL 为开发域。
 - ❌ 仅凭 Pair-Midpoint seed 2025 单模型结果宣称中点监督带来跨域收益或正式关闭该方向：相对直接对照 Pair-R，两真实域 `E_q*`/`E_t*`/`E_pose*` 均更差（LB 2.966231° / 0.02008 / 0.07186 / fail30 69 vs 2.684621° / 0.01582 / 0.06267 / 51；SL 3.565984° / 0.01749 / 0.07973 / fail30 24 vs 3.352699° / 0.01713 / 0.07564 / 24），仅 Synthetic `E_q*` 略低（0.587458° vs 0.597300°）；相对机制对照 Pair-Transport 两真实域 `E_q*` 也更差。Pair-R seed 2025 续训限制仍在。单 seed 探索未做配对 bootstrap / 多 seed 确认。HIL 为开发域。
 - ❌ 仅凭 Pair-Complement seed 2025 单模型结果宣称互补身份传递带来跨域收益或正式关闭该方向：相对直接对照 Pair-Transport，LB `E_t*`/`E_pose*` 略好但 `E_q*` 2.805227° vs 2.705391°、fail30 54 vs 54，SL 全指标更差（`E_q*` 3.367131° vs 3.263243°、fail30 26 vs 23）；相对 Pair-R 两真实域 `E_q*`/`E_t*`/`E_pose*`/fail30 均更差。Pair-R seed 2025 续训限制仍在。单 seed 探索未做配对 bootstrap / 多 seed 确认。HIL 为开发域。
+- ❌ 仅凭 MiDGeom-Detail seed 2025 单模型结果宣称原图高分辨率细节残差带来跨域收益或正式关闭该方向：相对直接对照 H，两真实域 `E_q*` 均更高（LB 2.892398° vs 2.739549°、SL 3.542738° vs 3.261023°），`E_pose*` 0.06768 vs 0.06312 / 0.07967 vs 0.07482，fail30 58 vs 50 / 29 vs 19（SL `E_t*` 仅 0.01784 vs 0.01791 略低）。单 seed 探索未做配对 bootstrap / 多 seed 确认。HIL 为开发域。
+- ❌ 仅凭 MiDGeom-CADFeedback seed 2025 单模型结果宣称跨域共同收益或正式关闭该方向：相对直接对照 H，Sunlamp `E_q*` 3.113557° vs 3.261023°、`E_pose*` 0.07315 vs 0.07482、fail30 19 vs 19 持平但 `E_t*` 略高（0.01881 vs 0.01791），Lightbox 全指标退化（`E_q*` 2.900746° vs 2.739549°、`E_pose*` 0.06854 vs 0.06312、fail30 61 vs 50），Synthetic `E_q*` 0.610896° vs 0.596417° 更高。单 seed 探索未做配对 bootstrap / 多 seed 确认。HIL 为开发域。

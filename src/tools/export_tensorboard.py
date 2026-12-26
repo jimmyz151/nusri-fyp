@@ -81,6 +81,14 @@ KEY_TAGS = {
     'train/dense_empty_sample_ratio',
     'train/dense_empty_valid_sample_ratio',
     'train/dense_valid_pixel_ratio',
+    'train/detail_feature_rms',
+    'train/detail_gate_mean',
+    'train/detail_gate_std',
+    'train/detail_highpass_rms',
+    'train/detail_injection_rms',
+    'train/detail_decoder_rms',
+    'train/detail_injection_ratio',
+    'train/detail_projection_weight_norm',
     'train/geom_dir',
     'train/geom_pos',
     'train/geom_ori',
@@ -94,6 +102,13 @@ KEY_TAGS = {
     'train/rot_projection',
     'train/rot_projection_over_main',
     'train/rot_effective_rank',
+    'train/cad_coord_loss',
+    'train/cad_depth_loss',
+    'train/cad_read_weighted',
+    'train/cad_discrepancy_rms',
+    'train/cad_injection_rms',
+    'train/cad_feature_rms',
+    'train/cad_min_relative_depth',
     'train/pair_direction_loss',
     'train/pair_direction_weighted',
     'train/pair_direction_cosine',
@@ -241,6 +256,10 @@ def parse_log(fp: str) -> List[Dict[str, Any]]:
             # 逐 epoch 训练损失汇总中的几何辅助项（geom_*）一并解析。
             for key, value in re.findall(
                     rf'\|\s*(geom_[A-Za-z0-9_]+)\s+({NUM})', raw):
+                pending['train_' + key] = _f(value)
+            # MiDGeom-Detail detached scalar diagnostics (detail_*).
+            for key, value in re.findall(
+                    rf'\|\s*(detail_[A-Za-z0-9_]+)\s+({NUM})', raw):
                 pending['train_' + key] = _f(value)
             # R pair head loss/components from the epoch summary line.
             for key, value in re.findall(
@@ -396,6 +415,11 @@ def export(exp: str) -> bool:
                   'train_q_mse', 'train_q_joint', 'train_q_joint_weighted',
                   'train_q_active_points', 'train_q_valid_points',
                   'train_q_multi_rate', 'train_q_joint_over_mse',
+                  'train_detail_feature_rms', 'train_detail_gate_mean',
+                  'train_detail_gate_std', 'train_detail_highpass_rms',
+                  'train_detail_injection_rms', 'train_detail_decoder_rms',
+                  'train_detail_injection_ratio',
+                  'train_detail_projection_weight_norm',
                   'train_geom_dir', 'train_geom_pos', 'train_geom_ori',
                   'train_geom_weighted', 'train_geom_over_r',
                   'train_geom_global', 'train_geom_global_weighted',

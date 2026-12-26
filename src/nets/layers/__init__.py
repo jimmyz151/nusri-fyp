@@ -5,7 +5,21 @@ Author: Tae Ha Park (tpark94@stanford.edu)
 '''
 
 from .norm import LayerNorm2d
+from .cad_feedback import (
+    CadGeometryFeedback,
+    build_cad_geometry_matrices,
+    depth_direction_from_readout,
+    perspective_cad_feedback,
+    gaussian_token_maps,
+    cad_discrepancy_maps,
+)
 
 __all__ = [
-    'LayerNorm2d'
+    'LayerNorm2d',
+    'CadGeometryFeedback',
+    'build_cad_geometry_matrices',
+    'depth_direction_from_readout',
+    'perspective_cad_feedback',
+    'gaussian_token_maps',
+    'cad_discrepancy_maps',
 ]

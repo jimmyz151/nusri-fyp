@@ -7,6 +7,7 @@ Author: Tae Ha Park (tpark94@stanford.edu)
 from .heatmap_loss import LossHeatmapMSE, LossHeatmapMSEKD
 from .joint_q_loss import LossHeatmapJointQ
 from .rotation_projection_loss import LossHeatmapMSERotationProjection
+from .cad_feedback_loss import LossCadReadout
 from .segmentation_loss import LossSegmentationCE
 from .middle_geometry_loss import (
     LossGeomDirectionMSE,
@@ -53,6 +54,7 @@ __all__ = [
     'LossHeatmapMSEKD',
     'LossHeatmapJointQ',
     'LossHeatmapMSERotationProjection',
+    'LossCadReadout',
     'LossSegmentationCE',
     'LossGeomDirectionMSE',
     'LossGeomDirectionWeightedMSE',

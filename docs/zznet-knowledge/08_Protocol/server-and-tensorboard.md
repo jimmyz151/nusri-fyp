@@ -183,6 +183,8 @@ Port 6006 busy 用 6007；单实验加 `--logdir_spec name:results/tensorboard/<
 | --- | --- |
 | `train/hmap` | training heatmap loss（MSE） |
 | `train/geom_dir` | training geometry-direction auxiliary loss `L_aux`（未乘 0.1；v1.9 `midgeom_fixed` / `midgeom_camera`） |
+| `train/cad_coord_loss`, `train/cad_depth_loss`, `train/cad_read_weighted` | MiDGeom-CADFeedback readout loss components（coord / depth / 0.1-weighted `L_read`；detached） |
+| `train/cad_discrepancy_rms`, `train/cad_injection_rms`, `train/cad_feature_rms`, `train/cad_min_relative_depth` | MiDGeom-CADFeedback detached geometry diagnostics（D RMS / injection RMS / F8 RMS / min relative depth） |
 | `train/geom_pos` | auxiliary position term `L_pos`（v1.9 `midgeom_fixed` / `midgeom_camera`） |
 | `train/geom_ori` | auxiliary direction term `L_dir`（A/B/D 为 Gaussian-modulated MSE；C/E 为 spatially weighted `G^2 ||V - d||^2`） |
 | `val/heat_eR` | synthetic validation `E_q*`，deg ↓ |

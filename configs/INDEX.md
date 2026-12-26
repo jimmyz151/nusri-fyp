@@ -42,6 +42,8 @@
 | `zznet-S-pair-complement.yaml` | 阶段 4 **Pair-Complement**：Pair-Transport + 互补身份感知证据传递（`R_COMPLEMENT_ENABLE`，需 `R_TRANSPORT_ENABLE`）；保持总位置响应守恒，仅按互换来源身份重分配新增正证据；无新增参数；仅实现与无数据自检（26/26），未启动训练 |
 | `zznet-S-pair-midpoint.yaml` | 阶段 4 **Pair-Midpoint**：原始 Pair-R + 训练专用无序点对中点 KL 监督（`R_MIDPOINT_ONLY`）；辅助头读取原始解码特征 `F_map`，无 FFT/证据传递，推理路径与 Pair-R 相同；训练专用参数 2,064，仅实现与无数据自检（28/28），未启动训练 |
 | `zznet-S-midgeom-structural.yaml` | 阶段 4 **MiDGeom-Structural**：MiDGeom-H + 多深度局部自相似性结构方向监督（`STRUCTURAL_DIRECTION`）；位置路径保留原始 Z，方向路径只读无参数结构表示 R(Z)；仅实现与无数据自检，未启动训练 |
+| `zznet-S-midgeom-cad-feedback.yaml` | 阶段 4 **MiDGeom-CADFeedback**：MiDGeom-H + Block 8/9 之间 Backbone 内部 CAD 留一几何反馈与相对深度修正（`CAD_FEEDBACK.ENABLE`）；新增 55,737 参数计入推理路径；仅实现与无数据自检（22/22），未启动训练 |
+| `zznet-S-midgeom-detail.yaml` | 阶段 4 **MiDGeom-Detail**：MiDGeom-H + 主 Heatmap Head 的 448 原图高分辨率细节残差（`MODEL.HEAD.DETAIL_ENABLE`）：RGB DetailEncoder → Decoder 语义 gate → 固定重叠可分离 7×7 高通 → 零初始化 1×1 投影；新增 11,104 参数计入推理路径；仅实现与无数据自检（23/23），未启动训练 |
 
 ## archive/
 

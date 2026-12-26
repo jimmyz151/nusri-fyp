@@ -13,9 +13,10 @@ import torch.nn as nn
 
 class LayerNorm2d(nn.Module):
     """ 对 [B, C, H, W] 特征图做逐位置 LayerNorm。 """
-    def __init__(self, num_channels, eps=1e-6):
+    def __init__(self, num_channels, eps=1e-6, affine=True):
         super(LayerNorm2d, self).__init__()
-        self.norm = nn.LayerNorm(num_channels, eps=eps)
+        self.norm = nn.LayerNorm(num_channels, eps=eps,
+                                 elementwise_affine=affine)
 
     def forward(self, x):
         x = x.permute(0, 2, 3, 1)

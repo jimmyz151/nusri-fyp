@@ -18,6 +18,7 @@ from .backbones import build_backbone
 from .heads     import build_head
 from .necks     import build_neck
 from .consistency import ConsistencyLoss
+from .loss.cad_feedback_loss import LossCadReadout
 from utils.utils import num_total_parameters
 
 logger = logging.getLogger(__name__)
@@ -145,6 +146,23 @@ class SPNv2(nn.Module):
                     and 'pair_direction_target' not in self.head_target_keys):
                 self.head_target_keys = tuple(self.head_target_keys) + (
                     'pair_direction_target',)
+        # MiDGeom-CADFeedback: the readout coordinate/depth loss consumes raw
+        # crop keypoints and the GT pose.  Keep the global whitelist unchanged.
+        self.cad_feedback_enabled = bool(
+            self.mode == 'research'
+            and getattr(cfg, 'CAD_FEEDBACK', None) is not None
+            and bool(getattr(cfg.CAD_FEEDBACK, 'ENABLE', False)))
+        self.cad_readout_loss = None
+        if self.cad_feedback_enabled:
+            if getattr(self.backbone, 'cad_feedback', None) is None:
+                raise RuntimeError(
+                    'CAD_FEEDBACK needs the backbone CAD feedback module')
+            extra = [key for key in (
+                'keypoints', 'rotationmatrix', 'translation')
+                if key not in self.head_target_keys]
+            if extra:
+                self.head_target_keys = tuple(self.head_target_keys) + tuple(extra)
+            self.cad_readout_loss = LossCadReadout()
         # Joint-Q and MiDGeom-Edge are the losses that read normalized crop
         # keypoints.  Extend the instance-level training whitelist once; keep
         # the global _RESEARCH_TARGETS tuple unchanged for every other head.
@@ -187,7 +205,12 @@ class SPNv2(nn.Module):
 
         # Backbone + neck forward pass
         images_a = x.to(gpu, non_blocking=True)
-        backbone_features = self.backbone(images_a)
+        cad_aux = None
+        if self.cad_feedback_enabled and is_train:
+            backbone_features, cad_aux = self.backbone(
+                images_a, return_cad_aux=True)
+        else:
+            backbone_features = self.backbone(images_a)
         features = self.neck(backbone_features)
 
         if is_train:
@@ -199,6 +222,10 @@ class SPNv2(nn.Module):
             grad_main = None
             grad_aux = None
             context = {} if self.use_context else None
+            if self.use_context:
+                # MiDGeom-Detail reads the already augmented/normalized 448
+                # input through the shared research context.
+                context['detail_image'] = images_a
             for i, head in enumerate(self.heads):
                 # --- Supervised loss if specified --- #
                 if i in self.loss_h_idx:
@@ -230,6 +257,36 @@ class SPNv2(nn.Module):
                             'gt': factor * terms['gt'],
                             'kd': factor * terms['kd'],
                         }
+
+            if cad_aux is not None:
+                cad_targets = {
+                    key: targets[key].to(gpu, non_blocking=True)
+                    for key in ('keypoints', 'rotationmatrix', 'translation')
+                }
+                cad_module = self.backbone.cad_feedback
+                l_read = self.cad_readout_loss(
+                    cad_aux['q'], cad_aux['g'],
+                    cad_targets['keypoints'],
+                    cad_targets['rotationmatrix'],
+                    cad_targets['translation'],
+                    cad_module.mu, cad_module.rho)
+                weighted_read = 0.1 * l_read
+                loss = loss + weighted_read
+                components = self.cad_readout_loss.last_components
+                discrepancy = cad_aux['discrepancy'].detach().float()
+                injection = cad_aux['injection'].detach().float()
+                feature = cad_aux['feature'].detach().float()
+                relative_depth = cad_aux['relative_depth'].detach().float()
+                losses['cad_coord_loss'] = components['cad_coord_loss']
+                losses['cad_depth_loss'] = components['cad_depth_loss']
+                losses['cad_read_weighted'] = weighted_read.detach()
+                losses['cad_discrepancy_rms'] = torch.sqrt(
+                    discrepancy.square().mean())
+                losses['cad_injection_rms'] = torch.sqrt(
+                    injection.square().mean())
+                losses['cad_feature_rms'] = torch.sqrt(
+                    feature.square().mean())
+                losses['cad_min_relative_depth'] = relative_depth.min()
 
             if ('pair_direction_loss' in losses
                     and 'pair_direction' in self.loss_head_names):
@@ -299,7 +356,7 @@ class SPNv2(nn.Module):
                 # head can feed the heatmap head; return only the solver input
                 # (the 11 heatmaps).  Training-only auxiliary heads are skipped
                 # so they never execute or add inference cost.
-                context = {'features': features}
+                context = {'features': features, 'detail_image': images_a}
                 outputs = {}
                 for i, head in enumerate(self.heads):
                     if getattr(head, 'training_only', False):

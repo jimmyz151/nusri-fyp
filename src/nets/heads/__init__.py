@@ -26,6 +26,7 @@ import torch
 
 from .vitpose import ViTPoseHead
 from .vitpose_fuse import ViTPoseMDFuseHead, ViTPoseMSFuseHead, ViTPoseMSFuse2Head
+from .vitpose_detail import ViTPoseDetailHead
 from .vitpose_pair_r import ViTPosePairRHead
 from .pair_transport import PairMidpointBranch
 from .vitpose_pair_residual import ViTPosePairResidualHead
@@ -95,6 +96,26 @@ def make_heatmap_head(in_channels, cfg, index=0):
     if head_cls is None:
         raise ValueError(f'Unsupported MODEL.HEAD.HEATMAP_FUSE: {fuse}')
     pair_variant = str(getattr(cfg.MODEL.HEAD, 'PAIR_VARIANT', 'none'))
+    detail_enable = bool(getattr(cfg.MODEL.HEAD, 'DETAIL_ENABLE', False))
+    if detail_enable:
+        if cfg.MODE != 'research':
+            raise ValueError('MODEL.HEAD.DETAIL_ENABLE requires MODE research')
+        if fuse != 'none':
+            raise ValueError("DETAIL_ENABLE requires HEATMAP_FUSE 'none'")
+        if pair_variant != 'none':
+            raise ValueError('DETAIL_ENABLE cannot be stacked with PAIR_VARIANT')
+        if bool(getattr(cfg.MODEL.HEAD, 'R_ENABLE', False)):
+            raise ValueError('DETAIL_ENABLE cannot be stacked with R_ENABLE')
+        if bool(getattr(cfg.MODEL.HEAD, 'PAIR_RESIDUAL', False)):
+            raise ValueError('DETAIL_ENABLE cannot be stacked with PAIR_RESIDUAL')
+        if bool(getattr(cfg.MODEL.HEAD, 'ROTATION_PROJECTION_ENABLE', False)):
+            raise ValueError(
+                'DETAIL_ENABLE cannot be stacked with ROTATION_PROJECTION_ENABLE')
+        if cfg.MODEL.HEAD.HEATMAP_LOSS != 'mse':
+            raise ValueError("DETAIL_ENABLE keeps HEATMAP_LOSS 'mse'")
+        if head_cls is not ViTPoseHead:
+            raise ValueError('DETAIL_ENABLE requires the original ViTPose head')
+        head_cls = ViTPoseDetailHead
     if pair_variant not in ('none', 'split', 'affine'):
         raise ValueError(
             "MODEL.HEAD.PAIR_VARIANT must be 'none', 'split' or 'affine'")
@@ -370,6 +391,7 @@ __all__ = [
     'ViTPoseMDFuseHead',
     'ViTPoseMSFuseHead',
     'ViTPoseMSFuse2Head',
+    'ViTPoseDetailHead',
     'ViTPosePairRHead',
     'PairMidpointBranch',
     'ViTPosePairResidualHead',

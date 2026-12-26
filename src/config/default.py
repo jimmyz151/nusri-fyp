@@ -317,6 +317,17 @@ _C.MIDDLE_SUPERVISION.DIRECTION_LOSS = 'gaussian_target'    # 'gaussian_target' 
                                                             #   multi_layer_projection + 12 layers)
 
 # ------------------------------------------------------------------------------ #
+# MiDGeom-CADFeedback: backbone-internal CAD geometry feedback (research only)
+# ------------------------------------------------------------------------------ #
+# A single coarse readout after Block 8 (index 7) predicts continuous keypoint
+# token coordinates and a bounded relative-depth direction.  A fixed FP64 CAD
+# leave-one-out matrix yields perspective-corrected coordinates; the Gaussian
+# discrepancy is injected into the patch tokens through a zero-initialised 1x1
+# convolution before Block 9.  Training adds 0.1 * L_read to L_main + 0.1 * L_geo.
+_C.CAD_FEEDBACK = CN()
+_C.CAD_FEEDBACK.ENABLE = False                             # False keeps the baseline/H path unchanged
+
+# ------------------------------------------------------------------------------ #
 # Dense P surface-fragment front end (MODE=dense only, separate from MiDGeom)
 # ------------------------------------------------------------------------------ #
 # Fixed mesh -> deterministic anchors/radii asset, dense training labels and
@@ -441,6 +452,8 @@ _C.MODEL.HEAD.Q_MARGIN = 0.20                               # Joint-Q interval m
 _C.MODEL.HEAD.Q_RADIUS_SIGMA = 3.0                          # Joint-Q far-competition radius in sigma; radius = Q_RADIUS_SIGMA * SIGMA
 _C.MODEL.HEAD.Q_WEIGHT = 1.0                                # Joint-Q loss weight; 0 = original MSE fallback (no extra term)
 _C.MODEL.HEAD.ATTACHMENT_LOSS_WEIGHT = 1.0                  # Research: relative MSE weight for attachment keypoints 8-10; mean-preserving, 1.0 = baseline
+_C.MODEL.HEAD.DETAIL_ENABLE = False                         # MiDGeom-Detail: RGB detail residual branch before the final 1x1 heatmap Conv;
+                                                            # research only with the original H layout; False keeps the frozen head
 _C.MODEL.HEAD.R_ENABLE = False                              # Research only: approximate-symmetric pair R head (shared S[4] + assignment D0[4] + A[3]); False keeps the original ViTPose head path
 _C.MODEL.HEAD.R_PAIR_WEIGHT = 0.10                          # R: weight of shared-position L_pair; finite and nonnegative
 _C.MODEL.HEAD.R_ASSIGN_WEIGHT = 0.25                        # R: weight of soft-label identity L_assign; finite and nonnegative
@@ -609,6 +622,8 @@ def update_config(cfg, args):
             'MODEL.HEAD.R_MIDPOINT_SIGMA must be a finite positive number')
     if not isinstance(getattr(rh, 'ROTATION_PROJECTION_ENABLE', False), bool):
         raise ValueError('MODEL.HEAD.ROTATION_PROJECTION_ENABLE must be boolean')
+    if not isinstance(getattr(rh, 'DETAIL_ENABLE', False), bool):
+        raise ValueError('MODEL.HEAD.DETAIL_ENABLE must be boolean')
     rot_weight = getattr(rh, 'ROTATION_PROJECTION_WEIGHT', 1.0)
     if isinstance(rot_weight, bool) or not isinstance(rot_weight, (int, float)) \
             or not math.isfinite(float(rot_weight)) or float(rot_weight) < 0.0:
@@ -1450,6 +1465,95 @@ def update_config(cfg, args):
         if cfg.TEST.POSE_PROTOCOL != 'spnv3' or cfg.TEST.PNP_RANSAC:
             raise ValueError(
                 'STRUCTURAL_DIRECTION keeps strict spnv3 and plain EPnP')
+    if bool(getattr(rh, 'DETAIL_ENABLE', False)):
+        # MiDGeom-Detail keeps the original H recipe and adds only the main
+        # heatmap head's RGB detail residual branch.
+        if cfg.MODE != 'research':
+            raise ValueError('MODEL.HEAD.DETAIL_ENABLE requires MODE research')
+        if not ms.ENABLE:
+            raise ValueError(
+                'DETAIL_ENABLE requires MIDDLE_SUPERVISION.ENABLE True')
+        if str(ms.MODE) != 'multi_layer_projection':
+            raise ValueError(
+                "DETAIL_ENABLE requires MIDDLE_SUPERVISION.MODE "
+                "'multi_layer_projection' (MiDGeom-H layout)")
+        if list(ms.BLOCK_INDICES) != list(range(12)):
+            raise ValueError(
+                'DETAIL_ENABLE requires BLOCK_INDICES [0..11] (MiDGeom-H layout)')
+        if str(ms.DIRECTION_FRAME) != 'camera':
+            raise ValueError("DETAIL_ENABLE requires DIRECTION_FRAME 'camera'")
+        if str(ms.DIRECTION_LOSS) != 'gaussian_target':
+            raise ValueError(
+                "DETAIL_ENABLE requires DIRECTION_LOSS 'gaussian_target'")
+        if bool(ms.GRAD_PROJECTION) or bool(
+                getattr(ms, 'STRUCTURAL_DIRECTION', False)):
+            raise ValueError(
+                'DETAIL_ENABLE cannot be stacked with GRAD_PROJECTION or '
+                'STRUCTURAL_DIRECTION')
+        if (cfg.MODEL.HEAD.NAMES != ['heatmap', 'geom_dir']
+                or cfg.MODEL.HEAD.LOSS_HEADS != ['heatmap', 'geom_dir']):
+            raise ValueError(
+                "DETAIL_ENABLE expects MAIN/aux heads ['heatmap', 'geom_dir']")
+        if [float(v) for v in cfg.MODEL.HEAD.LOSS_FACTORS] != [1.0, 0.1]:
+            raise ValueError('DETAIL_ENABLE expects LOSS_FACTORS [1.0, 0.1]')
+        if [int(v) for v in cfg.MODEL.HEAD.LOSS_NUMS] != [1, 1]:
+            raise ValueError('DETAIL_ENABLE expects LOSS_NUMS [1, 1]')
+        if (cfg.MODEL.HEAD.HEATMAP_ARCH != 'vitpose'
+                or str(cfg.MODEL.HEAD.HEATMAP_FUSE) != 'none'
+                or str(cfg.MODEL.HEAD.HEATMAP_LOSS) != 'mse'
+                or float(cfg.MODEL.HEAD.ATTACHMENT_LOSS_WEIGHT) != 1.0):
+            raise ValueError(
+                'DETAIL_ENABLE keeps HEATMAP_ARCH vitpose, HEATMAP_FUSE none, '
+                'HEATMAP_LOSS mse and ATTACHMENT_LOSS_WEIGHT 1.0')
+        if (bool(getattr(rh, 'R_ENABLE', False))
+                or bool(getattr(rh, 'R_DIRECTION_ENABLE', False))
+                or bool(getattr(rh, 'R_DYNAMIC_POSITION', False))
+                or bool(getattr(rh, 'R_WITH_MIDGEOM_H', False))
+                or bool(getattr(rh, 'PAIR_RESIDUAL', False))
+                or bool(getattr(rh, 'ROTATION_PROJECTION_ENABLE', False))
+                or str(getattr(rh, 'PAIR_VARIANT', 'none')) != 'none'):
+            raise ValueError(
+                'DETAIL_ENABLE cannot be stacked with Pair-R, Pair-Direction, '
+                'Pair-S, Pair-T, PairResidual, Pair-Split, Pair-Affine or '
+                'RotationProjection')
+        if cfg.CONSISTENCY.ENABLE or cfg.DISTILL.ENABLE:
+            raise ValueError(
+                'DETAIL_ENABLE cannot be stacked with consistency or distillation')
+        if cfg.ODR.MIN_ENTROPY:
+            raise ValueError('DETAIL_ENABLE does not use the legacy ODR switch')
+        if cfg.TEST.ENSEMBLE_MODELS or cfg.TEST.ENSEMBLE_DIAGNOSTIC:
+            raise ValueError(
+                'DETAIL_ENABLE is single-model, single-forward; no ensemble or TTA')
+        if cfg.TEST.PROBE_ENABLE:
+            raise ValueError('DETAIL_ENABLE keeps TEST.PROBE_ENABLE False')
+        if cfg.TEST.HEAD != ['heatmap']:
+            raise ValueError("DETAIL_ENABLE keeps TEST.HEAD ['heatmap']")
+        if cfg.TEST.POSE_PROTOCOL != 'spnv3' or cfg.TEST.PNP_RANSAC:
+            raise ValueError(
+                'DETAIL_ENABLE keeps strict spnv3 and plain EPnP')
+        if (cfg.MODEL.BACKBONE.NAME != 'vitpose_vits16'
+                or cfg.MODEL.BACKBONE.VIT_BACKEND != 'timm'
+                or cfg.MODEL.BACKBONE.VIT_MODEL_NAME != 'deit3_small_patch16_224'):
+            raise ValueError(
+                'DETAIL_ENABLE keeps the DeiT III ViT-S/16 backbone')
+        heatmap_hw = [
+            int(s / cfg.DATASET.OUTPUT_SIZE[0]) for s in cfg.DATASET.INPUT_SIZE]
+        if (not cfg.DATASET.UDP or cfg.DATASET.NUM_KEYPOINTS != 11
+                or list(cfg.DATASET.INPUT_SIZE) != [448, 448]
+                or heatmap_hw != [112, 112]
+                or float(cfg.DATASET.SIGMA) != 2.0
+                or cfg.DATASET.ROI.REFLECT_KEYPOINTS):
+            raise ValueError(
+                'DETAIL_ENABLE requires UDP, 11 keypoints, 448x448 input, '
+                '112x112 heatmaps, SIGMA 2 and REFLECT_KEYPOINTS False')
+        if cfg.MODEL.NECK.NAME != 'none':
+            raise ValueError("DETAIL_ENABLE keeps MODEL.NECK.NAME 'none'")
+        if cfg.TRAIN.FREEZE_BACKBONE:
+            raise ValueError('DETAIL_ENABLE fine-tunes the full backbone')
+        if cfg.MODEL.PRETRAIN_FILE:
+            raise ValueError(
+                'DETAIL_ENABLE trains from the original pretrained backbone, '
+                'not a full-model checkpoint')
     if ms.ENABLE:
         if cfg.MODE != 'research':
             raise ValueError('MIDDLE_SUPERVISION.ENABLE requires MODE research')
@@ -1607,6 +1711,88 @@ def update_config(cfg, args):
         if cfg.TEST.POSE_PROTOCOL != 'spnv3' or cfg.TEST.PNP_RANSAC:
             raise ValueError(
                 'RotationProjection keeps strict spnv3 and plain EPnP')
+
+    cad = cfg.CAD_FEEDBACK
+    if not isinstance(cad.ENABLE, bool):
+        raise ValueError('CAD_FEEDBACK.ENABLE must be boolean')
+    if cad.ENABLE:
+        # MiDGeom-CADFeedback: only the original MiDGeom-H layout plus the
+        # single inter-block feedback module; no other research branch stacks.
+        if cfg.MODE != 'research':
+            raise ValueError('CAD_FEEDBACK.ENABLE requires MODE research')
+        if not ms.ENABLE:
+            raise ValueError('CAD_FEEDBACK.ENABLE requires MIDDLE_SUPERVISION.ENABLE True')
+        if str(ms.MODE) != 'multi_layer_projection':
+            raise ValueError(
+                "CAD_FEEDBACK.ENABLE requires MIDDLE_SUPERVISION.MODE "
+                "'multi_layer_projection'")
+        if list(ms.BLOCK_INDICES) != list(range(12)):
+            raise ValueError(
+                'CAD_FEEDBACK.ENABLE requires MIDDLE_SUPERVISION.BLOCK_INDICES [0..11]')
+        if str(ms.DIRECTION_FRAME) != 'camera':
+            raise ValueError(
+                "CAD_FEEDBACK.ENABLE requires DIRECTION_FRAME 'camera'")
+        if str(ms.DIRECTION_LOSS) != 'gaussian_target':
+            raise ValueError(
+                "CAD_FEEDBACK.ENABLE requires DIRECTION_LOSS 'gaussian_target'")
+        if bool(ms.GRAD_PROJECTION):
+            raise ValueError(
+                'CAD_FEEDBACK.ENABLE cannot be stacked with GRAD_PROJECTION')
+        if (cfg.MODEL.HEAD.NAMES != ['heatmap', 'geom_dir']
+                or cfg.MODEL.HEAD.LOSS_HEADS != ['heatmap', 'geom_dir']):
+            raise ValueError(
+                "CAD_FEEDBACK expects MAIN/aux heads ['heatmap', 'geom_dir']")
+        if [float(v) for v in cfg.MODEL.HEAD.LOSS_FACTORS] != [1.0, 0.1]:
+            raise ValueError('CAD_FEEDBACK expects LOSS_FACTORS [1.0, 0.1]')
+        if [int(v) for v in cfg.MODEL.HEAD.LOSS_NUMS] != [1, 1]:
+            raise ValueError('CAD_FEEDBACK expects LOSS_NUMS [1, 1]')
+        if (cfg.MODEL.HEAD.HEATMAP_ARCH != 'vitpose'
+                or str(cfg.MODEL.HEAD.HEATMAP_FUSE) != 'none'
+                or str(cfg.MODEL.HEAD.HEATMAP_LOSS) != 'mse'
+                or float(cfg.MODEL.HEAD.ATTACHMENT_LOSS_WEIGHT) != 1.0):
+            raise ValueError(
+                'CAD_FEEDBACK keeps HEATMAP_ARCH vitpose, HEATMAP_FUSE none, '
+                'HEATMAP_LOSS mse and ATTACHMENT_LOSS_WEIGHT 1.0')
+        if (bool(getattr(cfg.MODEL.HEAD, 'R_ENABLE', False))
+                or bool(getattr(cfg.MODEL.HEAD, 'R_DIRECTION_ENABLE', False))
+                or bool(getattr(cfg.MODEL.HEAD, 'R_TRANSPORT_ENABLE', False))
+                or bool(getattr(cfg.MODEL.HEAD, 'R_COMPLEMENT_ENABLE', False))
+                or bool(getattr(cfg.MODEL.HEAD, 'R_MIDPOINT_ONLY', False))
+                or bool(getattr(cfg.MODEL.HEAD, 'R_DYNAMIC_POSITION', False))
+                or bool(getattr(cfg.MODEL.HEAD, 'R_WITH_MIDGEOM_H', False))
+                or bool(getattr(cfg.MODEL.HEAD, 'PAIR_RESIDUAL', False))
+                or bool(getattr(cfg.MODEL.HEAD, 'ROTATION_PROJECTION_ENABLE', False))
+                or str(getattr(cfg.MODEL.HEAD, 'PAIR_VARIANT', 'none')) != 'none'):
+            raise ValueError(
+                'CAD_FEEDBACK cannot be stacked with Pair-R / Pair-S / Pair-T / '
+                'Pair-Direction / PairResidual / Pair-Split / Pair-Affine / '
+                'RotationProjection')
+        if cfg.CONSISTENCY.ENABLE or cfg.DISTILL.ENABLE:
+            raise ValueError(
+                'CAD_FEEDBACK cannot be stacked with consistency or distillation')
+        if (cfg.MODEL.BACKBONE.NAME != 'vitpose_vits16'
+                or cfg.MODEL.BACKBONE.VIT_BACKEND != 'timm'
+                or cfg.MODEL.BACKBONE.VIT_MODEL_NAME != 'deit3_small_patch16_224'):
+            raise ValueError('CAD_FEEDBACK keeps the DeiT III ViT-S/16 backbone')
+        if (not cfg.DATASET.UDP or cfg.DATASET.NUM_KEYPOINTS != 11
+                or list(cfg.DATASET.INPUT_SIZE) != [448, 448]
+                or list(cfg.DATASET.OUTPUT_SIZE) != [4]
+                or cfg.DATASET.ROI.REFLECT_KEYPOINTS):
+            raise ValueError(
+                'CAD_FEEDBACK requires UDP, 11 keypoints, 448x448 input, '
+                'stride-4 targets and REFLECT_KEYPOINTS False')
+        if cfg.MODEL.NECK.NAME != 'none':
+            raise ValueError("CAD_FEEDBACK keeps MODEL.NECK.NAME 'none'")
+        if cfg.TRAIN.FREEZE_BACKBONE:
+            raise ValueError('CAD_FEEDBACK fine-tunes the full backbone')
+        if cfg.MODEL.PRETRAIN_FILE:
+            raise ValueError(
+                'CAD_FEEDBACK trains from the original pretrained backbone, '
+                'not a full-model checkpoint')
+        if cfg.TEST.HEAD != ['heatmap']:
+            raise ValueError("CAD_FEEDBACK keeps TEST.HEAD ['heatmap']")
+        if cfg.TEST.POSE_PROTOCOL != 'spnv3' or cfg.TEST.PNP_RANSAC:
+            raise ValueError('CAD_FEEDBACK keeps strict spnv3 and plain EPnP')
 
     # Dense P block checks (defaults must stay valid for every historical config).
     dense = cfg.DENSE

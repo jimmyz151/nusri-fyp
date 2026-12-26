@@ -25,6 +25,11 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
+from ..layers.cad_feedback import (
+    CAD_FEEDBACK_AFTER_BLOCK,
+    CadGeometryFeedback,
+)
+
 logger = logging.getLogger(__name__)
 
 # Pinned DeiT III Small 22K->1K sources. Keyed by file extension.
@@ -236,6 +241,21 @@ class ViTPoseBackbone(nn.Module):
         self.out_strides = [16]
         self.head_in_channels = self.embed_dim
         self._captured = {}
+        # MiDGeom-CADFeedback: explicit inter-block CAD geometry feedback
+        # between Blocks 8 and 9.  Disabled by default so historical paths are
+        # untouched; construction uses its own preserved RNG scope.
+        self.cad_feedback = None
+        cad_cfg = getattr(cfg, 'CAD_FEEDBACK', None)
+        if (cfg.MODE == 'research' and cad_cfg is not None
+                and bool(getattr(cad_cfg, 'ENABLE', False))):
+            if backend != 'timm' or not hasattr(self.model, 'blocks'):
+                raise ValueError(
+                    'CAD_FEEDBACK requires the timm ViT backbone with blocks')
+            keypoints_path = _resolve_path(cfg.ROOT, cfg.DATASET.KEYPOINTS)
+            seed = int(cfg.SEED) if cfg.SEED is not None else 0
+            self.cad_feedback = CadGeometryFeedback(
+                self.embed_dim, int(cfg.DATASET.NUM_KEYPOINTS),
+                keypoints_path=keypoints_path, seed=seed)
         self._out_indices = [int(i) for i in cfg.MODEL.BACKBONE.OUT_INDICES]
         if self._out_indices:
             blocks = getattr(self.model, 'blocks', None)
@@ -312,6 +332,13 @@ class ViTPoseBackbone(nn.Module):
         return hook
 
     def _sync_aux_hook(self, mode):
+        if self.cad_feedback is not None:
+            # The CAD path captures block outputs explicitly during its
+            # inter-block forward; hook order must not define aux semantics.
+            self._aux_capture = False
+            self._aux_output = None
+            self._aux_outputs = {}
+            return
         if self._aux_layer is not None:
             if mode and self._aux_handle is None:
                 block = self.model.blocks[self._aux_layer]
@@ -362,6 +389,69 @@ class ViTPoseBackbone(nn.Module):
             raise ValueError(f'Expected {h}x{w} patch tokens, got {n}')
         return feat.transpose(1, 2).reshape(b, c, h, w)
 
+    def _forward_timm_cad(self, x, use_aux):
+        """Explicit block loop inserting CAD feedback once after Block 8.
+
+        Runs in both train and eval mode.  Block outputs are captured directly
+        in block order: Block 8 (index 7) is the pre-injection output used by
+        H's 8th auxiliary projection; Blocks 9-12 (indices 8-11) see the
+        injected tokens.  With zero injection this path matches timm's
+        forward_features.
+        """
+        model = self.model
+        if getattr(model, 'grad_checkpointing', False):
+            raise ValueError(
+                'CAD_FEEDBACK explicit block path does not support '
+                'grad_checkpointing')
+        tokens = model.patch_embed(x)
+        tokens = model._pos_embed(tokens)
+        tokens = model.patch_drop(tokens)
+        tokens = model.norm_pre(tokens)
+
+        captured = {}
+        aux_outputs = {}
+        aux_single = None
+        cad_aux = None
+        for i, blk in enumerate(model.blocks):
+            tokens = blk(tokens)
+            if self._out_indices and i in self._out_indices:
+                captured[i] = tokens
+            if use_aux:
+                if self._aux_layers:
+                    if i in self._aux_layers:
+                        aux_outputs[i] = tokens
+                elif self._aux_layer is not None and i == self._aux_layer:
+                    aux_single = tokens
+            if i == CAD_FEEDBACK_AFTER_BLOCK:
+                tokens, step_aux = self.cad_feedback(tokens)
+                cad_aux = step_aux
+
+        final_tokens = model.norm(tokens)
+        features = [self._tokens_to_map(final_tokens, x)]
+        if self._out_indices:
+            missing = [i for i in self._out_indices if i not in captured]
+            if missing:
+                raise RuntimeError(
+                    f'OUT_INDICES captured no block output for {missing}')
+            features += [self._tokens_to_map(captured[i], x)
+                         for i in self._out_indices]
+        if use_aux:
+            if self._aux_layers:
+                missing = [i for i in self._aux_layers
+                           if i not in aux_outputs]
+                if missing:
+                    raise RuntimeError(
+                        'MIDDLE_SUPERVISION captured no block output '
+                        f'for indices {missing}')
+                features += [self._tokens_to_map(aux_outputs[i], x)
+                             for i in self._aux_layers]
+            else:
+                if aux_single is None:
+                    raise RuntimeError(
+                        'MIDDLE_SUPERVISION captured no block output')
+                features.append(self._tokens_to_map(aux_single, x))
+        return features, cad_aux
+
     def _forward_torchvision(self, x):
         b, _, h_in, w_in = x.shape
         h, w = h_in // 16, w_in // 16
@@ -384,7 +474,20 @@ class ViTPoseBackbone(nn.Module):
         tokens = self.model.encoder.ln(tokens)
         return tokens[:, 1:].transpose(1, 2).reshape(b, self.embed_dim, h, w)
 
-    def forward(self, x):
+    def forward(self, x, return_cad_aux=False):
+        if self.cad_feedback is not None:
+            if self._out_indices:
+                self._captured.clear()
+            use_aux = ((self._aux_layer is not None or bool(self._aux_layers))
+                       and self.training)
+            try:
+                features, cad_aux = self._forward_timm_cad(x, use_aux)
+            finally:
+                if self._out_indices:
+                    self._captured.clear()
+            if return_cad_aux:
+                return features, cad_aux
+            return features
         if self._out_indices:
             self._captured.clear()
         use_aux = ((self._aux_layer is not None or bool(self._aux_layers))
