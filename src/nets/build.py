@@ -163,6 +163,22 @@ class SPNv2(nn.Module):
             if extra:
                 self.head_target_keys = tuple(self.head_target_keys) + tuple(extra)
             self.cad_readout_loss = LossCadReadout()
+        # MiDGeom-CADReadout: the independent Block 8 readout head consumes
+        # raw crop keypoints and the GT pose.  Keep the global whitelist
+        # unchanged; the head is training-only and has no inference path.
+        self.cad_readout_enabled = bool(
+            self.mode == 'research'
+            and getattr(cfg, 'CAD_READOUT', None) is not None
+            and bool(getattr(cfg.CAD_READOUT, 'ENABLE', False)))
+        if self.cad_readout_enabled:
+            if 'cad_readout' not in self.head_names:
+                raise RuntimeError(
+                    "CAD_READOUT.ENABLE needs the 'cad_readout' head")
+            extra = [key for key in (
+                'keypoints', 'rotationmatrix', 'translation')
+                if key not in self.head_target_keys]
+            if extra:
+                self.head_target_keys = tuple(self.head_target_keys) + tuple(extra)
         # Joint-Q and MiDGeom-Edge are the losses that read normalized crop
         # keypoints.  Extend the instance-level training whitelist once; keep
         # the global _RESEARCH_TARGETS tuple unchanged for every other head.

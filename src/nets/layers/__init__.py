@@ -6,7 +6,9 @@ Author: Tae Ha Park (tpark94@stanford.edu)
 
 from .norm import LayerNorm2d
 from .cad_feedback import (
+    CadGeometryReadout,
     CadGeometryFeedback,
+    cad_normalization_stats,
     build_cad_geometry_matrices,
     depth_direction_from_readout,
     perspective_cad_feedback,
@@ -16,7 +18,9 @@ from .cad_feedback import (
 
 __all__ = [
     'LayerNorm2d',
+    'CadGeometryReadout',
     'CadGeometryFeedback',
+    'cad_normalization_stats',
     'build_cad_geometry_matrices',
     'depth_direction_from_readout',
     'perspective_cad_feedback',

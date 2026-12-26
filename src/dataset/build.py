@@ -78,6 +78,14 @@ def build_dataset(cfg, split='train', load_labels=True):
                         'MODEL.HEAD.R_MIDPOINT_ONLY True')
                 # Reuses the existing heatmap/keypoints targets; no new field.
                 g = None
+            elif h == 'cad_readout':
+                if not bool(getattr(getattr(cfg, 'CAD_READOUT', None),
+                                    'ENABLE', False)):
+                    raise ValueError(
+                        'cad_readout supervision requires '
+                        'CAD_READOUT.ENABLE True')
+                # Reuses keypoints / rotationmatrix / translation targets.
+                g = None
             elif h == 'dense':
                 if cfg.MODE != 'dense':
                     raise ValueError("head 'dense' requires MODE=dense")
@@ -89,7 +97,7 @@ def build_dataset(cfg, split='train', load_labels=True):
                 raise ValueError(
                     f'{h} supervision needs a registered data adapter; only the '
                     'heatmap / heatmap_ds / geom_dir / pair_direction / '
-                    'pair_midpoint / dense targets exist in this tree')
+                    'pair_midpoint / cad_readout / dense targets exist in this tree')
 
             target_generators.append(g)
     else:

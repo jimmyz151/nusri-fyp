@@ -44,6 +44,8 @@
 | `zznet-S-midgeom-structural.yaml` | 阶段 4 **MiDGeom-Structural**：MiDGeom-H + 多深度局部自相似性结构方向监督（`STRUCTURAL_DIRECTION`）；位置路径保留原始 Z，方向路径只读无参数结构表示 R(Z)；仅实现与无数据自检，未启动训练 |
 | `zznet-S-midgeom-cad-feedback.yaml` | 阶段 4 **MiDGeom-CADFeedback**：MiDGeom-H + Block 8/9 之间 Backbone 内部 CAD 留一几何反馈与相对深度修正（`CAD_FEEDBACK.ENABLE`）；新增 55,737 参数计入推理路径；仅实现与无数据自检（22/22），未启动训练 |
 | `zznet-S-midgeom-detail.yaml` | 阶段 4 **MiDGeom-Detail**：MiDGeom-H + 主 Heatmap Head 的 448 原图高分辨率细节残差（`MODEL.HEAD.DETAIL_ENABLE`）：RGB DetailEncoder → Decoder 语义 gate → 固定重叠可分离 7×7 高通 → 零初始化 1×1 投影；新增 11,104 参数计入推理路径；仅实现与无数据自检（23/23），未启动训练 |
+| `zznet-S-midgeom-cad-readout.yaml` | 阶段 4 **MiDGeom-CADReadout**：MiDGeom-H + 独立 training-only Block 8 CAD 几何读出辅助头（`CAD_READOUT.ENABLE`，复用 CADFeedback 的 q/g 读出、坐标/深度定义、初始化与 SmoothL1，无重建/差异热图/注入）；推理剥离全部辅助头，Params/FLOPs 与 H 相同；仅实现与无数据自检（16/16），未启动训练 |
+| `zznet-S-midgeom-fourier-mix.yaml` | 阶段 4 **MiDGeom-FourierMix**：发布版 `zznet_v2`（MidGeom-B）+ 训练期 Fourier Amplitude Mix（448×448 RoI 裁剪后、RC_mix 前从同 batch 另选供体，`prob=0.5`、`λ~U(0,0.5)`，保留源相位与全部源标签，独立 RNG 流；模型/损失/优化器/推理与其余增强不变）；仅实现与无数据自检（16/16），未启动训练 |
 
 ## archive/
 

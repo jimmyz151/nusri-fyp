@@ -40,6 +40,8 @@ evidence_level: hypothesis
 | [midgeom-structural.md](midgeom-structural.md) | **2026-12-25 Stage 4 MiDGeom-Structural**：MiDGeom-H + 多深度局部自相似性结构方向监督（`STRUCTURAL_DIRECTION`）；假设、结构变换、配置隔离、自检与拟执行命令（仅实现，未训练） |
 | [midgeom-cad-feedback.md](midgeom-cad-feedback.md) | **2026-12-26 Stage 4 MiDGeom-CADFeedback**：MiDGeom-H + Backbone Block 8/9 之间显式 CAD 留一几何反馈与相对深度修正（`CAD_FEEDBACK.ENABLE`）；假设、数学、配置隔离、自检（22/22）与拟执行命令（仅实现，未训练） |
 | [midgeom-detail.md](midgeom-detail.md) | **2026-12-26 Stage 4 MiDGeom-Detail**：MiDGeom-H + 原图高分辨率 RGB 细节残差（`MODEL.HEAD.DETAIL_ENABLE`）：Decoder 语义门控 + 重叠可分离高通 + 零初始化投影；假设、设计、DARK 数学自检、成本与自检（23/23）、拟执行命令（仅实现，未训练） |
+| [midgeom-cad-readout.md](midgeom-cad-readout.md) | **2026-12-26 Stage 4 MiDGeom-CADReadout**：MiDGeom-H + 独立 training-only Block 8 CAD 几何读出辅助头（`CAD_READOUT.ENABLE`，复用 CADFeedback 读出/坐标/深度/初始化/SmoothL1，无重建/差异热图/反馈注入）；假设、设计、配置隔离、自检（16/16）与拟执行命令（仅实现，未训练） |
+| [fourier-amplitude-mix.md](fourier-amplitude-mix.md) | **2026-12-26 Stage 4 MiDGeom-FourierMix**：`zznet_v2`（MidGeom-B）+ 训练期 Fourier Amplitude Mix（RoI 裁剪后、RC_mix 前同 batch 供体幅度混合，保留源相位与标签，独立 RNG 流）；假设、公式、配置隔离、自检（16/16）、拟执行命令（仅实现，未训练） |
 | [pair-direction.md](pair-direction.md) | **2026-12-24 Stage 4 Pair-Direction**：原始 Pair-R + 动态身份向量点对方向监督（`R_DIRECTION_ENABLE`）；假设、公式、配置隔离、自检与拟执行命令（仅实现，未训练） |
 | [pair-transport.md](pair-transport.md) | **2026-12-25 Stage 4 Pair-Transport**：Pair-R + 无序点对中点概率分布与双向空间证据传递（`R_TRANSPORT_ENABLE`）；假设、公式、配置隔离、自检与拟执行命令（仅实现，未训练） |
 | [pair-complement.md](pair-complement.md) | **2026-12-25 Stage 4 Pair-Complement**：Pair-Transport + 互补身份感知证据传递（`R_COMPLEMENT_ENABLE`）；假设、公式、守恒/交换性质、配置隔离、自检与拟执行命令（仅实现，未训练） |

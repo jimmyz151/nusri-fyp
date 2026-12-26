@@ -22,6 +22,8 @@ from __future__ import absolute_import
 from __future__ import division
 from __future__ import print_function
 
+import os
+
 import torch
 
 from .vitpose import ViTPoseHead
@@ -32,6 +34,8 @@ from .pair_transport import PairMidpointBranch
 from .vitpose_pair_residual import ViTPosePairResidualHead
 from .vitpose_pair_structured import ViTPosePairHead, PairSplitHead, PairAffineHead
 from .geom_direction import GeomDirectionHead
+from .cad_readout import CadReadoutHead
+from ..layers.cad_feedback import CAD_READOUT_BLOCK_INDEX
 from .pair_direction import PairDirectionHead
 from .pair_midpoint import PairMidpointHead
 from .dense import DenseSurfaceHead
@@ -44,6 +48,7 @@ LOSS_TAGS = {
     'segmentation': 'segm',
     'geometry': 'geom',
     'geom_dir': 'geom_dir',
+    'cad_readout': 'cad_readout',
     'pair_direction': 'pair_direction',
     'pair_midpoint': 'pair_midpoint',
     'dense': 'dense',
@@ -318,6 +323,36 @@ def make_geom_dir_head(in_channels, cfg, index=0):
         torch.random.set_rng_state(rng_state)
 
 
+def make_cad_readout_head(in_channels, cfg, index=0):
+    """Training-only Block 8 CAD geometry readout auxiliary head."""
+    del index
+    cad = getattr(cfg, 'CAD_READOUT', None)
+    if cad is None or not bool(getattr(cad, 'ENABLE', False)):
+        raise ValueError(
+            "head 'cad_readout' requires CAD_READOUT.ENABLE True")
+    feature_index = 1 + len(cfg.MODEL.BACKBONE.OUT_INDICES)
+    keypoints_path = str(cfg.DATASET.KEYPOINTS)
+    if not os.path.isabs(keypoints_path):
+        keypoints_path = os.path.join(cfg.ROOT, keypoints_path)
+    loss_weight = 0.1
+    if 'cad_readout' in cfg.MODEL.HEAD.LOSS_HEADS:
+        idx = list(cfg.MODEL.HEAD.LOSS_HEADS).index('cad_readout')
+        loss_weight = float(cfg.MODEL.HEAD.LOSS_FACTORS[idx])
+    # Preserve the global CPU RNG state: construction of the aux head must not
+    # change shared backbone/head initialisation or data/augmentation streams.
+    rng_state = torch.random.get_rng_state()
+    try:
+        return CadReadoutHead(
+            in_channels, cfg.DATASET.NUM_KEYPOINTS,
+            keypoints_path=keypoints_path,
+            feature_index=feature_index,
+            block_index=CAD_READOUT_BLOCK_INDEX,
+            seed=int(cfg.SEED) if cfg.SEED is not None else 0,
+            loss_weight=loss_weight)
+    finally:
+        torch.random.set_rng_state(rng_state)
+
+
 def make_pair_direction_head(in_channels, cfg, index=0):
     """Training-only Pair-Direction head on the original Pair-R identity U."""
     del in_channels, index
@@ -366,6 +401,7 @@ HEADS = {
     'segmentation': make_segmentation_head,
     'geometry': make_geometry_head,
     'geom_dir': make_geom_dir_head,
+    'cad_readout': make_cad_readout_head,
     'pair_direction': make_pair_direction_head,
     'pair_midpoint': make_pair_midpoint_head,
     'dense': make_dense_head,
@@ -399,6 +435,7 @@ __all__ = [
     'PairSplitHead',
     'PairAffineHead',
     'GeomDirectionHead',
+    'CadReadoutHead',
     'PairDirectionHead',
     'PairMidpointHead',
     'DenseSurfaceHead',

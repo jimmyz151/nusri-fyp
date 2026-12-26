@@ -38,6 +38,7 @@ CAD_GAUSS_SIGMA = 1.5              # token units
 CAD_DEPTH_SCALE = 14.0             # v -> a = v / 14
 CAD_DEPTH_BOUND = 0.8              # ||g|| < 0.8, hence relative depth > 0.2
 CAD_FEEDBACK_AFTER_BLOCK = 7       # after Block 8 (1-based), before Block 9
+CAD_READOUT_BLOCK_INDEX = 7        # raw Block 8 output (0-based); CLS removed
 CAD_READOUT_CHANNELS = 32
 CAD_READOUT_POOL = 4
 CAD_READOUT_FEATURES = CAD_READOUT_CHANNELS * (
@@ -54,6 +55,20 @@ def _as_numpy_points(points):
         raise ValueError(
             f'CAD keypoints must be [11, 3] or [3, 11], got {arr.shape}')
     return arr
+
+
+def cad_normalization_stats(keypoints_3d):
+    """Return the CAD centering ``mu [3]`` and normalisation radius ``rho``.
+
+    Both are ``torch.float64``, mirroring the buffers in ``CadGeometryFeedback``
+    without constructing the leave-one-out feedback matrix.
+    """
+    X = _as_numpy_points(keypoints_3d)
+    mu = X.mean(axis=0)
+    rho = float(np.max(np.linalg.norm(X - mu, axis=1)))
+    if not math.isfinite(rho) or rho <= 0.0:
+        raise ValueError('CAD normalisation radius must be finite and positive')
+    return torch.from_numpy(mu), torch.tensor(rho, dtype=torch.float64)
 
 
 def build_cad_geometry_matrices(keypoints_3d):
@@ -148,18 +163,27 @@ def cad_discrepancy_maps(q, q_geo, grid_size=CAD_GRID_SIZE,
             - gaussian_token_maps(q, grid_size, sigma))
 
 
-class CadGeometryFeedback(nn.Module):
-    """Coarse readout + perspective CAD feedback + zero-init injection."""
+class CadGeometryReadout(nn.Module):
+    """Coarse geometry readout reused by CADFeedback and CADReadout.
 
-    def __init__(self, in_channels, num_keypoints, keypoints_path, seed=0):
-        super(CadGeometryFeedback, self).__init__()
+    Input is the CLS-free raw Block 8 map ``F8 [B, 384, 28, 28]``:
+    affine-free LayerNorm2d -> 1x1 Conv 384->32 (Xavier uniform, no bias) ->
+    GELU -> AvgPool2d(4, 4) -> flatten 1568 -> Linear(1568, 25) (std 0.01).
+    Output is continuous keypoint token coordinates ``q [B, 11, 2]`` and the
+    bounded relative-depth direction ``g [B, 3]``.  Construction uses a
+    dedicated local generator inside an isolated RNG scope so it never shifts
+    the shared backbone, heads or data/augmentation RNG stream.
+    """
+
+    def __init__(self, in_channels, num_keypoints, seed=0):
+        super(CadGeometryReadout, self).__init__()
         in_channels = int(in_channels)
         num_keypoints = int(num_keypoints)
         if in_channels != 384:
             raise ValueError(
-                'CAD feedback expects the 384-channel ViT-S token width')
+                'CAD geometry readout expects the 384-channel ViT-S token width')
         if num_keypoints != NUM_CAD_KEYPOINTS:
-            raise ValueError('CAD feedback expects the 11-keypoint CAD set')
+            raise ValueError('CAD geometry readout expects the 11-keypoint CAD set')
         self.in_channels = in_channels
         self.num_keypoints = num_keypoints
 
@@ -177,14 +201,13 @@ class CadGeometryFeedback(nn.Module):
                                      stride=CAD_READOUT_POOL)
             self.fc = nn.Linear(CAD_READOUT_FEATURES, CAD_READOUT_OUT,
                                 bias=True)
-            self.inject = nn.Conv2d(num_keypoints, in_channels,
-                                    kernel_size=1, bias=False)
         finally:
             torch.random.set_rng_state(cpu_rng)
             if cuda_rng is not None:
                 torch.cuda.set_rng_state_all(cuda_rng)
 
-        # Dedicated local generator for the new layers only.
+        # Dedicated local generator for the readout layers only; same seed
+        # recipe and draw order as the original CADFeedback module.
         gen = torch.Generator(device='cpu')
         gen.manual_seed(
             (int(seed) * 1000003 + 0x0CADF) & 0x7fffffff)
@@ -195,6 +218,53 @@ class CadGeometryFeedback(nn.Module):
             self.conv.weight.uniform_(-bound, bound, generator=gen)
             self.fc.weight.normal_(0.0, CAD_READOUT_LINEAR_STD, generator=gen)
             self.fc.bias.zero_()
+
+    def forward(self, feature):
+        """Readout on ``F8``; returns FP32 ``(q [B,11,2], g [B,3])``."""
+        if feature.ndim != 4:
+            raise ValueError('CAD geometry readout expects [B, C, H, W] F8')
+        b, c, h, w = feature.shape
+        if (c != self.in_channels or h != CAD_GRID_SIZE
+                or w != CAD_GRID_SIZE):
+            raise ValueError(
+                f'CAD geometry readout expects '
+                f'[B,{self.in_channels},{CAD_GRID_SIZE},{CAD_GRID_SIZE}], '
+                f'got {tuple(feature.shape)}')
+        with torch.amp.autocast(device_type=feature.device.type, enabled=False):
+            F8_f = feature.float()
+            x = self.norm(F8_f)
+            x = self.act(self.conv(x))
+            x = self.pool(x).flatten(1)
+            out = self.fc(x)
+            q = out[:, :2 * self.num_keypoints].reshape(
+                b, self.num_keypoints, 2)
+            v = out[:, 2 * self.num_keypoints:
+                    2 * self.num_keypoints + 3]
+            g = depth_direction_from_readout(v)
+        return q, g
+
+
+class CadGeometryFeedback(CadGeometryReadout):
+    """Coarse readout + perspective CAD feedback + zero-init injection."""
+
+    def __init__(self, in_channels, num_keypoints, keypoints_path, seed=0):
+        super(CadGeometryFeedback, self).__init__(
+            in_channels, num_keypoints, seed=seed)
+        in_channels = self.in_channels
+        num_keypoints = self.num_keypoints
+
+        # Zero-init injection stays in an isolated RNG scope as well.
+        cpu_rng = torch.random.get_rng_state()
+        cuda_rng = torch.cuda.get_rng_state_all() \
+            if torch.cuda.is_available() else None
+        try:
+            self.inject = nn.Conv2d(num_keypoints, in_channels,
+                                    kernel_size=1, bias=False)
+        finally:
+            torch.random.set_rng_state(cpu_rng)
+            if cuda_rng is not None:
+                torch.cuda.set_rng_state_all(cuda_rng)
+        with torch.no_grad():
             self.inject.weight.zero_()
 
         if not keypoints_path or not os.path.isfile(str(keypoints_path)):
@@ -222,19 +292,10 @@ class CadGeometryFeedback(nn.Module):
         F8 = patch.transpose(1, 2).reshape(
             b, self.in_channels, CAD_GRID_SIZE, CAD_GRID_SIZE)
         input_dtype = tokens.dtype
-        device_type = tokens.device.type
 
-        with torch.amp.autocast(device_type=device_type, enabled=False):
+        with torch.amp.autocast(device_type=tokens.device.type, enabled=False):
             F8_f = F8.float()
-            x = self.norm(F8_f)
-            x = self.act(self.conv(x))
-            x = self.pool(x).flatten(1)
-            out = self.fc(x)
-            q = out[:, :2 * self.num_keypoints].reshape(
-                b, self.num_keypoints, 2)
-            v = out[:, 2 * self.num_keypoints:
-                    2 * self.num_keypoints + 3]
-            g = depth_direction_from_readout(v)
+            q, g = CadGeometryReadout.forward(self, F8_f)
             q_geo, s = perspective_cad_feedback(q, g, self.W, self.Xn)
             discrepancy = cad_discrepancy_maps(q, q_geo)
             injection = self.inject(discrepancy)
@@ -255,7 +316,9 @@ class CadGeometryFeedback(nn.Module):
 
 
 __all__ = [
+    'CadGeometryReadout',
     'CadGeometryFeedback',
+    'cad_normalization_stats',
     'build_cad_geometry_matrices',
     'depth_direction_from_readout',
     'perspective_cad_feedback',
@@ -271,4 +334,5 @@ __all__ = [
     'CAD_DEPTH_SCALE',
     'CAD_DEPTH_BOUND',
     'CAD_FEEDBACK_AFTER_BLOCK',
+    'CAD_READOUT_BLOCK_INDEX',
 ]

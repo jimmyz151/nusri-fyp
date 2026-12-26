@@ -196,6 +196,15 @@ _C.AUGMENT.RANDCONV_MIX      = False                    # True: Xu RC_mix (kxk x
                                                         # After style on [0, 1], unless RANDCONV_FIRST
                                                         # (then on the original uint8 frame).
 
+# - Fourier Amplitude Mix (MiDGeom-FourierMix, training only)
+#   448x448 RoI 裁剪后、RC_mix 前：从同 batch 另选一张图做供体，保留源图相位，
+#   按 A_mix = (1-lambda)|F_i| + lambda|F_j| 混合幅度，lambda ~ U(LAMBDA_MIN, LAMBDA_MAX)。
+_C.AUGMENT.FOURIER_MIX = CN()
+_C.AUGMENT.FOURIER_MIX.ENABLE = False
+_C.AUGMENT.FOURIER_MIX.PROB = 0.5                       # 每张图执行概率
+_C.AUGMENT.FOURIER_MIX.LAMBDA_MIN = 0.0                 # 供体幅度权重下界
+_C.AUGMENT.FOURIER_MIX.LAMBDA_MAX = 0.5                 # 供体幅度权重上界
+
 # - DeepAugment (CAE weight perturbation, SPNv3)
 _C.AUGMENT.DEEPAUGMENT = CN()
 _C.AUGMENT.DEEPAUGMENT.ENABLE     = False
@@ -326,6 +335,18 @@ _C.MIDDLE_SUPERVISION.DIRECTION_LOSS = 'gaussian_target'    # 'gaussian_target' 
 # convolution before Block 9.  Training adds 0.1 * L_read to L_main + 0.1 * L_geo.
 _C.CAD_FEEDBACK = CN()
 _C.CAD_FEEDBACK.ENABLE = False                             # False keeps the baseline/H path unchanged
+
+# ------------------------------------------------------------------------------ #
+# MiDGeom-CADReadout: independent training-only Block 8 CAD readout head (research only)
+# ------------------------------------------------------------------------------ #
+# Reuses CADFeedback's Block 8 coarse readout as a training-only auxiliary head:
+# raw CLS-free F8 [B,384,28,28] -> LayerNorm2d -> 1x1 Conv 384->32 -> GELU ->
+# AvgPool2d(4,4) -> Linear(1568,25), predicting continuous keypoint token
+# coordinates q and bounded relative-depth direction g.  No reconstruction,
+# discrepancy map or feedback injection; Blocks 9-12 inputs are unchanged.
+# Training adds 0.1 * L_read to L_main + 0.1 * L_geo; inference strips it.
+_C.CAD_READOUT = CN()
+_C.CAD_READOUT.ENABLE = False                              # False keeps the baseline/H/CADFeedback paths unchanged
 
 # ------------------------------------------------------------------------------ #
 # Dense P surface-fragment front end (MODE=dense only, separate from MiDGeom)
@@ -1794,6 +1815,108 @@ def update_config(cfg, args):
         if cfg.TEST.POSE_PROTOCOL != 'spnv3' or cfg.TEST.PNP_RANSAC:
             raise ValueError('CAD_FEEDBACK keeps strict spnv3 and plain EPnP')
 
+    cad_readout = cfg.CAD_READOUT
+    if not isinstance(cad_readout.ENABLE, bool):
+        raise ValueError('CAD_READOUT.ENABLE must be boolean')
+    if cad_readout.ENABLE:
+        # MiDGeom-CADReadout: MiDGeom-H plus one independent training-only
+        # Block 8 readout head; no other research branch stacks.
+        if cfg.MODE != 'research':
+            raise ValueError('CAD_READOUT.ENABLE requires MODE research')
+        if not ms.ENABLE:
+            raise ValueError(
+                'CAD_READOUT.ENABLE requires MIDDLE_SUPERVISION.ENABLE True')
+        if str(ms.MODE) != 'multi_layer_projection':
+            raise ValueError(
+                "CAD_READOUT.ENABLE requires MIDDLE_SUPERVISION.MODE "
+                "'multi_layer_projection' (MiDGeom-H layout)")
+        if list(ms.BLOCK_INDICES) != list(range(12)):
+            raise ValueError(
+                'CAD_READOUT.ENABLE requires MIDDLE_SUPERVISION.BLOCK_INDICES '
+                '[0..11] (MiDGeom-H layout)')
+        if str(ms.DIRECTION_FRAME) != 'camera':
+            raise ValueError(
+                "CAD_READOUT.ENABLE requires DIRECTION_FRAME 'camera'")
+        if str(ms.DIRECTION_LOSS) != 'gaussian_target':
+            raise ValueError(
+                "CAD_READOUT.ENABLE requires DIRECTION_LOSS 'gaussian_target'")
+        if bool(ms.GRAD_PROJECTION) or bool(
+                getattr(ms, 'STRUCTURAL_DIRECTION', False)):
+            raise ValueError(
+                'CAD_READOUT.ENABLE cannot be stacked with GRAD_PROJECTION or '
+                'STRUCTURAL_DIRECTION')
+        if cad.ENABLE:
+            raise ValueError(
+                'CAD_READOUT.ENABLE cannot be stacked with CAD_FEEDBACK.ENABLE')
+        if (cfg.MODEL.HEAD.NAMES != ['heatmap', 'geom_dir', 'cad_readout']
+                or cfg.MODEL.HEAD.LOSS_HEADS
+                != ['heatmap', 'geom_dir', 'cad_readout']):
+            raise ValueError(
+                "CAD_READOUT.ENABLE expects MAIN/aux heads "
+                "['heatmap', 'geom_dir', 'cad_readout']")
+        if ([float(v) for v in cfg.MODEL.HEAD.LOSS_FACTORS]
+                != [1.0, 0.1, 0.1]):
+            raise ValueError(
+                'CAD_READOUT.ENABLE expects LOSS_FACTORS [1.0, 0.1, 0.1]')
+        if [int(v) for v in cfg.MODEL.HEAD.LOSS_NUMS] != [1, 1, 1]:
+            raise ValueError(
+                'CAD_READOUT.ENABLE expects LOSS_NUMS [1, 1, 1]')
+        if (cfg.MODEL.HEAD.HEATMAP_ARCH != 'vitpose'
+                or str(cfg.MODEL.HEAD.HEATMAP_FUSE) != 'none'
+                or str(cfg.MODEL.HEAD.HEATMAP_LOSS) != 'mse'
+                or float(cfg.MODEL.HEAD.ATTACHMENT_LOSS_WEIGHT) != 1.0):
+            raise ValueError(
+                'CAD_READOUT keeps HEATMAP_ARCH vitpose, HEATMAP_FUSE none, '
+                'HEATMAP_LOSS mse and ATTACHMENT_LOSS_WEIGHT 1.0')
+        if (bool(getattr(rh, 'R_ENABLE', False))
+                or bool(getattr(rh, 'R_DIRECTION_ENABLE', False))
+                or bool(getattr(rh, 'R_TRANSPORT_ENABLE', False))
+                or bool(getattr(rh, 'R_COMPLEMENT_ENABLE', False))
+                or bool(getattr(rh, 'R_MIDPOINT_ONLY', False))
+                or bool(getattr(rh, 'R_DYNAMIC_POSITION', False))
+                or bool(getattr(rh, 'R_WITH_MIDGEOM_H', False))
+                or bool(getattr(rh, 'PAIR_RESIDUAL', False))
+                or bool(getattr(rh, 'ROTATION_PROJECTION_ENABLE', False))
+                or bool(getattr(rh, 'DETAIL_ENABLE', False))
+                or str(getattr(rh, 'PAIR_VARIANT', 'none')) != 'none'):
+            raise ValueError(
+                'CAD_READOUT cannot be stacked with Pair-R / Pair-S / Pair-T / '
+                'Pair-Direction / PairMidpoint / PairResidual / Pair-Split / '
+                'Pair-Affine / RotationProjection / Detail')
+        if cfg.CONSISTENCY.ENABLE or cfg.DISTILL.ENABLE:
+            raise ValueError(
+                'CAD_READOUT cannot be stacked with consistency or distillation')
+        if (cfg.MODEL.BACKBONE.NAME != 'vitpose_vits16'
+                or cfg.MODEL.BACKBONE.VIT_BACKEND != 'timm'
+                or cfg.MODEL.BACKBONE.VIT_MODEL_NAME != 'deit3_small_patch16_224'):
+            raise ValueError(
+                'CAD_READOUT keeps the DeiT III ViT-S/16 backbone')
+        if (not cfg.DATASET.UDP or cfg.DATASET.NUM_KEYPOINTS != 11
+                or list(cfg.DATASET.INPUT_SIZE) != [448, 448]
+                or list(cfg.DATASET.OUTPUT_SIZE) != [4]
+                or cfg.DATASET.ROI.REFLECT_KEYPOINTS):
+            raise ValueError(
+                'CAD_READOUT requires UDP, 11 keypoints, 448x448 input, '
+                'stride-4 targets and REFLECT_KEYPOINTS False')
+        if cfg.MODEL.NECK.NAME != 'none':
+            raise ValueError("CAD_READOUT keeps MODEL.NECK.NAME 'none'")
+        if cfg.TRAIN.FREEZE_BACKBONE:
+            raise ValueError('CAD_READOUT fine-tunes the full backbone')
+        if cfg.MODEL.PRETRAIN_FILE:
+            raise ValueError(
+                'CAD_READOUT trains from the original pretrained backbone, '
+                'not a full-model checkpoint')
+        if cfg.TEST.HEAD != ['heatmap']:
+            raise ValueError("CAD_READOUT keeps TEST.HEAD ['heatmap']")
+        if cfg.TEST.POSE_PROTOCOL != 'spnv3' or cfg.TEST.PNP_RANSAC:
+            raise ValueError(
+                'CAD_READOUT keeps strict spnv3 and plain EPnP')
+    else:
+        if ('cad_readout' in cfg.MODEL.HEAD.NAMES
+                or 'cad_readout' in cfg.MODEL.HEAD.LOSS_HEADS):
+            raise ValueError(
+                "head 'cad_readout' requires CAD_READOUT.ENABLE True")
+
     # Dense P block checks (defaults must stay valid for every historical config).
     dense = cfg.DENSE
     if not isinstance(dense.MESH, str) or not dense.MESH.strip():
@@ -2120,6 +2243,21 @@ def update_config(cfg, args):
                 cfg.AUGMENT.ONLINE_TEXTURE_BEFORE_AUGMENT):
             raise ValueError(
                 'RANDCONV_MIX requires DeepAugment or style-before augment')
+    if not isinstance(cfg.AUGMENT.FOURIER_MIX.ENABLE, bool):
+        raise ValueError('AUGMENT.FOURIER_MIX.ENABLE must be True or False')
+    if not 0.0 <= float(cfg.AUGMENT.FOURIER_MIX.PROB) <= 1.0:
+        raise ValueError('AUGMENT.FOURIER_MIX.PROB must be in [0, 1]')
+    if not (0.0 <= float(cfg.AUGMENT.FOURIER_MIX.LAMBDA_MIN)
+            <= float(cfg.AUGMENT.FOURIER_MIX.LAMBDA_MAX) <= 1.0):
+        raise ValueError(
+            'AUGMENT.FOURIER_MIX requires 0 <= LAMBDA_MIN <= LAMBDA_MAX <= 1')
+    if cfg.AUGMENT.FOURIER_MIX.ENABLE and not (
+            cfg.AUGMENT.DEEPAUGMENT.ENABLE or (
+                cfg.AUGMENT.ONLINE_TEXTURE
+                and cfg.AUGMENT.ONLINE_TEXTURE_BEFORE_AUGMENT)):
+        raise ValueError(
+            'FOURIER_MIX requires the style-first pipeline '
+            '(DeepAugment or ONLINE_TEXTURE_BEFORE_AUGMENT)')
     if not isinstance(cfg.MODEL.BACKBONE.POS_EMBED_ANTIALIAS, bool):
         raise ValueError('MODEL.BACKBONE.POS_EMBED_ANTIALIAS must be True or False')
 

@@ -240,6 +240,10 @@ class ROISPEEDPLUSDataset(SPEEDPLUSDataset):
                     # Pair-Midpoint reads the existing heatmap and keypoints
                     # targets from the original Pair-R path; no new field.
                     continue
+                elif h == 'cad_readout':
+                    # MiDGeom-CADReadout reuses the existing keypoints,
+                    # rotationmatrix and translation targets; no new field.
+                    continue
                 elif h == 'dense':
                     # Dense surface labels come from the actual random GT RoI
                     # and GT pose through the shared static surface asset.
@@ -250,7 +254,7 @@ class ROISPEEDPLUSDataset(SPEEDPLUSDataset):
                     raise ValueError(
                         f'{h} needs a research data target adapter; this tree '
                         'only generates the heatmap / geom_dir / '
-                        'pair_direction / pair_midpoint targets')
+                        'pair_direction / pair_midpoint / cad_readout targets')
 
             if self.surface_mask_dir is not None:
                 if self.consistency_enabled:

@@ -129,6 +129,7 @@ TB_KEY_TAGS = frozenset({
     'train/rot_projection',
     'train/rot_projection_over_main',
     'train/rot_effective_rank',
+    'train/cad_readout',
     'train/cad_coord_loss',
     'train/cad_depth_loss',
     'train/cad_read_weighted',
@@ -656,6 +657,9 @@ def main_worker(gpu, ngpus_per_node, args, output_dir, log_dir):
             # 风格化已包含在 loader 中，训练循环不再重复施加
             style_augmentor = None
         order = []
+        fourier_cfg = getattr(cfg.AUGMENT, 'FOURIER_MIX', None)
+        if fourier_cfg is not None and fourier_cfg.ENABLE:
+            order.append('Fourier Amplitude Mix')
         if cfg.AUGMENT.RANDCONV_FIRST:
             order.append('RC_mix' if cfg.AUGMENT.RANDCONV_MIX else 'RandConv')
         if deepaugment is not None:

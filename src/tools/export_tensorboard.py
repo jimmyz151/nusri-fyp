@@ -102,6 +102,7 @@ KEY_TAGS = {
     'train/rot_projection',
     'train/rot_projection_over_main',
     'train/rot_effective_rank',
+    'train/cad_readout',
     'train/cad_coord_loss',
     'train/cad_depth_loss',
     'train/cad_read_weighted',
@@ -260,6 +261,10 @@ def parse_log(fp: str) -> List[Dict[str, Any]]:
             # MiDGeom-Detail detached scalar diagnostics (detail_*).
             for key, value in re.findall(
                     rf'\|\s*(detail_[A-Za-z0-9_]+)\s+({NUM})', raw):
+                pending['train_' + key] = _f(value)
+            # MiDGeom-CADFeedback / CADReadout loss components (cad_*).
+            for key, value in re.findall(
+                    rf'\|\s*(cad_[A-Za-z0-9_]+)\s+({NUM})', raw):
                 pending['train_' + key] = _f(value)
             # R pair head loss/components from the epoch summary line.
             for key, value in re.findall(
@@ -420,6 +425,8 @@ def export(exp: str) -> bool:
                   'train_detail_injection_rms', 'train_detail_decoder_rms',
                   'train_detail_injection_ratio',
                   'train_detail_projection_weight_norm',
+                  'train_cad_readout', 'train_cad_coord_loss',
+                  'train_cad_depth_loss', 'train_cad_read_weighted',
                   'train_geom_dir', 'train_geom_pos', 'train_geom_ori',
                   'train_geom_weighted', 'train_geom_over_r',
                   'train_geom_global', 'train_geom_global_weighted',
