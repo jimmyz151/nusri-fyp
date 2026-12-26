@@ -136,13 +136,15 @@ Main table 要求 100% validity；invalid samples 单列，不 zero-fill/drop；
 
 | Quantity | This repo baseline | Stage-1 goal | Advanced goal |
 | --- | ---: | ---: | ---: |
-| `E_q*` | 3.088° / 4.062° | ≤2.80° / 3.70° | ≤2.60° / 3.40° |
+| `E_q*` | 3.088° / 4.062° | ≤2.80° / 3.70° | ≤2.00° / 3.00° |
 | `E_pose*` | 0.07147 / 0.09158 | ≤0.065 / 0.085 | ≤0.060 / 0.078 |
 | F30 | 0.964% / 1.433% | each domain ≥20% relative drop (≤0.772% / 1.147%) | each domain ≥35% relative drop |
 | Inference scale (ref) | 22.725M | report Params/FLOPs/latency truthfully | ≤25M (small-model subgroup only) |
 | Same-condition latency increase | untested | ≤15% | ≤5% |
 | A standard coverage | 100% | 100% | 100% |
 | External validation | not in current snapshot | SHIRT | SHIRT + second target |
+
+Advanced goal 的 `E_q*` 于 2026-12-26 由用户上调为 ≤2.00° / ≤3.00°，其余指标不变。
 
 若 localization primary evidence 未改善，pose gain 不能归因于更好 localization。模型 scale/compute 不再是硬约束；method-line results 总报 Params、FLOPs、same-condition P95 latency；≤25M 仅独立 small-model-claim subgroup。
 

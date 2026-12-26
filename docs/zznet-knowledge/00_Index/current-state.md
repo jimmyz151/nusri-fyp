@@ -82,6 +82,7 @@ evidence_level: primary
 14. **2026-12-25 MiDGeom-Structural / Pair-Transport seed 2025 探索完成**：Structural 相对直接对照 H，两真实域 `E_q*`/`E_t*`/`E_pose*`/fail30 均更差（LB 2.792617° / 0.06611 / 51，SL 3.420081° / 0.08472 / 21），状态 `negative`。Pair-Transport 相对直接对照 Pair-R（Pair-R seed 2025 曾 epoch-22 续训）：LB 全指标更差（`E_q*` 2.705391° / `E_pose*` 0.06546 / fail30 54），SL `E_q*` 3.263243° / `E_pose*` 0.07413 / fail30 23 略好（`E_t*` 0.01713→0.01718 略高），SY `E_q*` 0.580693° 但 fail30 4→5，状态 `mixed`。单 seed，不宣称显著、不锁定、不正式关闭。HIL 为开发域。当前方法线配方仍为 `zznet_v2`。
 15. **2026-12-26 Pair-Midpoint seed 2025 探索完成**：相对直接对照 Pair-R（Pair-R seed 2025 曾 epoch-22 续训），两真实域 `E_q*`/`E_t*`/`E_pose*` 均更差，LB fail30 51→69、SL 24→24，仅 Synthetic `E_q*` 略低（0.597300→0.587458°），状态 `negative`；相对 Pair-Transport 两真实域 `E_q*` 也更差且 Synthetic 略高。单 seed，不宣称显著、不锁定、不正式关闭。HIL 为开发域。当前方法线配方仍为 `zznet_v2`。
 16. **2026-12-26 Pair-Complement seed 2025 探索完成**：相对直接对照 Pair-Transport，LB `E_q*` +0.099836°（`E_t*`/`E_pose*` 略好、fail30 54→54），SL 全指标更差（`E_q*` 3.263243→3.367131°、fail30 23→26），SY `E_q*` +0.023651° 但 fail30 5→4；相对 Pair-R 两真实域 `E_q*`/`E_t*`/`E_pose*`/fail30 均更差，状态 `negative`。单 seed，不宣称显著、不锁定、不正式关闭。HIL 为开发域。当前方法线配方仍为 `zznet_v2`。
+17. **2026-12-26 用户上调进阶目标**：进阶目标 `E_q*` 由 ≤2.60° / ≤3.40° 改为 **≤2.00° / ≤3.00°**（Lightbox / Sunlamp），其余进阶指标（`E_pose*` 0.060 / 0.078、`fail30` 各域降 35%、时延 ≤5% 等）与第一阶段目标不变；已写入 `README.md` 与 `08_Protocol/research-protocol.md` §6。不锁定方法，不自动推进/进入下一阶段。
 
 ## 冻结基线（3-seed reproduction）
 
