@@ -351,6 +351,39 @@ _C.CAD_READOUT = CN()
 _C.CAD_READOUT.ENABLE = False                              # False keeps the baseline/H/CADFeedback paths unchanged
 
 # ------------------------------------------------------------------------------ #
+# MiDGeom-CrossMatch: training-only cross-view keypoint retrieval KL (research)
+# ------------------------------------------------------------------------------ #
+# Keeps MiDGeom-H unchanged and adds one parameter-free loss on the main
+# heatmap decoder feature (after the second GELU).  For each source image a in
+# the batch, its partner b is the valid other sample with the largest cosine
+# between object-frame camera viewing directions v = normalize(-M t), where
+# M = rotationmatrix and object-to-camera R = M^T.  The same-index keypoint
+# feature at the source's continuous GT coordinate is matched against all
+# target feature positions; KL(T_b || P_a->b) uses the normalized original GT
+# Gaussian target of b.  L_total = L_main + 0.1 * L_geo + WEIGHT * L_match.
+_C.CROSS_MATCH = CN()
+_C.CROSS_MATCH.ENABLE = False                              # False keeps the baseline/H path bit-identical
+_C.CROSS_MATCH.TEMPERATURE = 0.07                          # Softmax temperature; finite and positive
+_C.CROSS_MATCH.WEIGHT = 0.03                               # L_match weight; finite and positive
+
+# ------------------------------------------------------------------------------ #
+# MiDGeom-RotationCompetition: image-conditioned orientation discrimination and
+# main heatmap-head channel modulation (research only, off by default)
+# ------------------------------------------------------------------------------ #
+# The main head reads the globally pooled final backbone feature x [B,384] and
+# maps it to a bounded 3x3 orientation preference A.  A zero-initialised gate
+# maps A to 128 multiplicative channel gains before the final 1x1 heatmap Conv;
+# there is no spatial offset and no second heatmap.  In training A scores 24
+# fixed SO(3) candidate poses against R = rotationmatrix.T with a fixed
+# identity-class label; L_total = L_main + 0.1 * L_geo + WEIGHT * L_comp.
+# Requires the MiDGeom-H layout and original MSE.  Mutually exclusive with
+# CrossMatch (CROSS_MATCH.ENABLE); both default off.
+_C.ROTATION_COMPETITION = CN()
+_C.ROTATION_COMPETITION.ENABLE = False                     # False keeps the baseline/H path bit-identical
+_C.ROTATION_COMPETITION.TEMPERATURE = 0.15                 # Candidate logit temperature tau; finite and positive
+_C.ROTATION_COMPETITION.WEIGHT = 0.05                      # L_comp weight; finite and positive
+
+# ------------------------------------------------------------------------------ #
 # Dense P surface-fragment front end (MODE=dense only, separate from MiDGeom)
 # ------------------------------------------------------------------------------ #
 # Fixed mesh -> deterministic anchors/radii asset, dense training labels and
@@ -1734,6 +1767,262 @@ def update_config(cfg, args):
         if cfg.TEST.POSE_PROTOCOL != 'spnv3' or cfg.TEST.PNP_RANSAC:
             raise ValueError(
                 'RotationProjection keeps strict spnv3 and plain EPnP')
+
+    cm = cfg.CROSS_MATCH
+    if not isinstance(cm.ENABLE, bool):
+        raise ValueError('CROSS_MATCH.ENABLE must be boolean')
+    for key in ('TEMPERATURE', 'WEIGHT'):
+        value = getattr(cm, key)
+        if isinstance(value, bool) or not isinstance(value, (int, float)) \
+                or not math.isfinite(float(value)) or float(value) <= 0.0:
+            raise ValueError(
+                f'CROSS_MATCH.{key} must be a finite positive number')
+    if cm.ENABLE:
+        # MiDGeom-CrossMatch keeps the original MiDGeom-H recipe and adds only
+        # the training-time cross-view matching loss on the main heatmap head.
+        if cfg.MODE != 'research':
+            raise ValueError('CROSS_MATCH.ENABLE requires MODE research')
+        if 'ROTATION_COMPETITION' in cfg and bool(
+                getattr(cfg.ROTATION_COMPETITION, 'ENABLE', False)):
+            raise ValueError(
+                'CROSS_MATCH.ENABLE cannot be stacked with '
+                'ROTATION_COMPETITION.ENABLE')
+        if not ms.ENABLE:
+            raise ValueError(
+                'CROSS_MATCH.ENABLE requires MIDDLE_SUPERVISION.ENABLE True')
+        if str(ms.MODE) != 'multi_layer_projection':
+            raise ValueError(
+                "CROSS_MATCH.ENABLE requires MIDDLE_SUPERVISION.MODE "
+                "'multi_layer_projection' (MiDGeom-H layout)")
+        if list(ms.BLOCK_INDICES) != list(range(12)):
+            raise ValueError(
+                'CROSS_MATCH.ENABLE requires BLOCK_INDICES [0..11] '
+                '(MiDGeom-H layout)')
+        if str(ms.DIRECTION_FRAME) != 'camera':
+            raise ValueError(
+                "CROSS_MATCH.ENABLE requires DIRECTION_FRAME 'camera'")
+        if str(ms.DIRECTION_LOSS) != 'gaussian_target':
+            raise ValueError(
+                "CROSS_MATCH.ENABLE requires DIRECTION_LOSS 'gaussian_target'")
+        if bool(ms.GRAD_PROJECTION) or bool(
+                getattr(ms, 'STRUCTURAL_DIRECTION', False)):
+            raise ValueError(
+                'CROSS_MATCH.ENABLE cannot be stacked with GRAD_PROJECTION or '
+                'STRUCTURAL_DIRECTION')
+        if (cfg.MODEL.HEAD.NAMES != ['heatmap', 'geom_dir']
+                or cfg.MODEL.HEAD.LOSS_HEADS != ['heatmap', 'geom_dir']):
+            raise ValueError(
+                "CROSS_MATCH.ENABLE expects MAIN/aux heads "
+                "['heatmap', 'geom_dir']")
+        if [float(v) for v in cfg.MODEL.HEAD.LOSS_FACTORS] != [1.0, 0.1]:
+            raise ValueError('CROSS_MATCH.ENABLE expects LOSS_FACTORS [1.0, 0.1]')
+        if [int(v) for v in cfg.MODEL.HEAD.LOSS_NUMS] != [1, 1]:
+            raise ValueError('CROSS_MATCH.ENABLE expects LOSS_NUMS [1, 1]')
+        if (cfg.MODEL.HEAD.HEATMAP_ARCH != 'vitpose'
+                or str(cfg.MODEL.HEAD.HEATMAP_FUSE) != 'none'
+                or str(cfg.MODEL.HEAD.HEATMAP_LOSS) != 'mse'
+                or float(cfg.MODEL.HEAD.ATTACHMENT_LOSS_WEIGHT) != 1.0):
+            raise ValueError(
+                'CROSS_MATCH.ENABLE keeps the original ViTPose main head '
+                '(HEATMAP_ARCH vitpose, HEATMAP_FUSE none, HEATMAP_LOSS mse, '
+                'ATTACHMENT_LOSS_WEIGHT 1.0)')
+        if (bool(getattr(rh, 'R_ENABLE', False))
+                or bool(getattr(rh, 'R_DIRECTION_ENABLE', False))
+                or bool(getattr(rh, 'R_DYNAMIC_POSITION', False))
+                or bool(getattr(rh, 'R_WITH_MIDGEOM_H', False))
+                or bool(getattr(rh, 'R_TRANSPORT_ENABLE', False))
+                or bool(getattr(rh, 'R_COMPLEMENT_ENABLE', False))
+                or bool(getattr(rh, 'R_MIDPOINT_ONLY', False))
+                or bool(getattr(rh, 'PAIR_RESIDUAL', False))
+                or bool(getattr(rh, 'DETAIL_ENABLE', False))
+                or bool(getattr(rh, 'ROTATION_PROJECTION_ENABLE', False))
+                or str(getattr(rh, 'PAIR_VARIANT', 'none')) != 'none'):
+            raise ValueError(
+                'CROSS_MATCH.ENABLE cannot be stacked with Pair-R / Pair-S / '
+                'Pair-T / Pair-Direction / PairResidual / Pair-Split / '
+                'Pair-Affine / Detail / RotationProjection')
+        if bool(getattr(cfg.CAD_FEEDBACK, 'ENABLE', False)) \
+                or bool(getattr(cfg.CAD_READOUT, 'ENABLE', False)):
+            raise ValueError(
+                'CROSS_MATCH.ENABLE cannot be stacked with CAD_FEEDBACK or '
+                'CAD_READOUT')
+        if cfg.CONSISTENCY.ENABLE or cfg.DISTILL.ENABLE:
+            raise ValueError(
+                'CROSS_MATCH.ENABLE cannot be stacked with consistency or '
+                'distillation')
+        if bool(getattr(cfg.AUGMENT.FOURIER_MIX, 'ENABLE', False)):
+            raise ValueError(
+                'CROSS_MATCH.ENABLE cannot be stacked with FOURIER_MIX')
+        if cfg.ODR.MIN_ENTROPY:
+            raise ValueError('CROSS_MATCH.ENABLE does not use the legacy ODR switch')
+        if (cfg.TEST.ENSEMBLE_MODELS or cfg.TEST.ENSEMBLE_DIAGNOSTIC
+                or cfg.TEST.PROBE_ENABLE):
+            raise ValueError(
+                'CROSS_MATCH.ENABLE is single-model, single-forward; no '
+                'ensemble, probe or TTA')
+        if (cfg.MODEL.BACKBONE.NAME != 'vitpose_vits16'
+                or cfg.MODEL.BACKBONE.VIT_BACKEND != 'timm'
+                or cfg.MODEL.BACKBONE.VIT_MODEL_NAME != 'deit3_small_patch16_224'):
+            raise ValueError(
+                'CROSS_MATCH.ENABLE keeps the DeiT III ViT-S/16 backbone')
+        heatmap_hw = [
+            int(s / cfg.DATASET.OUTPUT_SIZE[0]) for s in cfg.DATASET.INPUT_SIZE]
+        if (not cfg.DATASET.UDP or cfg.DATASET.NUM_KEYPOINTS != 11
+                or list(cfg.DATASET.INPUT_SIZE) != [448, 448]
+                or list(cfg.DATASET.OUTPUT_SIZE) != [4]
+                or heatmap_hw != [112, 112]
+                or float(cfg.DATASET.SIGMA) != 2.0
+                or cfg.DATASET.ROI.REFLECT_KEYPOINTS):
+            raise ValueError(
+                'CROSS_MATCH.ENABLE requires UDP, 11 keypoints, 448x448 input, '
+                'stride-4 112x112 targets, SIGMA 2 and REFLECT_KEYPOINTS False')
+        if cfg.MODEL.NECK.NAME != 'none':
+            raise ValueError("CROSS_MATCH.ENABLE keeps MODEL.NECK.NAME 'none'")
+        if cfg.TRAIN.FREEZE_BACKBONE:
+            raise ValueError('CROSS_MATCH.ENABLE fine-tunes the full backbone')
+        if cfg.MODEL.PRETRAIN_FILE:
+            raise ValueError(
+                'CROSS_MATCH.ENABLE trains from the original pretrained '
+                'backbone, not a full-model checkpoint')
+        if cfg.TEST.HEAD != ['heatmap']:
+            raise ValueError("CROSS_MATCH.ENABLE keeps TEST.HEAD ['heatmap']")
+        if cfg.TEST.POSE_PROTOCOL != 'spnv3' or cfg.TEST.PNP_RANSAC:
+            raise ValueError(
+                'CROSS_MATCH.ENABLE keeps strict spnv3 and plain EPnP')
+
+    rc = cfg.ROTATION_COMPETITION
+    if not isinstance(rc.ENABLE, bool):
+        raise ValueError('ROTATION_COMPETITION.ENABLE must be boolean')
+    for key in ('TEMPERATURE', 'WEIGHT'):
+        value = getattr(rc, key)
+        if isinstance(value, bool) or not isinstance(value, (int, float)) \
+                or not math.isfinite(float(value)) or float(value) <= 0.0:
+            raise ValueError(
+                f'ROTATION_COMPETITION.{key} must be a finite positive number')
+    if rc.ENABLE:
+        # MiDGeom-RotationCompetition keeps the original MiDGeom-H recipe and
+        # only changes the main heatmap head (image-conditioned orientation
+        # discrimination + multiplicative channel modulation).
+        if cfg.MODE != 'research':
+            raise ValueError(
+                'ROTATION_COMPETITION.ENABLE requires MODE research')
+        if (getattr(cfg, 'CROSS_MATCH', None) is not None
+                and bool(getattr(cfg.CROSS_MATCH, 'ENABLE', False))):
+            raise ValueError(
+                'ROTATION_COMPETITION.ENABLE cannot be stacked with '
+                'CROSS_MATCH.ENABLE')
+        if not ms.ENABLE:
+            raise ValueError(
+                'ROTATION_COMPETITION.ENABLE requires '
+                'MIDDLE_SUPERVISION.ENABLE True')
+        if str(ms.MODE) != 'multi_layer_projection':
+            raise ValueError(
+                "ROTATION_COMPETITION.ENABLE requires MIDDLE_SUPERVISION.MODE "
+                "'multi_layer_projection' (MiDGeom-H layout)")
+        if list(ms.BLOCK_INDICES) != list(range(12)):
+            raise ValueError(
+                'ROTATION_COMPETITION.ENABLE requires BLOCK_INDICES [0..11] '
+                '(MiDGeom-H layout)')
+        if str(ms.DIRECTION_FRAME) != 'camera':
+            raise ValueError(
+                "ROTATION_COMPETITION.ENABLE requires DIRECTION_FRAME 'camera'")
+        if str(ms.DIRECTION_LOSS) != 'gaussian_target':
+            raise ValueError(
+                "ROTATION_COMPETITION.ENABLE requires DIRECTION_LOSS "
+                "'gaussian_target'")
+        if bool(ms.GRAD_PROJECTION) or bool(
+                getattr(ms, 'STRUCTURAL_DIRECTION', False)):
+            raise ValueError(
+                'ROTATION_COMPETITION.ENABLE cannot be stacked with '
+                'GRAD_PROJECTION or STRUCTURAL_DIRECTION')
+        if (cfg.MODEL.HEAD.NAMES != ['heatmap', 'geom_dir']
+                or cfg.MODEL.HEAD.LOSS_HEADS != ['heatmap', 'geom_dir']):
+            raise ValueError(
+                "ROTATION_COMPETITION.ENABLE expects MAIN/aux heads "
+                "['heatmap', 'geom_dir']")
+        if [float(v) for v in cfg.MODEL.HEAD.LOSS_FACTORS] != [1.0, 0.1]:
+            raise ValueError(
+                'ROTATION_COMPETITION.ENABLE expects LOSS_FACTORS [1.0, 0.1]')
+        if [int(v) for v in cfg.MODEL.HEAD.LOSS_NUMS] != [1, 1]:
+            raise ValueError(
+                'ROTATION_COMPETITION.ENABLE expects LOSS_NUMS [1, 1]')
+        if (cfg.MODEL.HEAD.HEATMAP_ARCH != 'vitpose'
+                or str(cfg.MODEL.HEAD.HEATMAP_FUSE) != 'none'
+                or str(cfg.MODEL.HEAD.HEATMAP_LOSS) != 'mse'
+                or float(cfg.MODEL.HEAD.ATTACHMENT_LOSS_WEIGHT) != 1.0):
+            raise ValueError(
+                'ROTATION_COMPETITION.ENABLE keeps the original ViTPose main '
+                'head (HEATMAP_ARCH vitpose, HEATMAP_FUSE none, '
+                'HEATMAP_LOSS mse, ATTACHMENT_LOSS_WEIGHT 1.0)')
+        if (bool(getattr(rh, 'R_ENABLE', False))
+                or bool(getattr(rh, 'R_DIRECTION_ENABLE', False))
+                or bool(getattr(rh, 'R_DYNAMIC_POSITION', False))
+                or bool(getattr(rh, 'R_WITH_MIDGEOM_H', False))
+                or bool(getattr(rh, 'R_TRANSPORT_ENABLE', False))
+                or bool(getattr(rh, 'R_COMPLEMENT_ENABLE', False))
+                or bool(getattr(rh, 'R_MIDPOINT_ONLY', False))
+                or bool(getattr(rh, 'PAIR_RESIDUAL', False))
+                or bool(getattr(rh, 'DETAIL_ENABLE', False))
+                or bool(getattr(rh, 'ROTATION_PROJECTION_ENABLE', False))
+                or str(getattr(rh, 'PAIR_VARIANT', 'none')) != 'none'):
+            raise ValueError(
+                'ROTATION_COMPETITION.ENABLE cannot be stacked with Pair-R / '
+                'Pair-S / Pair-T / Pair-Direction / PairResidual / Pair-Split / '
+                'Pair-Affine / Detail / RotationProjection')
+        if bool(getattr(cfg.CAD_FEEDBACK, 'ENABLE', False)) \
+                or bool(getattr(cfg.CAD_READOUT, 'ENABLE', False)):
+            raise ValueError(
+                'ROTATION_COMPETITION.ENABLE cannot be stacked with '
+                'CAD_FEEDBACK or CAD_READOUT')
+        if cfg.CONSISTENCY.ENABLE or cfg.DISTILL.ENABLE:
+            raise ValueError(
+                'ROTATION_COMPETITION.ENABLE cannot be stacked with '
+                'consistency or distillation')
+        if bool(getattr(cfg.AUGMENT.FOURIER_MIX, 'ENABLE', False)):
+            raise ValueError(
+                'ROTATION_COMPETITION.ENABLE cannot be stacked with FOURIER_MIX')
+        if cfg.ODR.MIN_ENTROPY:
+            raise ValueError(
+                'ROTATION_COMPETITION.ENABLE does not use the legacy ODR switch')
+        if (cfg.TEST.ENSEMBLE_MODELS or cfg.TEST.ENSEMBLE_DIAGNOSTIC
+                or cfg.TEST.PROBE_ENABLE):
+            raise ValueError(
+                'ROTATION_COMPETITION.ENABLE is single-model, single-forward; '
+                'no ensemble, probe or TTA')
+        if (cfg.MODEL.BACKBONE.NAME != 'vitpose_vits16'
+                or cfg.MODEL.BACKBONE.VIT_BACKEND != 'timm'
+                or cfg.MODEL.BACKBONE.VIT_MODEL_NAME != 'deit3_small_patch16_224'):
+            raise ValueError(
+                'ROTATION_COMPETITION.ENABLE keeps the DeiT III ViT-S/16 '
+                'backbone')
+        heatmap_hw = [
+            int(s / cfg.DATASET.OUTPUT_SIZE[0]) for s in cfg.DATASET.INPUT_SIZE]
+        if (not cfg.DATASET.UDP or cfg.DATASET.NUM_KEYPOINTS != 11
+                or list(cfg.DATASET.INPUT_SIZE) != [448, 448]
+                or list(cfg.DATASET.OUTPUT_SIZE) != [4]
+                or heatmap_hw != [112, 112]
+                or float(cfg.DATASET.SIGMA) != 2.0
+                or cfg.DATASET.ROI.REFLECT_KEYPOINTS):
+            raise ValueError(
+                'ROTATION_COMPETITION.ENABLE requires UDP, 11 keypoints, '
+                '448x448 input, stride-4 112x112 targets, SIGMA 2 and '
+                'REFLECT_KEYPOINTS False')
+        if cfg.MODEL.NECK.NAME != 'none':
+            raise ValueError(
+                "ROTATION_COMPETITION.ENABLE keeps MODEL.NECK.NAME 'none'")
+        if cfg.TRAIN.FREEZE_BACKBONE:
+            raise ValueError(
+                'ROTATION_COMPETITION.ENABLE fine-tunes the full backbone')
+        if cfg.MODEL.PRETRAIN_FILE:
+            raise ValueError(
+                'ROTATION_COMPETITION.ENABLE trains from the original '
+                'pretrained backbone, not a full-model checkpoint')
+        if cfg.TEST.HEAD != ['heatmap']:
+            raise ValueError(
+                "ROTATION_COMPETITION.ENABLE keeps TEST.HEAD ['heatmap']")
+        if cfg.TEST.POSE_PROTOCOL != 'spnv3' or cfg.TEST.PNP_RANSAC:
+            raise ValueError(
+                'ROTATION_COMPETITION.ENABLE keeps strict spnv3 and plain EPnP')
 
     cad = cfg.CAD_FEEDBACK
     if not isinstance(cad.ENABLE, bool):

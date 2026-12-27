@@ -48,6 +48,8 @@
 | `zznet-S-midgeom-cad-voting.yaml` | 阶段 4 **MiDGeom-CADVoting**：完整 MiDGeom-CADFeedback，唯一结构改动为粗关键点 q 的全连接回归替换为 Z 上 32→33 二维空间投票（每点 score/offset_x/offset_y，784 位置 Softmax，无界 offset，token [-13.5,13.5]），深度支路保持原初始化；无额外监督/门控/热图融合，不叠加 CADDecoupled；新增 22,275 参数计入推理路径；仅实现与无数据自检（18/18），未启动训练 |
 | `zznet-S-midgeom-cad-readout.yaml` | 阶段 4 **MiDGeom-CADReadout**：MiDGeom-H + 独立 training-only Block 8 CAD 几何读出辅助头（`CAD_READOUT.ENABLE`，复用 CADFeedback 的 q/g 读出、坐标/深度定义、初始化与 SmoothL1，无重建/差异热图/注入）；推理剥离全部辅助头，Params/FLOPs 与 H 相同；仅实现与无数据自检（16/16），未启动训练 |
 | `zznet-S-midgeom-fourier-mix.yaml` | 阶段 4 **MiDGeom-FourierMix**：发布版 `zznet_v2`（MidGeom-B）+ 训练期 Fourier Amplitude Mix（448×448 RoI 裁剪后、RC_mix 前从同 batch 另选供体，`prob=0.5`、`λ~U(0,0.5)`，保留源相位与全部源标签，独立 RNG 流；模型/损失/优化器/推理与其余增强不变）；仅实现与无数据自检（16/16），未启动训练 |
+| `zznet-S-midgeom-rotation-competition.yaml` | 阶段 4 **MiDGeom-RotationCompetition**：MiDGeom-H + 主热图头图像方向竞争与通道乘性调制（`ROTATION_COMPETITION.ENABLE`）：全局池化 `x[384]` → `orient(384→9)` 有界 3×3 方向偏好 A 对 24 个固定 SO(3) 候选姿态（`R=rotationmatrix.T`，`Q_k=R S_k`）做零标签 CE，`gate(9→128)` 零初始化映射到 `1+gamma` 乘性调制第二激活后的 128 通道特征；无空间偏移/第二热图；新增 4,617 参数计入推理路径；仅实现与无数据自检（27/27），未启动训练 |
+| `zznet-S-midgeom-cross-match.yaml` | 阶段 4 **MiDGeom-CrossMatch**：MiDGeom-H + 训练专用跨视图关键点检索 KL（`CROSS_MATCH.ENABLE`，`TEMPERATURE 0.07`、`WEIGHT 0.03`）：主热图头第二次 GELU 后特征上按观测方向取 batch 内最近供体，源关键点双线性采样特征对供体全位置做温度缩放 cosine softmax，目标为供体归一化 GT 高斯热图；无可学习参数、推理不变；仅实现与无数据自检（26/26），未启动训练 |
 
 ## archive/
 

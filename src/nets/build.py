@@ -146,6 +146,26 @@ class SPNv2(nn.Module):
                     and 'pair_direction_target' not in self.head_target_keys):
                 self.head_target_keys = tuple(self.head_target_keys) + (
                     'pair_direction_target',)
+        # MiDGeom-CrossMatch: the main heatmap head matches features across
+        # images in the batch and needs normalized crop keypoints plus GT pose.
+        # Extend only this model instance; the global whitelist is unchanged.
+        if (self.mode == 'research'
+                and getattr(cfg, 'CROSS_MATCH', None) is not None
+                and bool(getattr(cfg.CROSS_MATCH, 'ENABLE', False))):
+            extra = [key for key in (
+                'keypoints', 'rotationmatrix', 'translation')
+                if key not in self.head_target_keys]
+            if extra:
+                self.head_target_keys = tuple(self.head_target_keys) + tuple(extra)
+        # MiDGeom-RotationCompetition: the main head scores candidate poses
+        # against the GT rotation matrix.  Extend only this model instance;
+        # the global research whitelist stays unchanged.
+        if (self.mode == 'research'
+                and getattr(cfg, 'ROTATION_COMPETITION', None) is not None
+                and bool(getattr(cfg.ROTATION_COMPETITION, 'ENABLE', False))):
+            if 'rotationmatrix' not in self.head_target_keys:
+                self.head_target_keys = tuple(self.head_target_keys) + (
+                    'rotationmatrix',)
         # MiDGeom-CADFeedback: the readout coordinate/depth loss consumes raw
         # crop keypoints and the GT pose.  Keep the global whitelist unchanged.
         self.cad_feedback_enabled = bool(

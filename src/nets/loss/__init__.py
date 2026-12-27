@@ -16,6 +16,7 @@ from .middle_geometry_loss import (
     LossGeomDirectionEdgeMSE,
     LossPairGeometryMSE,
 )
+from .cross_match_loss import LossCrossMatch, cross_match
 from .dense_loss import DenseSurfaceLoss
 
 # Loss registry.  `MODE=baseline` only ever asks for 'mse'; research heads may
@@ -61,6 +62,8 @@ __all__ = [
     'LossGeomDirectionGlobalMSE',
     'LossGeomDirectionEdgeMSE',
     'LossPairGeometryMSE',
+    'LossCrossMatch',
+    'cross_match',
     'DenseSurfaceLoss',
     'LOSSES',
     'register_loss',

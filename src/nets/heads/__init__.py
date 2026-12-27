@@ -27,6 +27,8 @@ import os
 import torch
 
 from .vitpose import ViTPoseHead
+from .vitpose_cross_match import ViTPoseCrossMatchHead
+from .vitpose_rotation_competition import ViTPoseRotationCompetitionHead
 from .vitpose_fuse import ViTPoseMDFuseHead, ViTPoseMSFuseHead, ViTPoseMSFuse2Head
 from .vitpose_detail import ViTPoseDetailHead
 from .vitpose_pair_r import ViTPosePairRHead
@@ -100,8 +102,53 @@ def make_heatmap_head(in_channels, cfg, index=0):
     }.get(fuse)
     if head_cls is None:
         raise ValueError(f'Unsupported MODEL.HEAD.HEATMAP_FUSE: {fuse}')
+    cross_match_enable = bool(
+        getattr(cfg, 'CROSS_MATCH', None) is not None
+        and getattr(cfg.CROSS_MATCH, 'ENABLE', False))
+    if cross_match_enable:
+        if cfg.MODE != 'research':
+            raise ValueError('CROSS_MATCH.ENABLE requires MODE research')
+        if fuse != 'none':
+            raise ValueError("CROSS_MATCH.ENABLE requires HEATMAP_FUSE 'none'")
+        if str(cfg.MODEL.HEAD.HEATMAP_LOSS) != 'mse':
+            raise ValueError("CROSS_MATCH.ENABLE keeps HEATMAP_LOSS 'mse'")
+        if (str(getattr(cfg.MODEL.HEAD, 'PAIR_VARIANT', 'none')) != 'none'
+                or bool(getattr(cfg.MODEL.HEAD, 'R_ENABLE', False))
+                or bool(getattr(cfg.MODEL.HEAD, 'PAIR_RESIDUAL', False))
+                or bool(getattr(cfg.MODEL.HEAD, 'DETAIL_ENABLE', False))
+                or bool(getattr(cfg.MODEL.HEAD,
+                                'ROTATION_PROJECTION_ENABLE', False))):
+            raise ValueError(
+                'CROSS_MATCH.ENABLE requires the original ViTPose main head '
+                'and cannot be stacked with other head variants')
     pair_variant = str(getattr(cfg.MODEL.HEAD, 'PAIR_VARIANT', 'none'))
     detail_enable = bool(getattr(cfg.MODEL.HEAD, 'DETAIL_ENABLE', False))
+    rotation_competition_enable = bool(
+        getattr(cfg, 'ROTATION_COMPETITION', None) is not None
+        and getattr(cfg.ROTATION_COMPETITION, 'ENABLE', False))
+    if rotation_competition_enable:
+        if cross_match_enable:
+            raise ValueError(
+                'ROTATION_COMPETITION.ENABLE cannot be stacked with '
+                'CROSS_MATCH.ENABLE')
+        if cfg.MODE != 'research':
+            raise ValueError(
+                'ROTATION_COMPETITION.ENABLE requires MODE research')
+        if fuse != 'none':
+            raise ValueError(
+                "ROTATION_COMPETITION.ENABLE requires HEATMAP_FUSE 'none'")
+        if str(cfg.MODEL.HEAD.HEATMAP_LOSS) != 'mse':
+            raise ValueError(
+                "ROTATION_COMPETITION.ENABLE keeps HEATMAP_LOSS 'mse'")
+        if (pair_variant != 'none'
+                or detail_enable
+                or bool(getattr(cfg.MODEL.HEAD, 'R_ENABLE', False))
+                or bool(getattr(cfg.MODEL.HEAD, 'PAIR_RESIDUAL', False))
+                or bool(getattr(cfg.MODEL.HEAD,
+                                'ROTATION_PROJECTION_ENABLE', False))):
+            raise ValueError(
+                'ROTATION_COMPETITION.ENABLE requires the original ViTPose '
+                'main head and cannot be stacked with other head variants')
     if detail_enable:
         if cfg.MODE != 'research':
             raise ValueError('MODEL.HEAD.DETAIL_ENABLE requires MODE research')
@@ -198,14 +245,40 @@ def make_heatmap_head(in_channels, cfg, index=0):
             loss_kwargs=None,
             context_dim=int(cfg.MODEL.HEAD.R_CONTEXT_DIM),
             **_head_kwargs(cfg))
-    head = head_cls(
-        in_channels, cfg.DATASET.NUM_KEYPOINTS,
-        mid_channels=128,
-        target_key='heatmap',
-        loss_name=cfg.MODEL.HEAD.HEATMAP_LOSS,
-        loss_tag=head_loss_tag('heatmap'),
-        loss_kwargs=_heatmap_loss_kwargs(cfg),
-        **_head_kwargs(cfg))
+    if cross_match_enable:
+        head = ViTPoseCrossMatchHead(
+            in_channels, cfg.DATASET.NUM_KEYPOINTS,
+            mid_channels=128,
+            target_key='heatmap',
+            loss_name=cfg.MODEL.HEAD.HEATMAP_LOSS,
+            loss_tag=head_loss_tag('heatmap'),
+            loss_kwargs=_heatmap_loss_kwargs(cfg),
+            match_temperature=float(cfg.CROSS_MATCH.TEMPERATURE),
+            match_weight=float(cfg.CROSS_MATCH.WEIGHT),
+            match_input_size=tuple(float(v) for v in cfg.DATASET.INPUT_SIZE),
+            **_head_kwargs(cfg))
+    elif rotation_competition_enable:
+        seed = int(cfg.SEED) if cfg.SEED is not None else 0
+        head = ViTPoseRotationCompetitionHead(
+            in_channels, cfg.DATASET.NUM_KEYPOINTS,
+            mid_channels=128,
+            target_key='heatmap',
+            loss_name=cfg.MODEL.HEAD.HEATMAP_LOSS,
+            loss_tag=head_loss_tag('heatmap'),
+            loss_kwargs=_heatmap_loss_kwargs(cfg),
+            seed=seed,
+            temperature=float(cfg.ROTATION_COMPETITION.TEMPERATURE),
+            rotation_weight=float(cfg.ROTATION_COMPETITION.WEIGHT),
+            **_head_kwargs(cfg))
+    else:
+        head = head_cls(
+            in_channels, cfg.DATASET.NUM_KEYPOINTS,
+            mid_channels=128,
+            target_key='heatmap',
+            loss_name=cfg.MODEL.HEAD.HEATMAP_LOSS,
+            loss_tag=head_loss_tag('heatmap'),
+            loss_kwargs=_heatmap_loss_kwargs(cfg),
+            **_head_kwargs(cfg))
     if bool(getattr(cfg.MODEL.HEAD, 'ROTATION_PROJECTION_ENABLE', False)):
         if cfg.MODE != 'research':
             raise ValueError(
@@ -424,6 +497,8 @@ def build_head(name, in_channels, cfg, index=0):
 
 __all__ = [
     'ViTPoseHead',
+    'ViTPoseCrossMatchHead',
+    'ViTPoseRotationCompetitionHead',
     'ViTPoseMDFuseHead',
     'ViTPoseMSFuseHead',
     'ViTPoseMSFuse2Head',

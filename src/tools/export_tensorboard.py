@@ -114,6 +114,14 @@ KEY_TAGS = {
     'train/pair_direction_weighted',
     'train/pair_direction_cosine',
     'train/pair_direction_pred_norm',
+    'train/rotation_ce',
+    'train/rotation_weighted',
+    'train/rotation_top1',
+    'train/rotation_gamma_abs',
+    'train/match_kl',
+    'train/match_weighted',
+    'train/match_valid_fraction',
+    'train/match_pair_deg',
     'train/distill_eff_grad',
     'train/distill_teacher_share',
     'train/distill_grad_cos',
@@ -292,6 +300,14 @@ def parse_log(fp: str) -> List[Dict[str, Any]]:
             for key, value in re.findall(
                     rf'\|\s*(pair_direction_[A-Za-z0-9_]+)\s+({NUM})', raw):
                 pending['train_' + key] = _f(value)
+            # MiDGeom-CrossMatch retrieval loss diagnostics (match_*).
+            for key, value in re.findall(
+                    rf'\|\s*(match_[A-Za-z0-9_]+)\s+({NUM})', raw):
+                pending['train_' + key] = _f(value)
+            # MiDGeom-RotationCompetition detached scalars (rotation_*).
+            for key, value in re.findall(
+                    rf'\|\s*(rotation_[A-Za-z0-9_]+)\s+({NUM})', raw):
+                pending['train_' + key] = _f(value)
             mm = re.search(rf'({NUM})\s*ms/batch', raw)
             if mm:
                 pending['train_ms'] = _f(mm.group(1))
@@ -443,6 +459,10 @@ def export(exp: str) -> bool:
                   'train_r_complement_positive_gain_rms',
                   'train_r_complement_identity_change',
                   'train_r_complement_conservation_error',
+                  'train_match_kl', 'train_match_weighted',
+                  'train_match_valid_fraction', 'train_match_pair_deg',
+                  'train_rotation_ce', 'train_rotation_weighted',
+                  'train_rotation_top1', 'train_rotation_gamma_abs',
                   'val_heat_eR', 'val_effi_eT', 'val_final', 'lr', 'train_ms'):
             v = r.get(k)
             if isinstance(v, (int, float)):
