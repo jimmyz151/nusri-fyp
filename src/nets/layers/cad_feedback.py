@@ -45,6 +45,9 @@ CAD_READOUT_FEATURES = CAD_READOUT_CHANNELS * (
     CAD_GRID_SIZE // CAD_READOUT_POOL) ** 2
 CAD_READOUT_OUT = 2 * NUM_CAD_KEYPOINTS + 3
 CAD_READOUT_LINEAR_STD = 0.01
+CAD_VOTING_CHANNELS = 3 * NUM_CAD_KEYPOINTS   # per keypoint: score, offset_x, offset_y
+CAD_READOUT_DEPTH_OUT = 3
+CAD_FEEDBACK_READOUTS = ('fc', 'voting')
 
 
 def _as_numpy_points(points):
@@ -163,19 +166,63 @@ def cad_discrepancy_maps(q, q_geo, grid_size=CAD_GRID_SIZE,
             - gaussian_token_maps(q, grid_size, sigma))
 
 
+def spatial_voting_coordinates(raw, num_keypoints=NUM_CAD_KEYPOINTS,
+                              grid_size=CAD_GRID_SIZE):
+    """Decode coarse keypoint token coordinates by 2D spatial voting.
+
+    ``raw`` is ``[B, 3*K, H, W]``.  For keypoint ``i`` the three consecutive
+    channels are score, offset_x and offset_y.  A softmax over all ``H*W``
+    spatial positions gives ``w_i(p)``; each position votes for ``v_i(p) =
+    p + offset_i(p)`` with unbounded offsets (out-of-grid predictions
+    allowed).  The final coordinate is ``q_i = sum_p w_i(p) * v_i(p)`` in
+    token units on the ``[-13.5, 13.5]`` grid, returned as FP32 ``[B, K, 2]``
+    with (x, y) ordering.
+    """
+    if raw.ndim != 4:
+        raise ValueError('spatial voting expects [B, 3*K, H, W]')
+    b, c, h, w = raw.shape
+    k = int(num_keypoints)
+    if c != 3 * k or h != grid_size or w != grid_size:
+        raise ValueError(
+            f'spatial voting expects [B,{3 * k},{grid_size},{grid_size}], '
+            f'got {tuple(raw.shape)}')
+    raw = raw.float()
+    votes = raw.reshape(b, k, 3, grid_size, grid_size)
+    scores = votes[:, :, 0].reshape(b, k, grid_size * grid_size)
+    weights = torch.softmax(scores, dim=-1)
+    coords = (torch.arange(grid_size, device=raw.device,
+                           dtype=torch.float32) - float(CAD_TOKEN_CENTER))
+    grid_y = coords.view(1, 1, grid_size, 1)
+    grid_x = coords.view(1, 1, 1, grid_size)
+    cand_x = (grid_x + votes[:, :, 1]).reshape(b, k, grid_size * grid_size)
+    cand_y = (grid_y + votes[:, :, 2]).reshape(b, k, grid_size * grid_size)
+    qx = (weights * cand_x).sum(dim=-1)
+    qy = (weights * cand_y).sum(dim=-1)
+    return torch.stack((qx, qy), dim=-1)
+
+
 class CadGeometryReadout(nn.Module):
-    """Coarse geometry readout reused by CADFeedback and CADReadout.
+    """Coarse geometry readout reused by CADFeedback, CADReadout and CADVoting.
 
     Input is the CLS-free raw Block 8 map ``F8 [B, 384, 28, 28]``:
     affine-free LayerNorm2d -> 1x1 Conv 384->32 (Xavier uniform, no bias) ->
-    GELU -> AvgPool2d(4, 4) -> flatten 1568 -> Linear(1568, 25) (std 0.01).
+    GELU -> Z [B, 32, 28, 28].  Two paths leave Z:
+
+    * ``readout='fc'`` (original): AvgPool2d(4, 4) -> flatten 1568 ->
+      Linear(1568, 25) jointly predicts ``q [B, 11, 2]`` and the depth vector.
+    * ``readout='voting'`` (MiDGeom-CADVoting): 1x1 Conv 32->33 (no bias)
+      gives score/offset_x/offset_y per keypoint and spatial softmax voting
+      predicts ``q``; the relative-depth vector keeps the original
+      AvgPool2d(4, 4) -> flatten 1568 -> Linear(1568, 3) path with the parent
+      depth-branch initialisation.
+
     Output is continuous keypoint token coordinates ``q [B, 11, 2]`` and the
     bounded relative-depth direction ``g [B, 3]``.  Construction uses a
     dedicated local generator inside an isolated RNG scope so it never shifts
     the shared backbone, heads or data/augmentation RNG stream.
     """
 
-    def __init__(self, in_channels, num_keypoints, seed=0):
+    def __init__(self, in_channels, num_keypoints, seed=0, readout='fc'):
         super(CadGeometryReadout, self).__init__()
         in_channels = int(in_channels)
         num_keypoints = int(num_keypoints)
@@ -184,8 +231,13 @@ class CadGeometryReadout(nn.Module):
                 'CAD geometry readout expects the 384-channel ViT-S token width')
         if num_keypoints != NUM_CAD_KEYPOINTS:
             raise ValueError('CAD geometry readout expects the 11-keypoint CAD set')
+        if readout not in CAD_FEEDBACK_READOUTS:
+            raise ValueError(
+                f'CAD geometry readout expects readout in '
+                f'{CAD_FEEDBACK_READOUTS}, got {readout!r}')
         self.in_channels = in_channels
         self.num_keypoints = num_keypoints
+        self.readout = str(readout)
 
         # Construct layers inside a saved RNG scope: the new modules must not
         # shift the shared H modules, data sampling or augmentation streams.
@@ -199,8 +251,15 @@ class CadGeometryReadout(nn.Module):
             self.act = nn.GELU()
             self.pool = nn.AvgPool2d(kernel_size=CAD_READOUT_POOL,
                                      stride=CAD_READOUT_POOL)
-            self.fc = nn.Linear(CAD_READOUT_FEATURES, CAD_READOUT_OUT,
-                                bias=True)
+            if self.readout == 'fc':
+                self.fc = nn.Linear(CAD_READOUT_FEATURES, CAD_READOUT_OUT,
+                                    bias=True)
+            else:
+                self.vote = nn.Conv2d(CAD_READOUT_CHANNELS,
+                                      CAD_VOTING_CHANNELS,
+                                      kernel_size=1, bias=False)
+                self.depth_fc = nn.Linear(CAD_READOUT_FEATURES,
+                                          CAD_READOUT_DEPTH_OUT, bias=True)
         finally:
             torch.random.set_rng_state(cpu_rng)
             if cuda_rng is not None:
@@ -216,8 +275,23 @@ class CadGeometryReadout(nn.Module):
             fan_out = CAD_READOUT_CHANNELS * 1 * 1
             bound = math.sqrt(6.0 / float(fan_in + fan_out))
             self.conv.weight.uniform_(-bound, bound, generator=gen)
-            self.fc.weight.normal_(0.0, CAD_READOUT_LINEAR_STD, generator=gen)
-            self.fc.bias.zero_()
+            if self.readout == 'fc':
+                self.fc.weight.normal_(0.0, CAD_READOUT_LINEAR_STD,
+                                       generator=gen)
+                self.fc.bias.zero_()
+            else:
+                # Preserve the original depth-branch init bit-for-bit: in the
+                # parent Linear(1568, 25) draw the depth vector is rows 22:25.
+                skip = torch.empty(CAD_READOUT_OUT - CAD_READOUT_DEPTH_OUT,
+                                   CAD_READOUT_FEATURES)
+                skip.normal_(0.0, CAD_READOUT_LINEAR_STD, generator=gen)
+                self.depth_fc.weight.normal_(0.0, CAD_READOUT_LINEAR_STD,
+                                             generator=gen)
+                self.depth_fc.bias.zero_()
+                vote_bound = math.sqrt(
+                    6.0 / float(CAD_READOUT_CHANNELS + CAD_VOTING_CHANNELS))
+                self.vote.weight.uniform_(-vote_bound, vote_bound,
+                                          generator=gen)
 
     def forward(self, feature):
         """Readout on ``F8``; returns FP32 ``(q [B,11,2], g [B,3])``."""
@@ -232,24 +306,37 @@ class CadGeometryReadout(nn.Module):
                 f'got {tuple(feature.shape)}')
         with torch.amp.autocast(device_type=feature.device.type, enabled=False):
             F8_f = feature.float()
-            x = self.norm(F8_f)
-            x = self.act(self.conv(x))
-            x = self.pool(x).flatten(1)
-            out = self.fc(x)
-            q = out[:, :2 * self.num_keypoints].reshape(
-                b, self.num_keypoints, 2)
-            v = out[:, 2 * self.num_keypoints:
-                    2 * self.num_keypoints + 3]
+            z = self.norm(F8_f)
+            z = self.act(self.conv(z))
+            if self.readout == 'voting':
+                q = spatial_voting_coordinates(self.vote(z))
+                v = self.depth_fc(self.pool(z).flatten(1))
+            else:
+                x = self.pool(z).flatten(1)
+                out = self.fc(x)
+                q = out[:, :2 * self.num_keypoints].reshape(
+                    b, self.num_keypoints, 2)
+                v = out[:, 2 * self.num_keypoints:
+                        2 * self.num_keypoints + 3]
             g = depth_direction_from_readout(v)
         return q, g
 
 
 class CadGeometryFeedback(CadGeometryReadout):
-    """Coarse readout + perspective CAD feedback + zero-init injection."""
+    """Coarse readout + perspective CAD feedback + zero-init injection.
 
-    def __init__(self, in_channels, num_keypoints, keypoints_path, seed=0):
+    With ``decouple_readout=True`` (MiDGeom-CADDecoupled), training executes
+    two paths through the same readout R: the original feedback path on
+    ``F8`` (full gradient) and a separate readout-supervision path on
+    ``F8.detach()`` whose ``q_loss``/``g_loss`` are returned in ``aux``.
+    Inference keeps only the original feedback path.
+    """
+
+    def __init__(self, in_channels, num_keypoints, keypoints_path, seed=0,
+                 decouple_readout=False, readout='fc'):
         super(CadGeometryFeedback, self).__init__(
-            in_channels, num_keypoints, seed=seed)
+            in_channels, num_keypoints, seed=seed, readout=readout)
+        self.decouple_readout = bool(decouple_readout)
         in_channels = self.in_channels
         num_keypoints = self.num_keypoints
 
@@ -300,6 +387,12 @@ class CadGeometryFeedback(CadGeometryReadout):
             discrepancy = cad_discrepancy_maps(q, q_geo)
             injection = self.inject(discrepancy)
             F8_new = F8_f + injection
+            q_loss = g_loss = None
+            if self.decouple_readout and self.training:
+                # Path 2: same readout parameters R on F8.detach().  Only the
+                # readout receives gradients from this path, never the backbone.
+                q_loss, g_loss = CadGeometryReadout.forward(
+                    self, F8_f.detach())
 
         patch_new = F8_new.to(input_dtype).flatten(2).transpose(1, 2)
         tokens_new = torch.cat((cls, patch_new), dim=1)
@@ -312,12 +405,16 @@ class CadGeometryFeedback(CadGeometryReadout):
             'injection': injection,
             'feature': F8_f,
         }
+        if q_loss is not None:
+            aux['q_loss'] = q_loss
+            aux['g_loss'] = g_loss
         return tokens_new, aux
 
 
 __all__ = [
     'CadGeometryReadout',
     'CadGeometryFeedback',
+    'spatial_voting_coordinates',
     'cad_normalization_stats',
     'build_cad_geometry_matrices',
     'depth_direction_from_readout',
@@ -333,6 +430,10 @@ __all__ = [
     'CAD_GAUSS_SIGMA',
     'CAD_DEPTH_SCALE',
     'CAD_DEPTH_BOUND',
+    'CAD_READOUT_LINEAR_STD',
+    'CAD_VOTING_CHANNELS',
+    'CAD_READOUT_DEPTH_OUT',
+    'CAD_FEEDBACK_READOUTS',
     'CAD_FEEDBACK_AFTER_BLOCK',
     'CAD_READOUT_BLOCK_INDEX',
 ]

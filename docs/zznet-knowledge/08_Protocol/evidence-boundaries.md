@@ -6,7 +6,7 @@ type: protocol
 status: active
 language: zh
 created: 2026-12-18
-updated: 2026-12-26
+updated: 2026-12-27
 audience: [human, agent]
 tags: [evidence-boundary, data-roles, HIL, GT-RoI, SHIRT, disclosure, provenance]
 sources:
@@ -96,3 +96,5 @@ evidence_level: primary
 - ❌ 仅凭 MiDGeom-CADFeedback seed 2025 单模型结果宣称跨域共同收益或正式关闭该方向：相对直接对照 H，Sunlamp `E_q*` 3.113557° vs 3.261023°、`E_pose*` 0.07315 vs 0.07482、fail30 19 vs 19 持平但 `E_t*` 略高（0.01881 vs 0.01791），Lightbox 全指标退化（`E_q*` 2.900746° vs 2.739549°、`E_pose*` 0.06854 vs 0.06312、fail30 61 vs 50），Synthetic `E_q*` 0.610896° vs 0.596417° 更高。单 seed 探索未做配对 bootstrap / 多 seed 确认。HIL 为开发域。
 - ❌ 仅凭 MiDGeom-CADReadout seed 2025 单模型结果宣称独立 Block 8 CAD 读出监督带来收益或正式关闭该方向：相对直接对照 H，三域 `E_q*`/`E_t*`/`E_pose*`/fail30 均更差（LB 3.096992° vs 2.739549°、`E_pose*` 0.07305 vs 0.06312、fail30 69 vs 50；SL 3.554533° vs 3.261023°、`E_pose*` 0.08033 vs 0.07482、fail30 28 vs 19；SY 0.605749° vs 0.596417°、fail30 6 vs 5）。单 seed 探索未做配对 bootstrap / 多 seed 确认。HIL 为开发域。
 - ❌ 仅凭 MiDGeom-FourierMix seed 2025 单模型结果宣称训练期傅里叶幅度混合带来跨域收益或正式关闭该方向：相对直接对照 `zznet_v2`（MidGeom-B），Lightbox 全指标退化（`E_q*` 3.030078° vs 2.723277°、`E_pose*` 0.07257 vs 0.06347、fail30 66 vs 52），Synthetic 更差（`E_q*` 0.636878° vs 0.585053°、fail30 8 vs 4），Sunlamp 仅 `E_t*`/`E_pose*`/fail30 微幅改善而 `E_q*` 3.485128° vs 3.483873° 略高。单 seed 探索未做配对 bootstrap / 多 seed 确认。HIL 为开发域。
+- ❌ 仅凭 MiDGeom-CADVoting seed 2025 单模型结果宣称空间投票读出带来跨域共同收益或正式关闭该方向：相对直接 parent MiDGeom-CADFeedback，Lightbox `E_q*` 2.928868° vs 2.900746° 略高但 `E_t*`/`E_pose*`/fail30 更低（0.01599 / 0.06711 / 58 vs 0.01792 / 0.06854 / 61），Sunlamp 多数退化（`E_q*` 3.292217° vs 3.113557°、`E_pose*` 0.07548 vs 0.07315、fail30 21 vs 19，仅 `E_t*` 0.01802 vs 0.01881 略低），Synthetic `E_q*` 基本持平且 fail30 5→4；相对 MiDGeom-H 同 seed 两真实域全指标退化。单 seed 探索未做配对 bootstrap / 多 seed 确认，CADVoting 同时改变读出容量与优化动态，不能把差值单独归因于空间投票。HIL 为开发域。
+- ❌ 仅凭 MiDGeom-CADDecoupled seed 2025 单模型结果宣称隔离 `L_read` 直接梯度带来跨域共同收益或正式关闭该方向：相对直接 parent MiDGeom-CADFeedback，Lightbox 全指标改善（`E_q*` 2.761537° vs 2.900746°、`E_pose*` 0.06586 vs 0.06854、fail30 49 vs 61），但 Sunlamp 多数退化（`E_q*` 3.383277° vs 3.113557°、`E_pose*` 0.07757 vs 0.07315、fail30 25 vs 19，仅 `E_t*` 0.01852 vs 0.01881 略低），Synthetic `E_q*` 0.618590° vs 0.610896° 且 fail30 5→4；相对 MiDGeom-H 同 seed 两真实域 `E_q*`/`E_t*`/`E_pose*` 均更高，仅 LB/SY fail30 略低（50→49、5→4）。两路径共享 `R` 参数，`L_read` 仍经参数更新间接影响几何反馈。单 seed 探索未做配对 bootstrap / 多 seed 确认。HIL 为开发域。

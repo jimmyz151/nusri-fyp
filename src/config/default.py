@@ -335,6 +335,8 @@ _C.MIDDLE_SUPERVISION.DIRECTION_LOSS = 'gaussian_target'    # 'gaussian_target' 
 # convolution before Block 9.  Training adds 0.1 * L_read to L_main + 0.1 * L_geo.
 _C.CAD_FEEDBACK = CN()
 _C.CAD_FEEDBACK.ENABLE = False                             # False keeps the baseline/H path unchanged
+_C.CAD_FEEDBACK.DECOUPLE_READOUT = False                   # True: L_read reads R(F8.detach()); feedback path unchanged
+_C.CAD_FEEDBACK.READOUT = 'fc'                             # 'fc' = original Linear q readout; 'voting' = 2D spatial voting from Z
 
 # ------------------------------------------------------------------------------ #
 # MiDGeom-CADReadout: independent training-only Block 8 CAD readout head (research only)
@@ -1736,6 +1738,20 @@ def update_config(cfg, args):
     cad = cfg.CAD_FEEDBACK
     if not isinstance(cad.ENABLE, bool):
         raise ValueError('CAD_FEEDBACK.ENABLE must be boolean')
+    if not isinstance(cad.DECOUPLE_READOUT, bool):
+        raise ValueError('CAD_FEEDBACK.DECOUPLE_READOUT must be boolean')
+    if cad.DECOUPLE_READOUT and not cad.ENABLE:
+        raise ValueError(
+            'CAD_FEEDBACK.DECOUPLE_READOUT requires CAD_FEEDBACK.ENABLE True')
+    if not isinstance(cad.READOUT, str) or cad.READOUT not in ('fc', 'voting'):
+        raise ValueError("CAD_FEEDBACK.READOUT must be 'fc' or 'voting'")
+    if cad.READOUT != 'fc' and not cad.ENABLE:
+        raise ValueError(
+            "CAD_FEEDBACK.READOUT 'voting' requires CAD_FEEDBACK.ENABLE True")
+    if cad.READOUT == 'voting' and cad.DECOUPLE_READOUT:
+        raise ValueError(
+            'CAD_FEEDBACK.READOUT voting cannot be stacked with '
+            'DECOUPLE_READOUT')
     if cad.ENABLE:
         # MiDGeom-CADFeedback: only the original MiDGeom-H layout plus the
         # single inter-block feedback module; no other research branch stacks.

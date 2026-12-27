@@ -255,7 +255,10 @@ class ViTPoseBackbone(nn.Module):
             seed = int(cfg.SEED) if cfg.SEED is not None else 0
             self.cad_feedback = CadGeometryFeedback(
                 self.embed_dim, int(cfg.DATASET.NUM_KEYPOINTS),
-                keypoints_path=keypoints_path, seed=seed)
+                keypoints_path=keypoints_path, seed=seed,
+                decouple_readout=bool(
+                    getattr(cad_cfg, 'DECOUPLE_READOUT', False)),
+                readout=str(getattr(cad_cfg, 'READOUT', 'fc')))
         self._out_indices = [int(i) for i in cfg.MODEL.BACKBONE.OUT_INDICES]
         if self._out_indices:
             blocks = getattr(self.model, 'blocks', None)

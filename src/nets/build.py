@@ -280,8 +280,17 @@ class SPNv2(nn.Module):
                     for key in ('keypoints', 'rotationmatrix', 'translation')
                 }
                 cad_module = self.backbone.cad_feedback
+                if getattr(cad_module, 'decouple_readout', False):
+                    if 'q_loss' not in cad_aux or 'g_loss' not in cad_aux:
+                        raise RuntimeError(
+                            'CAD_FEEDBACK.DECOUPLE_READOUT needs training '
+                            'readout outputs on F8.detach()')
+                    readout_q, readout_g = (
+                        cad_aux['q_loss'], cad_aux['g_loss'])
+                else:
+                    readout_q, readout_g = cad_aux['q'], cad_aux['g']
                 l_read = self.cad_readout_loss(
-                    cad_aux['q'], cad_aux['g'],
+                    readout_q, readout_g,
                     cad_targets['keypoints'],
                     cad_targets['rotationmatrix'],
                     cad_targets['translation'],
