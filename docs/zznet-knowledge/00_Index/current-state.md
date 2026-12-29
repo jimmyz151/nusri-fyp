@@ -1,14 +1,14 @@
 ---
 id: KB-00-003
-title: 当前状态与待决策事项（2026-12-27）
+title: 当前状态与待决策事项（2026-12-28）
 category: 00_Index
 type: note
 status: active
 language: zh
 created: 2026-12-18
-updated: 2026-12-27
+updated: 2026-12-28
 audience: [human, agent]
-tags: [status, zznet_v1.1, D2-B, fail30, E_q, evidence-boundary, midgeom-cad-voting, midgeom-cad-decoupled, midgeom-rotation-competition, midgeom-cross-match]
+tags: [status, zznet_v1.1, D2-B, fail30, E_q, evidence-boundary, midgeom-cad-voting, midgeom-cad-decoupled, midgeom-rotation-competition, midgeom-cross-match, midgeom-randconv]
 sources:
   - docs/zznet-knowledge/10_Archive/review-zznet-S_261218.md
   - README.md
@@ -70,6 +70,10 @@ sources:
   - experiments/baseline_s/zznet-S_baseline_v2_midgeom_cross_match_261227_seed2025/metrics.csv
   - results/tables/baseline_s/zznet-S_baseline_v2_midgeom_cross_match_261227_seed2025/
   - results/diagnostics/midgeom_cross_match_verify/paired_vs_h.json
+  - experiments/baseline_s/zznet-S_baseline_v2_midgeom_randconv25_261227_seed2025/metrics.csv
+  - experiments/baseline_s/zznet-S_baseline_v2_midgeom_randconv75_261227_seed2025/metrics.csv
+  - results/tables/baseline_s/zznet-S_baseline_v2_midgeom_randconv25_261227_seed2025/
+  - results/tables/baseline_s/zznet-S_baseline_v2_midgeom_randconv75_261227_seed2025/
 related:
   - 00_Index/project-overview.md
   - 05_Experiments/baseline-s.md
@@ -78,7 +82,7 @@ related:
 evidence_level: primary
 ---
 
-# 当前状态与待决策事项（2026-12-27）
+# 当前状态与待决策事项（2026-12-28）
 
 > 本页是知识库的现行状态记录，由 `independent-reviewer` 在每次训练/测试/评估结束后在同一轮刷新。判定以本页与磁盘 `experiments/<EXP>/metrics.csv` 为准；与原始记录冲突时以磁盘记录为准并同步更新本页。
 
@@ -106,6 +110,7 @@ evidence_level: primary
 20. **2026-12-27 MiDGeom-CADVoting / MiDGeom-CADDecoupled seed 2025 探索完成**：两臂直接 parent 均为 MiDGeom-CADFeedback seed 2025。CADVoting 相对 parent：Lightbox `E_q*` 2.928868°（+0.028122°）但 `E_t*`/`E_pose*`/fail30 更低（0.01599 / 0.06711 / 58 vs 0.01792 / 0.06854 / 61），Sunlamp `E_q*` 3.292217°（+0.178660°）、`E_pose*` 0.07548、fail30 21 更差（仅 `E_t*` 0.01802 vs 0.01881 略低），Synthetic 0.610675° / fail30 4，状态 `mixed`；相对 MiDGeom-H 两真实域全指标退化。CADDecoupled 相对 parent：Lightbox 全指标改善（`E_q*` 2.761537°、−0.139209°；`E_t*` 0.01766、`E_pose*` 0.06586、fail30 49），Sunlamp 多数退化（`E_q*` 3.383277°、+0.269720°；`E_pose*` 0.07757、fail30 25；仅 `E_t*` 0.01852 略低），Synthetic 0.618590° / fail30 4，状态 `mixed`；相对 MiDGeom-H 两真实域 `E_q*`/`E_t*`/`E_pose*` 均更高、仅 LB/SY fail30 49/4 略低。单 seed，未做配对 bootstrap，不宣称显著、不锁定、不正式关闭；HIL 为开发域；当前方法线配方仍为 `zznet_v2`。
 21. **2026-12-27 MiDGeom-RotationCompetition seed 2025 探索完成**：直接对照 MiDGeom-H seed 2025。LB `E_q*` 2.999053° / `E_t*` 0.01734 / `E_pose*` 0.06968 / fail30 64 (0.9496%)；SL 3.494621° / 0.02281 / 0.08380 / 26 (0.9316%)；SY 0.617380° / 0.00408 / 0.01485 / 6 (0.0500%)，三域 reject 0。相对 H（LB 2.739549° / 0.01530 / 0.06312 / 50；SL 3.261023° / 0.01791 / 0.07482 / 19；SY 0.596417° / 0.00393 / 0.01434 / 5）三域 `E_q*`/`E_t*`/`E_pose*` 均更高、fail30 均更多；逐帧配对 fail30：LB 救回 13 / 新增 27 / 持续 37，SL 5 / 12 / 14，SY 1 / 2 / 4。训练期 `rotation_ce` 3.18→0.207、`rotation_top1` 0.971 仅说明 24 候选判别任务可学，不能推出 EPnP 输出更正确。成本：推理 Params 22,729,620（较 H +4,617）、训练 Params 23,932,608、FLOPs 48,070,159,360（+9,216）、latency 4.707 / 4.846 ms（median / P95，`cost.json`；H seed 2025 latency `missing`）、推理 peak_mem 124.96 MB、训练峰值显存 `missing`。状态 `negative`；单 seed，未做配对 bootstrap / 多 seed / 消融，不宣称显著、不锁定、不正式关闭；HIL 为开发域；当前方法线配方仍为 `zznet_v2`。
 22. **2026-12-27 MiDGeom-CrossMatch seed 2025 探索完成**：直接对照 MiDGeom-H seed 2025。LB `E_q*` 2.909660° / `E_t*` 0.01765 / `E_pose*` 0.06843 / fail30 63 (0.9347%)；SL 3.425466° / 0.02106 / 0.08085 / 23 (0.8241%)；SY 0.607445° / 0.00398 / 0.01459 / 5 (0.0417%)，三域 reject 0。相对 H（LB 2.739549° / 0.01530 / 0.06312 / 50；SL 3.261023° / 0.01791 / 0.07482 / 19；SY 0.596417° / 0.00393 / 0.01434 / 5）三域 `E_q*`/`E_t*`/`E_pose*` 均更高、fail30 LB/SL 更多（SY 持平 5→5）；逐帧配对 fail30：LB 救回 14 / 新增 27 / 持续 36，SL 7 / 11 / 12，SY 1 / 1 / 4。训练期 `match_kl` 0.521 只说明跨视图检索目标可优化，不代表定位改善。成本：推理 Params 22,725,003、训练 Params 23,927,991、FLOPs 48,070,150,144 均与 H 相同（无新增可学习参数）、latency 4.366 / 4.469 ms（median / P95，`cost.json`；H seed 2025 latency `missing`）、推理 peak_mem 124.94 MB、训练峰值显存 `missing`。状态 `negative`；单 seed，未做配对 bootstrap / 多 seed / 消融，不宣称显著、不锁定、不正式关闭；HIL 为开发域；当前方法线配方仍为 `zznet_v2`。
+23. **2026-12-28 MiDGeom-RandConv25 / MiDGeom-RandConv75 seed 2025 探索完成**：两臂直接对照均为 MiDGeom-H seed 2025，仅训练期 `AUGMENT.RANDOM_CONV_PROB` 由 0.5 分别改为 0.25 / 0.75。RandConv25：LB `E_q*` 2.933358° / `E_t*` 0.01909 / `E_pose*` 0.07028 / fail30 57 (0.846%)；SL 3.665702° / 0.02012 / 0.08410 / 30 (1.075%)；SY 0.595282° / 0.00401 / 0.01440 / 4 (0.033%)，三域 reject 0。相对 H 两真实域 `E_q*`/`E_t*`/`E_pose*`/fail30 均退化（LB +0.193809°、SL +0.404679°；逐帧配对 fail30 LB 救回 18 / 新增 25 / 持续 32，SL 4 / 15 / 15，SY 2 / 1 / 3），SY `E_q*` 略低但 `E_t*`/`E_pose*` 更高，状态 `negative`。RandConv75：LB 2.728207° / 0.01564 / 0.06326 / 47 (0.697%)；SL 3.347655° / 0.01749 / 0.07591 / 22 (0.788%)；SY 0.638672° / 0.00415 / 0.01529 / 6 (0.050%)，三域 reject 0。相对 H 仅 LB `E_q*` −0.011342° 且 fail30 50→47（救回 19 / 新增 16 / 持续 31），但 LB `E_t*`/`E_pose*` 略高；SL `E_t*` 略低而 `E_q*` +0.086632°、`E_pose*` 更高、fail30 19→22（9 / 12 / 10）；SY 三项与 fail30 5→6 均退化（1 / 2 / 4），未显示跨域共同收益，状态 `mixed`。两臂 `cost.json`：推理 Params 22,725,003 / FLOPs 48,070,150,144 与 H 相同，训练 Params 23,927,991，latency 4.227 / 4.316 ms（25）与 4.340 / 4.437 ms（75，median / P95），推理 peak_mem 124.94 MB，H seed 2025 latency `missing`，训练峰值显存 `missing`。单 seed，未做配对 bootstrap / 多 seed / 消融，不宣称显著、不锁定、不正式关闭；HIL 为开发域；当前方法线配方仍为 `zznet_v2`。
 
 ## 冻结基线（3-seed reproduction）
 
@@ -518,6 +523,25 @@ evidence_level: primary
 - 成本（`cost.json`，synthetic 最后写入）：推理 Params 22,725,003 / FLOPs 48,070,150,144（与 H 相同；训练 Params 23,927,991、训练专用 1,202,988 均与 H 相同，无新增可学习参数）；latency 4.366 ms median / 4.469 ms P95（batch 1，1500 frames）；推理 peak_mem 124.94 MB；H seed 2025 latency `missing`；训练峰值显存 `missing`。
 - 判读：seed 2025 单模型探索。相对直接对照 H 三域 `E_q*`/`E_t*`/`E_pose*` 均更高、fail30 LB/SL 更多（SY 持平 5→5），状态 `negative`。相对 README 第一阶段目标：LB 三项未达线；SL 三项点估计达线但差于 H；进阶目标两域均未达。未做配对 bootstrap / 多 seed / 消融；不宣称显著、不锁定、不正式关闭。HIL 为开发域。当前方法线配方仍为 `zznet_v2`。
 
+## 2026-12-28 MiDGeom-RandConv25 / MiDGeom-RandConv75（v2，seed 2025）
+
+配置：`configs/active/zznet-S-midgeom-randconv25.yaml` / `zznet-S-midgeom-randconv75.yaml`（MiDGeom-H，仅训练期 `AUGMENT.RANDOM_CONV_PROB` 由 0.5 改为 0.25 / 0.75；推理仍为 Backbone + 原热图头）。直接对照均为 MiDGeom-H seed 2025。记录：`experiments/baseline_s/zznet-S_baseline_v2_midgeom_randconv{25,75}_261227_seed2025/`。两者均 2026-12-27 21:53 启动，RandConv75 2026-12-28 04:33 完成、04:34–04:46 三域全量测试；RandConv25 04:36 完成、04:37–04:48 三域全量测试；均为 `model_final.pth.tar`，Protocol A + strict spnv3，reject 0。
+
+| 臂（seed 2025） | lightbox `E_q*` / `E_t*` / `E_pose*` / fail30 | sunlamp `E_q*` / `E_t*` / `E_pose*` / fail30 | synthetic `E_q*` / `E_t*` / `E_pose*` / fail30 |
+| --- | --- | --- | --- |
+| H（直接对照） | 2.739549° / 0.01530 / 0.06312 / 0.742% (50) | 3.261023° / 0.01791 / 0.07482 / 0.681% (19) | 0.596417° / 0.00393 / 0.01434 / 0.042% (5) |
+| **MiDGeom-RandConv25** | **2.933358° / 0.01909 / 0.07028 / 0.846% (57)** | **3.665702° / 0.02012 / 0.08410 / 1.075% (30)** | **0.595282° / 0.00401 / 0.01440 / 0.033% (4)** |
+| **MiDGeom-RandConv75** | **2.728207° / 0.01564 / 0.06326 / 0.697% (47)** | **3.347655° / 0.01749 / 0.07591 / 0.788% (22)** | **0.638672° / 0.00415 / 0.01529 / 0.050% (6)** |
+| B camera（同 seed 次对照） | 2.723277° / 0.01594 / 0.06347 / 0.772% (52) | 3.483873° / 0.01761 / 0.07842 / 0.932% (26) | 0.585053° / 0.00383 / 0.01404 / 0.033% (4) |
+| D2-B（同 seed 次对照） | 2.882204° / 0.01541 / 0.06571 / 0.772% (52) | 3.441076° / 0.01803 / 0.07809 / 0.824% (23) | 0.622636° / 0.00405 / 0.01492 / 0.033% (4) |
+
+- 覆盖：三域 n=6740 / 2791 / 11994，reject 0。RandConv25 raw `E_q` 2.93422° / 3.66610° / 0.595282°；RandConv75 raw `E_q` 2.72904° / 3.34803° / 0.63867°。
+- RandConv25 相对同 seed H：LB `E_q*` +0.193809°、SL +0.404679°、SY −0.001135°；两真实域 `E_t*`/`E_pose*`/fail30 均更差；逐帧配对 fail30 LB 救回 18 / 新增 25 / 持续 32，SL 4 / 15 / 15，SY 2 / 1 / 3。
+- RandConv75 相对同 seed H：LB `E_q*` −0.011342°、fail30 50→47（救回 19 / 新增 16 / 持续 31），但 `E_t*` 0.01530→0.01564、`E_pose*` 0.06312→0.06326 略高；SL `E_q*` +0.086632°、`E_pose*` 0.07482→0.07591、fail30 19→22（9 / 12 / 10），仅 `E_t*` 0.01791→0.01749 略低；SY `E_q*` +0.042254° 且 `E_t*`/`E_pose*`/fail30 5→6 更差（1 / 2 / 4）。
+- 成本（RandConv25 `cost.json`）：推理 Params 22,725,003 / FLOPs 48,070,150,144（与 H 相同）；训练 Params 23,927,991（训练专用 1,202,988）；latency 4.227 ms median / 4.316 ms P95（batch 1，1500 frames）；推理 peak_mem 124.94 MB；H seed 2025 latency `missing`；训练峰值显存 `missing`。
+- 成本（RandConv75 `cost.json`）：推理 Params 22,725,003 / FLOPs 48,070,150,144（与 H 相同）；训练 Params 23,927,991（训练专用 1,202,988）；latency 4.340 ms median / 4.437 ms P95（batch 1，1500 frames）；推理 peak_mem 124.94 MB；H seed 2025 latency `missing`；训练峰值显存 `missing`。
+- 判读：seed 2025 单模型探索。RandConv25 相对直接对照 H 两真实域 `E_q*`/`E_t*`/`E_pose*`/fail30 均退化，状态 `negative`；RandConv75 相对 H 仅 LB `E_q*`/fail30 点估计略好、SL 混合（仅 `E_t*` 略低）、SY 退化，未显示跨域共同收益，状态 `mixed`。相对 README 第一阶段目标：RandConv25 LB 三项未达线、SL 三项点估计达线但差于 H；RandConv75 两真实域三项点估计均达线但相对 H 无两域共同改善；进阶目标两域均未达。未做配对 bootstrap / 多 seed / 消融，不能把差值单独归因于 RandConv 触发概率；HIL 为开发域。当前方法线配方仍为 `zznet_v2`。
+
 ## 关键风险与证据边界
 
 0. **`zznet_v2`（MidGeom-B）证据边界**：Lightbox 三 seed 均改善；Sunlamp 相对 v1.9 均值仅 −0.021°、逐 seed 方向不一致（+0.043/+0.034/−0.140°）、`E_pose*` 均值 0.07800 vs 0.07721 略高；synthetic 0.5969° vs v1.9 0.6069° 逐 seed 混合（−0.038/−0.005/+0.013）；未做 paired bootstrap / 5-seed 扩展；不宣称两域稳定共同改善。
@@ -534,6 +558,7 @@ evidence_level: primary
 0l. **MiDGeom-CADVoting / MiDGeom-CADDecoupled 边界**：仅 seed 2025。CADVoting 相对直接 parent CADFeedback：LB `E_q*` 2.928868° vs 2.900746° 略高但 `E_t*`/`E_pose*`/fail30 更低（0.01599 / 0.06711 / 58 vs 0.01792 / 0.06854 / 61），SL `E_q*` 3.292217° vs 3.113557°、`E_pose*` 0.07548 vs 0.07315、fail30 21 vs 19 更差（仅 `E_t*` 略低），相对 H 两真实域全指标退化，不能写成跨域共同收益。CADDecoupled 相对直接 parent：LB 全指标更好（`E_q*` 2.761537° vs 2.900746°、fail30 49 vs 61），但 SL 多数退化（`E_q*` 3.383277° vs 3.113557°、`E_pose*` 0.07757 vs 0.07315、fail30 25 vs 19），相对 H 两真实域 `E_q*`/`E_t*`/`E_pose*` 均更高，仅 LB/SY fail30 49/4 略低（50/5），不能写成两域共同收益。两臂 `cost.json` 均测得 latency（synthetic 测试阶段写入）；对应的 H 与 MidGeom-B seed 2025 官方 `cost.json` latency `missing`，不能计算相对 H / `zznet_v2` 的时延增幅（可对照 parent CADFeedback 5.620/6.688 ms）。训练峰值显存 `missing`。无配对 bootstrap / 多 seed / 消融，不能把差值单独归因于空间投票读出或 `L_read` 梯度隔离（CADVoting 同时改变读出容量与优化动态；CADDecoupled 两路径共享 `R` 参数）。HIL 为开发域。单 seed `mixed`，不正式关闭。
 0m. **MiDGeom-RotationCompetition 边界**：仅 seed 2025。相对直接对照 H 三域 `E_q*`/`E_t*`/`E_pose*` 均更高、fail30 均更多（LB 2.999053° vs 2.739549°、fail30 64 vs 50；SL 3.494621° vs 3.261023°、fail30 26 vs 19；SY 0.617380° vs 0.596417°、fail30 6 vs 5）；逐帧配对 fail30 LB 救回 13 / 新增 27 / 持续 37，SL 5 / 12 / 14，SY 1 / 2 / 4，说明少量救回被更多新增抵消。训练期 `rotation_ce` 0.207、`rotation_top1` 0.971 只支持 24 个固定候选姿态的判别任务，不能说明实际 EPnP 输出更正确，也不能断言已识别所有几何自洽的错误姿态。`cost.json` 测得 latency（synthetic 最后写入）；H seed 2025 latency `missing`，不能算相对 H 的时延增幅。训练峰值显存 `missing`。无配对 bootstrap / 多 seed / 消融，不能把差值单独归因于方向竞争或通道调制。HIL 为开发域。单 seed `negative`，不正式关闭。
 0n. **MiDGeom-CrossMatch 边界**：仅 seed 2025。相对直接对照 H 三域 `E_q*`/`E_t*`/`E_pose*` 均更高，fail30 LB 50→63、SL 19→23、SY 5→5（LB 2.909660° vs 2.739549°、`E_pose*` 0.06843 vs 0.06312；SL 3.425466° vs 3.261023°、`E_pose*` 0.08085 vs 0.07482；SY 0.607445° vs 0.596417°、`E_pose*` 0.01459 vs 0.01434）；逐帧配对 fail30 LB 救回 14 / 新增 27 / 持续 36，SL 7 / 11 / 12，SY 1 / 1 / 4，少量救回被更多新增抵消。训练期 `match_kl` 0.521 仅说明跨视图检索目标可优化，不代表主任务定位改善。`cost.json` 测得 latency（synthetic 最后写入）；H seed 2025 latency `missing`，不能算相对 H 的时延增幅。训练峰值显存 `missing`。无配对 bootstrap / 多 seed / 消融，不能把差值单独归因于跨视图匹配损失或供体选择。HIL 为开发域。单 seed `negative`，不正式关闭。
+0o. **MiDGeom-RandConv25 / MiDGeom-RandConv75 边界**：仅 seed 2025。RandConv25 相对直接对照 H 两真实域 `E_q*`/`E_t*`/`E_pose*`/fail30 均更差（LB 2.933358° / 0.01909 / 0.07028 / 57 vs 2.739549° / 0.01530 / 0.06312 / 50；SL 3.665702° / 0.02012 / 0.08410 / 30 vs 3.261023° / 0.01791 / 0.07482 / 19），仅 SY `E_q*` 0.595282° vs 0.596417° 略低但 `E_t*`/`E_pose*` 更高。RandConv75 相对 H 仅 LB `E_q*` 2.728207° vs 2.739549° 略低且 fail30 50→47（救回 19 / 新增 16 / 持续 31），但 LB `E_t*`/`E_pose*` 略高；SL `E_q*` 3.347655° vs 3.261023°、`E_pose*` 0.07591 vs 0.07482、fail30 22 vs 19 更差（仅 `E_t*` 0.01749 vs 0.01791 略低）；SY `E_q*` 0.638672° vs 0.596417°、fail30 6 vs 5 更差。两臂 `cost.json` 均测得 latency（synthetic 最后写入）；H seed 2025 latency `missing`，不能算相对 H 的时延增幅。训练峰值显存 `missing`。无配对 bootstrap / 多 seed / 消融，不能把差值单独归因于 RandConv 触发概率。HIL 为开发域。单 seed `negative` / `mixed`，不正式关闭。
 1. **HIL 不是盲测**：Lightbox / Sunlamp 已被用于探针与 D2-B 触发确认，任何 HIL-informed 选择均属 target-domain development；HIL labels/images/statistics 从未进入训练。
 2. **GT RoI 不是全图评测**：`E_t*` 由 EPnP 从定位点解出，不是 crop 常数，但不是独立 full-image translation 指标；全图平移只在 Protocol C 评价。
 3. **均值由尾部撑起**：不能用去掉失败帧的方式倒推目标；`fail30` 是预登记严重失效事件。
@@ -573,6 +598,8 @@ evidence_level: primary
 - 2026-12-27 MiDGeom-CADDecoupled（`zznet-S_baseline_v2_midgeom_cad_decoupled_261227_seed2025`，seed 2025）训练与三域全量测试完成：LB/SL `E_q*` 2.761537° / 3.383277°、`E_t*` 0.01766 / 0.01852、`E_pose*` 0.06586 / 0.07757、fail30 49 / 25，SY 0.618590° / fail30 4，reject 0。相对直接 parent CADFeedback，Lightbox 全指标改善（`E_q*` −0.139209°、fail30 61→49），Sunlamp 多数退化（`E_q*` +0.269720°、fail30 19→25），Synthetic `E_q*` 略高且 fail30 5→4；相对 H 两真实域 `E_q*`/`E_t*`/`E_pose*` 均更高、仅 LB/SY fail30 略低；状态 `mixed`。单 seed 探索，不自动补 seed、不做消融、不锁定、不关闭。是否暂停该方向待用户确认。
 - 2026-12-27 MiDGeom-RotationCompetition（`zznet-S_baseline_v2_midgeom_rotation_competition_261227_seed2025`，seed 2025）训练与三域全量测试完成：LB/SL `E_q*` 2.999053° / 3.494621°、`E_t*` 0.01734 / 0.02281、`E_pose*` 0.06968 / 0.08380、fail30 64 / 26，SY 0.617380° / fail30 6，reject 0。相对直接对照 H 三域 `E_q*`/`E_t*`/`E_pose*` 均更高、fail30 均更多，状态 `negative`。单 seed 探索，不自动补 seed、不做消融、不锁定、不关闭。是否暂停该方向待用户确认。
 - 2026-12-27 MiDGeom-CrossMatch（`zznet-S_baseline_v2_midgeom_cross_match_261227_seed2025`，seed 2025）训练与三域全量测试完成：LB/SL `E_q*` 2.909660° / 3.425466°、`E_t*` 0.01765 / 0.02106、`E_pose*` 0.06843 / 0.08085、fail30 63 / 23，SY 0.607445° / fail30 5，reject 0。相对直接对照 H 三域 `E_q*`/`E_t*`/`E_pose*` 均更高、fail30 LB/SL 更多（SY 持平 5→5），状态 `negative`。单 seed 探索，不自动补 seed、不做消融、不锁定、不关闭。是否暂停该方向待用户确认。
+- 2026-12-28 MiDGeom-RandConv25（`zznet-S_baseline_v2_midgeom_randconv25_261227_seed2025`，seed 2025）训练与三域全量测试完成：LB/SL `E_q*` 2.933358° / 3.665702°、`E_t*` 0.01909 / 0.02012、`E_pose*` 0.07028 / 0.08410、fail30 57 / 30，SY 0.595282° / fail30 4，reject 0。相对直接对照 H 两真实域 `E_q*`/`E_t*`/`E_pose*`/fail30 均退化，状态 `negative`。单 seed 探索，不自动补 seed、不做消融、不锁定、不关闭。是否暂停该方向待用户确认。
+- 2026-12-28 MiDGeom-RandConv75（`zznet-S_baseline_v2_midgeom_randconv75_261227_seed2025`，seed 2025）训练与三域全量测试完成：LB/SL `E_q*` 2.728207° / 3.347655°、`E_t*` 0.01564 / 0.01749、`E_pose*` 0.06326 / 0.07591、fail30 47 / 22，SY 0.638672° / fail30 6，reject 0。相对直接对照 H 仅 LB `E_q*`/fail30 点估计略好、SL 混合（仅 `E_t*` 略低）、SY 退化，未显示跨域共同收益，状态 `mixed`。单 seed 探索，不自动补 seed、不做消融、不锁定、不关闭。是否暂停该方向待用户确认。
 - 若锁定，是否按协议进入 Stage 5（主表、ablation、efficiency、rescued/new failure、hard cases、negative results）；
 - 是否正式关闭/重开某些 `negative` / `paused` 方向（C1/C2、N2、N3、K1、attw、FG_LOCK、keypoints 路线等）；
 - Stage 6（Protocol B/C、SHIRT、第二目标）与论文投稿路线选择。
