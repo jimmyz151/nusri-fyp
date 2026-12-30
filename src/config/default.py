@@ -195,6 +195,10 @@ _C.AUGMENT.RANDCONV_MIX      = False                    # True: Xu RC_mix (kxk x
                                                         # alpha ~ U(0,1), no whitening).
                                                         # After style on [0, 1], unless RANDCONV_FIRST
                                                         # (then on the original uint8 frame).
+_C.AUGMENT.RANDCONV_ZERO_MOMENT = False                 # True: remove x/y first spatial moments from each
+                                                        # RC_mix [out,in,k,k] kernel (triggered, k>1);
+                                                        # keeps kernel sum and sum of squares. Requires
+                                                        # APPLY_RANDOM_CONV + RANDCONV_FIRST + RANDCONV_MIX.
 
 # - Fourier Amplitude Mix (MiDGeom-FourierMix, training only)
 #   448x448 RoI 裁剪后、RC_mix 前：从同 batch 另选一张图做供体，保留源图相位，
@@ -337,6 +341,7 @@ _C.CAD_FEEDBACK = CN()
 _C.CAD_FEEDBACK.ENABLE = False                             # False keeps the baseline/H path unchanged
 _C.CAD_FEEDBACK.DECOUPLE_READOUT = False                   # True: L_read reads R(F8.detach()); feedback path unchanged
 _C.CAD_FEEDBACK.READOUT = 'fc'                             # 'fc' = original Linear q readout; 'voting' = 2D spatial voting from Z
+_C.CAD_FEEDBACK.READOUT_GRAD_SCALE = 1.0                   # Direct L_read->F8 gradient scale lambda in [0, 1]; 1.0 = original CADFeedback, 0.5 = MiDGeom-CADPartial; non-default requires ENABLE, READOUT 'fc' and DECOUPLE_READOUT False
 
 # ------------------------------------------------------------------------------ #
 # MiDGeom-CADReadout: independent training-only Block 8 CAD readout head (research only)
@@ -2041,6 +2046,31 @@ def update_config(cfg, args):
         raise ValueError(
             'CAD_FEEDBACK.READOUT voting cannot be stacked with '
             'DECOUPLE_READOUT')
+    if isinstance(cad.READOUT_GRAD_SCALE, bool):
+        raise ValueError(
+            'CAD_FEEDBACK.READOUT_GRAD_SCALE must be a finite float in [0, 1]')
+    try:
+        readout_grad_scale = float(cad.READOUT_GRAD_SCALE)
+    except (TypeError, ValueError):
+        raise ValueError(
+            'CAD_FEEDBACK.READOUT_GRAD_SCALE must be a finite float in [0, 1]')
+    if (not math.isfinite(readout_grad_scale)
+            or not 0.0 <= readout_grad_scale <= 1.0):
+        raise ValueError(
+            'CAD_FEEDBACK.READOUT_GRAD_SCALE must be a finite float in [0, 1]')
+    if readout_grad_scale != 1.0:
+        if not cad.ENABLE:
+            raise ValueError(
+                'CAD_FEEDBACK.READOUT_GRAD_SCALE != 1.0 requires '
+                'CAD_FEEDBACK.ENABLE True')
+        if cad.READOUT != 'fc':
+            raise ValueError(
+                'CAD_FEEDBACK.READOUT_GRAD_SCALE != 1.0 requires '
+                "CAD_FEEDBACK.READOUT 'fc'")
+        if cad.DECOUPLE_READOUT:
+            raise ValueError(
+                'CAD_FEEDBACK.READOUT_GRAD_SCALE != 1.0 cannot be stacked '
+                'with CAD_FEEDBACK.DECOUPLE_READOUT True')
     if cad.ENABLE:
         # MiDGeom-CADFeedback: only the original MiDGeom-H layout plus the
         # single inter-block feedback module; no other research branch stacks.
@@ -2548,6 +2578,15 @@ def update_config(cfg, args):
                 cfg.AUGMENT.ONLINE_TEXTURE_BEFORE_AUGMENT):
             raise ValueError(
                 'RANDCONV_MIX requires DeepAugment or style-before augment')
+    if not isinstance(cfg.AUGMENT.RANDCONV_ZERO_MOMENT, bool):
+        raise ValueError('AUGMENT.RANDCONV_ZERO_MOMENT must be True or False')
+    if cfg.AUGMENT.RANDCONV_ZERO_MOMENT:
+        if not (cfg.AUGMENT.APPLY_RANDOM_CONV
+                and cfg.AUGMENT.RANDCONV_FIRST
+                and cfg.AUGMENT.RANDCONV_MIX):
+            raise ValueError(
+                'RANDCONV_ZERO_MOMENT requires APPLY_RANDOM_CONV, '
+                'RANDCONV_FIRST and RANDCONV_MIX')
     if not isinstance(cfg.AUGMENT.FOURIER_MIX.ENABLE, bool):
         raise ValueError('AUGMENT.FOURIER_MIX.ENABLE must be True or False')
     if not 0.0 <= float(cfg.AUGMENT.FOURIER_MIX.PROB) <= 1.0:

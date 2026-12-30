@@ -300,11 +300,19 @@ class SPNv2(nn.Module):
                     for key in ('keypoints', 'rotationmatrix', 'translation')
                 }
                 cad_module = self.backbone.cad_feedback
-                if getattr(cad_module, 'decouple_readout', False):
+                use_separate = bool(getattr(
+                    cad_module, 'use_separate_readout_loss', False))
+                if use_separate:
+                    if not bool(getattr(cad_module, 'training', False)):
+                        raise RuntimeError(
+                            'CAD_FEEDBACK separate readout loss requires the '
+                            'CAD module in training mode with q_loss/g_loss '
+                            'outputs; refusing to fall back to q/g')
                     if 'q_loss' not in cad_aux or 'g_loss' not in cad_aux:
                         raise RuntimeError(
-                            'CAD_FEEDBACK.DECOUPLE_READOUT needs training '
-                            'readout outputs on F8.detach()')
+                            'CAD_FEEDBACK separate readout loss requires '
+                            'q_loss/g_loss outputs; refusing to fall back '
+                            'to the feedback-path q/g')
                     readout_q, readout_g = (
                         cad_aux['q_loss'], cad_aux['g_loss'])
                 else:

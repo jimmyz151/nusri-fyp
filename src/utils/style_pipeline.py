@@ -92,6 +92,8 @@ class StyleBeforeAugment:
         self.randconv_first = bool(cfg.AUGMENT.RANDCONV_FIRST)
         self.randconv_mix = bool(cfg.AUGMENT.RANDCONV_MIX)
         self.randconv_prob = float(cfg.AUGMENT.RANDOM_CONV_PROB)
+        self.randconv_zero_moment = bool(
+            getattr(cfg.AUGMENT, 'RANDCONV_ZERO_MOMENT', False))
         fourier_cfg = getattr(cfg.AUGMENT, 'FOURIER_MIX', None)
         self.fourier_mix = bool(
             fourier_cfg is not None and getattr(fourier_cfg, 'ENABLE', False))
@@ -251,7 +253,9 @@ class StyleBeforeAugment:
     def _rc_mix(self, images, batch_idx):
         from dataset.transforms.randconv import apply_rc_mix_batch
         seeds = [self._image_seed(batch_idx, i) for i in range(images.shape[0])]
-        return apply_rc_mix_batch(images, seeds, prob=self.randconv_prob)
+        return apply_rc_mix_batch(
+            images, seeds, prob=self.randconv_prob,
+            zero_moment=bool(getattr(self, 'randconv_zero_moment', False)))
 
     @torch.no_grad()
     def _augment_to_uint8(self, images, style_mask, deepaug_mask,

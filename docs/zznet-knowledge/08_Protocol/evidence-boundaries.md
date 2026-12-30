@@ -6,7 +6,7 @@ type: protocol
 status: active
 language: zh
 created: 2026-12-18
-updated: 2026-12-28
+updated: 2026-12-30
 audience: [human, agent]
 tags: [evidence-boundary, data-roles, HIL, GT-RoI, SHIRT, disclosure, provenance]
 sources:
@@ -102,3 +102,5 @@ evidence_level: primary
 - ❌ 仅凭 MiDGeom-CrossMatch seed 2025 单模型结果宣称跨视图关键点检索监督带来跨域收益或正式关闭该方向：相对直接对照 H，三域 `E_q*`/`E_t*`/`E_pose*` 均更高（LB 2.909660° / 0.01765 / 0.06843 vs 2.739549° / 0.01530 / 0.06312，SL 3.425466° / 0.02106 / 0.08085 vs 3.261023° / 0.01791 / 0.07482，SY 0.607445° / 0.00398 / 0.01459 vs 0.596417° / 0.00393 / 0.01434），fail30 LB 50→63、SL 19→23、SY 5→5；逐帧配对 fail30 LB 救回 14 / 新增 27 / 持续 36、SL 7 / 11 / 12、SY 1 / 1 / 4。训练期 `match_kl` 0.521 仅说明检索损失可优化，不代表主任务定位改善。`cost.json` 测得 latency（synthetic 最后写入）；H seed 2025 latency `missing`，不能计算相对 H 的时延增幅。训练峰值显存 `missing`。无配对 bootstrap / 多 seed / 消融，不能把差值单独归因于跨视图匹配损失或供体选择。HIL 为开发域。单 seed 探索，不正式关闭。
 - ❌ 仅凭 MiDGeom-RandConv25 seed 2025 单模型结果宣称改变训练期 RandConv 触发概率带来收益或正式关闭该方向：相对直接对照 H，两真实域 `E_q*`/`E_t*`/`E_pose*`/fail30 均更差（LB 2.933358° / 0.01909 / 0.07028 / 57 vs 2.739549° / 0.01530 / 0.06312 / 50；SL 3.665702° / 0.02012 / 0.08410 / 30 vs 3.261023° / 0.01791 / 0.07482 / 19），仅 SY `E_q*` 0.595282° vs 0.596417° 略低但 `E_t*`/`E_pose*` 更高。单 seed 探索未做配对 bootstrap / 多 seed / 消融，不能把差值单独归因于 RandConv 概率。HIL 为开发域。
 - ❌ 仅凭 MiDGeom-RandConv75 seed 2025 单模型结果宣称跨域共同收益或正式关闭该方向：相对直接对照 H，仅 LB `E_q*` 2.728207° vs 2.739549° 略低且 fail30 50→47（救回 19 / 新增 16 / 持续 31），但 LB `E_t*`/`E_pose*` 略高；SL `E_q*` 3.347655° vs 3.261023°、`E_pose*` 0.07591 vs 0.07482、fail30 22 vs 19 更差（仅 `E_t*` 0.01749 vs 0.01791 略低）；SY `E_q*` 0.638672° vs 0.596417°、`E_t*`/`E_pose*`/fail30 6 vs 5 更差。`cost.json` 测得 latency（synthetic 最后写入）；H seed 2025 latency `missing`，不能算相对 H 的时延增幅。训练峰值显存 `missing`。单 seed 探索未做配对 bootstrap / 多 seed / 消融，不能把差值单独归因于 RandConv 概率。HIL 为开发域。
+- ❌ 仅凭 MiDGeom-ZeroMoment seed 2025 单模型结果宣称 RC_mix 零一阶空间矩带来跨域收益或正式关闭该方向：相对直接对照 H，两真实域 `E_q*`/`E_t*`/`E_pose*`/fail30 均更差（LB 2.855011° / 0.01692 / 0.06675 / 62 vs 2.739549° / 0.01530 / 0.06312 / 50；SL 3.388987° / 0.01884 / 0.07799 / 24 vs 3.261023° / 0.01791 / 0.07482 / 19）；逐帧配对 fail30 LB 救回 14 / 新增 26 / 持续 36、SL 6 / 11 / 13、SY 1 / 2 / 4。`cost.json` 测得 latency（synthetic 最后写入）；H seed 2025 latency `missing`，不能算相对 H 的时延增幅。训练峰值显存 `missing`。单 seed 探索未做配对 bootstrap / 多 seed / 消融，不能把差值单独归因于零一阶矩。HIL 为开发域。
+- ❌ 仅凭 MiDGeom-CADPartial seed 2025 单模型结果宣称缩放 `L_read→F8` 直接梯度带来跨域共同收益或正式关闭该方向：相对直接 parent MiDGeom-CADFeedback，Lightbox 全指标改善（`E_q*` 2.883903° vs 2.900746°、`E_pose*` 0.06586 vs 0.06854、fail30 54 vs 61），但 Sunlamp 多数退化（`E_q*` 3.407791° vs 3.113557°、`E_pose*` 0.07813 vs 0.07315、fail30 26 vs 19，仅 `E_t*` 0.01865 vs 0.01881 略低）；相对 MiDGeom-H 同 seed 两真实域 `E_q*`/`E_pose*`/fail30 均更高；相对 CADDecoupled 同 seed LB/SL `E_q*` 更高。`cost.json` 测得 latency（synthetic 最后写入）；H seed 2025 latency `missing`。训练峰值显存 `missing`。单 seed 探索未做配对 bootstrap / 多 seed / 消融，不能把差值单独归因于梯度缩放系数 0.50。HIL 为开发域。

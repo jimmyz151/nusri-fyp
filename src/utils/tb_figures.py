@@ -1063,8 +1063,11 @@ def _augment_stage_images(cfg, clean, style_aug=None, deepaug=None,
     cur = torch.from_numpy(np.ascontiguousarray(base.transpose(2, 0, 1)))[None].float()
 
     if bool(getattr(cfg.AUGMENT, 'APPLY_RANDOM_CONV', False)):
+        # 示意图固定 prob=1.0 强制展示 RC_mix，仅用于面板；开关与训练配置一致。
+        zero_moment = bool(
+            getattr(cfg.AUGMENT, 'RANDCONV_ZERO_MOMENT', False))
         cur = apply_rc_mix_batch(cur, [int(getattr(cfg, 'SEED', 0)) % (2 ** 31)],
-                                 prob=1.0)
+                                 prob=1.0, zero_moment=zero_moment)
         stages.append(('RC_mix', hwc01(cur[0])))
 
     if deepaug is not None:

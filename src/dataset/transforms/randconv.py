@@ -52,13 +52,45 @@ def rc_mix_active(seeds, prob=0.5):
     return flags
 
 
-def apply_rc_mix_batch(images, seeds, prob=0.5, k_choices=(1, 3, 5, 7)):
+def _remove_first_moments(weight_np, k):
+    """Remove x/y first spatial moments per [out, in] RC_mix kernel.
+
+    Kernel sum and sum of squares are preserved (zero mean shift, DC kept).
+    Degenerate inputs whose projection residual vanishes numerically use the
+    de-meaned centered impulse direction with the original energy.
+    """
+    if k <= 1:
+        return weight_np
+    a = weight_np.astype(np.float64)
+    y, x = np.mgrid[:k, :k] - k // 2
+
+    def S(t):
+        return t.sum(axis=(-2, -1), keepdims=True)
+
+    def norm(t):
+        return np.sqrt(S(t * t))
+
+    mu = S(a) / (k * k)
+    z = a - mu
+    v = z - x * S(z * x) / S(x * x) - y * S(z * y) / S(y * y)
+    # k > 1, so S(x*x) and S(y*y) are nonzero. Only protect degenerate
+    # residuals (constant / pure linear kernels); k=1 already returned.
+    b = ((x == 0) & (y == 0)).astype(np.float64) - 1.0 / (k * k)
+    v = np.where(norm(v) <= 1e-12 * norm(z), b, v)
+    return np.ascontiguousarray(
+        mu + v * (norm(z) / norm(v)), dtype=np.float32)
+
+
+def apply_rc_mix_batch(images, seeds, prob=0.5, k_choices=(1, 3, 5, 7),
+                       zero_moment=False):
     """Xu RC_mix on an NCHW float tensor. No whitening and no bias.
 
     Each kept image uses a fresh k x k x 3 x 3 kernel,
     weight ~ N(0, 1/(3k^2)) with that variance, k in ``k_choices``.
     The blend is alpha * conv(x) + (1 - alpha) * x, alpha ~ U(0, 1).
     Zero padding keeps the spatial size. A draw >= prob leaves the image.
+    With ``zero_moment=True``, triggered k>1 kernels remove x/y first spatial
+    moments per [out,in] pair after sampling (no extra RNG draws).
     """
     if images.ndim != 4 or int(images.shape[1]) != 3:
         raise ValueError('RC_mix expects NCHW images with 3 channels')
@@ -72,6 +104,8 @@ def apply_rc_mix_batch(images, seeds, prob=0.5, k_choices=(1, 3, 5, 7)):
             k = int(rng.choice(choices))
             std = 1.0 / math.sqrt(3.0 * k * k)
             weight_np = rng.normal(0.0, std, size=(3, 3, k, k)).astype(np.float32)
+            if zero_moment and k > 1:
+                weight_np = _remove_first_moments(weight_np, k)
             weight = torch.from_numpy(weight_np).to(
                 device=images.device, dtype=images.dtype)
             alpha = float(rng.uniform(0.0, 1.0))

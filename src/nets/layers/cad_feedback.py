@@ -325,18 +325,46 @@ class CadGeometryReadout(nn.Module):
 class CadGeometryFeedback(CadGeometryReadout):
     """Coarse readout + perspective CAD feedback + zero-init injection.
 
-    With ``decouple_readout=True`` (MiDGeom-CADDecoupled), training executes
-    two paths through the same readout R: the original feedback path on
-    ``F8`` (full gradient) and a separate readout-supervision path on
-    ``F8.detach()`` whose ``q_loss``/``g_loss`` are returned in ``aux``.
-    Inference keeps only the original feedback path.
+    With ``readout_grad_scale < 1.0`` (MiDGeom-CADPartial / legacy
+    MiDGeom-CADDecoupled via ``decouple_readout=True`` resolving to 0.0),
+    training executes two paths through the same readout R: the original
+    feedback path on ``F8`` (full gradient) and a separate
+    readout-supervision path on ``F_loss = detach(F8) + lam*(F8-detach(F8))``
+    whose ``q_loss``/``g_loss`` are returned in ``aux``.  Only the direct
+    ``L_read -> F8`` gradient is scaled by ``lam``; readout parameter
+    gradients and the feedback path are unchanged.  Inference keeps only the
+    original feedback path.
     """
 
     def __init__(self, in_channels, num_keypoints, keypoints_path, seed=0,
-                 decouple_readout=False, readout='fc'):
+                 decouple_readout=False, readout='fc',
+                 readout_grad_scale=1.0):
         super(CadGeometryFeedback, self).__init__(
             in_channels, num_keypoints, seed=seed, readout=readout)
         self.decouple_readout = bool(decouple_readout)
+        if isinstance(readout_grad_scale, bool):
+            raise ValueError(
+                'CAD readout_grad_scale must be a finite float in [0, 1]')
+        try:
+            scale = float(readout_grad_scale)
+        except (TypeError, ValueError):
+            raise ValueError(
+                'CAD readout_grad_scale must be a finite float in [0, 1]')
+        if not math.isfinite(scale) or not 0.0 <= scale <= 1.0:
+            raise ValueError(
+                'CAD readout_grad_scale must be a finite float in [0, 1]')
+        if scale != 1.0 and self.readout != 'fc':
+            raise ValueError(
+                "CAD readout_grad_scale != 1.0 requires readout 'fc'")
+        if scale != 1.0 and self.decouple_readout:
+            raise ValueError(
+                'CAD readout_grad_scale != 1.0 cannot be combined with '
+                'decouple_readout')
+        # Resolve the effective direct L_read->F8 scale once.  Legacy
+        # DECOUPLE_READOUT=True keeps its detach path by resolving lambda=0.
+        self.readout_grad_scale = scale
+        self.effective_scale = 0.0 if self.decouple_readout else scale
+        self.use_separate_readout_loss = (self.effective_scale < 1.0)
         in_channels = self.in_channels
         num_keypoints = self.num_keypoints
 
@@ -387,12 +415,15 @@ class CadGeometryFeedback(CadGeometryReadout):
             discrepancy = cad_discrepancy_maps(q, q_geo)
             injection = self.inject(discrepancy)
             F8_new = F8_f + injection
+
             q_loss = g_loss = None
-            if self.decouple_readout and self.training:
-                # Path 2: same readout parameters R on F8.detach().  Only the
-                # readout receives gradients from this path, never the backbone.
-                q_loss, g_loss = CadGeometryReadout.forward(
-                    self, F8_f.detach())
+            if self.training and self.use_separate_readout_loss:
+                # Separate supervision path: same readout R on F_loss whose
+                # value equals F8_f but whose gradient to F8_f is lambda.
+                base = F8_f.detach()
+                lam = self.effective_scale
+                F_loss = base if lam == 0.0 else base + lam * (F8_f - base)
+                q_loss, g_loss = CadGeometryReadout.forward(self, F_loss)
 
         patch_new = F8_new.to(input_dtype).flatten(2).transpose(1, 2)
         tokens_new = torch.cat((cls, patch_new), dim=1)

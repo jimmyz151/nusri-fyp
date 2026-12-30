@@ -6,7 +6,7 @@ type: index
 status: active
 language: zh
 created: 2026-12-18
-updated: 2026-12-25
+updated: 2026-12-29
 audience: [human, agent]
 tags: [hypotheses, ideas, motivation, novelty, open-questions]
 sources:
@@ -43,9 +43,11 @@ evidence_level: hypothesis
 | [midgeom-cad-readout.md](midgeom-cad-readout.md) | **2026-12-26 Stage 4 MiDGeom-CADReadout**：MiDGeom-H + 独立 training-only Block 8 CAD 几何读出辅助头（`CAD_READOUT.ENABLE`，复用 CADFeedback 读出/坐标/深度/初始化/SmoothL1，无重建/差异热图/反馈注入）；假设、设计、配置隔离、自检（16/16）与拟执行命令（仅实现，未训练） |
 | [midgeom-cad-decoupled.md](midgeom-cad-decoupled.md) | **2026-12-27 Stage 4 MiDGeom-CADDecoupled**：完整 MiDGeom-CADFeedback + 仅隔离 `L_read` 对 Backbone 直接梯度（`CAD_FEEDBACK.DECOUPLE_READOUT`，训练期同一 R 执行 `R(F8)` 几何反馈与 `R(F8.detach())` 独立读出监督，推理只走原反馈路径）；假设、公式、配置隔离、自检（13/13，含同权前向/梯度隔离/读出器梯度一致/反馈梯度连通）与拟执行命令（仅实现，未训练） |
 | [midgeom-cad-voting.md](midgeom-cad-voting.md) | **2026-12-27 Stage 4 MiDGeom-CADVoting**：完整 MiDGeom-CADFeedback 仅替换粗坐标 q 全连接回归为 Z 上 32→33 空间投票（每关键点 score/offset_x/offset_y，784 位置 Softmax，无界 offset，token 坐标 [-13.5,13.5]）；深度支路保持原初始化；无额外监督/门控/热图融合，不叠加 CADDecoupled；自检（18/18）与拟执行命令（仅实现，未训练） |
+| [midgeom-cad-partial.md](midgeom-cad-partial.md) | **2026-12-29 Stage 4 MiDGeom-CADPartial**：完整 MiDGeom-CADFeedback，仅将 `0.1 * L_read` 直接回到注入前 Block 8 `F8` 的梯度乘以 `READOUT_GRAD_SCALE=0.50`（同一读出器 R，`F_loss = detach(F8)+0.5*(F8-detach(F8))`，训练期 λ<1 读两次、推理一次）；无可学习参数/结构/损失改动；假设、文献边界、配置隔离、自检（16/16）与待确认命令（仅实现及无数据自检） |
 | [midgeom-rotation-competition.md](midgeom-rotation-competition.md) | **2026-12-27 Stage 4 MiDGeom-RotationCompetition**：MiDGeom-H + 图像方向竞争与主热图头通道乘性调制（`ROTATION_COMPETITION.ENABLE`）：全局池化 `x[384]` → 有界 3×3 方向偏好 A 对 24 个固定 SO(3) 候选（`R=rotationmatrix.T`，`Q_k=R S_k`）做固定零标签 CE，零初始化 `gate(9→128)` 映射到 `1+gamma` 调制第二激活后 128 通道；无空间偏移/第二热图；新增 4,617 参数计入推理路径；自检（27/27）与拟执行命令（仅实现，未训练） |
 | [midgeom-cross-match.md](midgeom-cross-match.md) | **2026-12-27 Stage 4 MiDGeom-CrossMatch**：MiDGeom-H + 训练专用跨视图关键点检索 KL（`CROSS_MATCH.ENABLE`，`TEMPERATURE 0.07`、`WEIGHT 0.03`）：主热图头第二次 GELU 后特征上按观测方向取 batch 内最近供体，源关键点双线性采样特征对供体全位置做温度缩放 cosine softmax，目标为供体归一化 GT 高斯热图；无可学习参数、推理不变；自检（26/26）、seed 2025 训练与三域测试已完成（negative），判读见 current-state |
 | [fourier-amplitude-mix.md](fourier-amplitude-mix.md) | **2026-12-26 Stage 4 MiDGeom-FourierMix**：`zznet_v2`（MidGeom-B）+ 训练期 Fourier Amplitude Mix（RoI 裁剪后、RC_mix 前同 batch 供体幅度混合，保留源相位与标签，独立 RNG 流）；假设、公式、配置隔离、自检（16/16）、拟执行命令（仅实现，未训练） |
+| [midgeom-zero-moment.md](midgeom-zero-moment.md) | **2026-12-29 Stage 4 MiDGeom-ZeroMoment**：MiDGeom-H + 训练增强 RC_mix 保持触发概率 0.50，仅触发且 k>1 时逐 [out,in] 空间核消除 x/y 一阶矩（保持核和与平方和/直流，投影不取随机数）；模型/损失/评测不变；假设、公式、配置隔离、文献边界、自检（13/13）与待确认命令（仅实现及无数据自检） |
 | [pair-direction.md](pair-direction.md) | **2026-12-24 Stage 4 Pair-Direction**：原始 Pair-R + 动态身份向量点对方向监督（`R_DIRECTION_ENABLE`）；假设、公式、配置隔离、自检与拟执行命令（仅实现，未训练） |
 | [pair-transport.md](pair-transport.md) | **2026-12-25 Stage 4 Pair-Transport**：Pair-R + 无序点对中点概率分布与双向空间证据传递（`R_TRANSPORT_ENABLE`）；假设、公式、配置隔离、自检与拟执行命令（仅实现，未训练） |
 | [pair-complement.md](pair-complement.md) | **2026-12-25 Stage 4 Pair-Complement**：Pair-Transport + 互补身份感知证据传递（`R_COMPLEMENT_ENABLE`）；假设、公式、守恒/交换性质、配置隔离、自检与拟执行命令（仅实现，未训练） |
