@@ -6,7 +6,7 @@ type: note
 status: active
 language: zh
 created: 2026-12-18
-updated: 2026-12-27
+updated: 2026-12-30
 audience: [human, agent]
 tags: [decision-log, timeline, stages, baseline, v1.1, D2-B, lock]
 sources:
@@ -91,6 +91,7 @@ evidence_level: summary
 | 12-27 | 用户确认启动 MiDGeom-RotationCompetition seed 2025 训练并自动三域测试 | 13:21 启动（GPU 1，配置 `configs/active/zznet-S-midgeom-rotation-competition.yaml`），19:49:40 完成（约 6h28m）并自动完成三域全量测试（19:49–20:03，rc=0）。LB 2.999053°/0.01734/0.06968/F30 64，SL 3.494621°/0.02281/0.08380/F30 26，SY 0.617380°/0.00408/0.01485/F30 6，reject 0。相对直接对照 MiDGeom-H seed 2025（LB 2.739549°/0.06312/50、SL 3.261023°/0.07482/19、SY 0.596417°/5）三域 `E_q*`/`E_t*`/`E_pose*` 均更高、fail30 均更多；逐帧配对 fail30 LB 救回 13 / 新增 27 / 持续 37、SL 5 / 12 / 14、SY 1 / 2 / 4。训练期 `rotation_ce` 0.207 / `rotation_top1` 0.971 仅支持候选判别任务。状态 `negative`（单 seed 探索，未做配对 bootstrap / 多 seed / 消融，不宣称显著、不锁定、不正式关闭）；当前方法线配方仍为 `zznet_v2`；HIL 为开发域 |
 | 12-27 | MiDGeom-CrossMatch seed 2025 训练完成并完成三域全量测试 | 13:16 启动（GPU 0，配置 `configs/active/zznet-S-midgeom-cross-match.yaml`），19:56:40 完成（约 6h39m）并完成三域全量测试（19:56–20:07，rc=0）。LB 2.909660°/0.01765/0.06843/F30 63，SL 3.425466°/0.02106/0.08085/F30 23，SY 0.607445°/0.00398/0.01459/F30 5，reject 0。相对直接对照 MiDGeom-H seed 2025（LB 2.739549°/0.06312/50、SL 3.261023°/0.07482/19、SY 0.596417°/5）三域 `E_q*`/`E_t*`/`E_pose*` 均更高、fail30 LB/SL 更多（SY 持平 5→5）；逐帧配对 fail30 LB 救回 14 / 新增 27 / 持续 36、SL 7 / 11 / 12、SY 1 / 1 / 4。训练期 `match_kl` 0.521 仅说明跨视图检索目标可优化。状态 `negative`（单 seed 探索，未做配对 bootstrap / 多 seed / 消融，不宣称显著、不锁定、不正式关闭）；当前方法线配方仍为 `zznet_v2`；HIL 为开发域 |
 | 12-28 | MiDGeom-RandConv25 / MiDGeom-RandConv75 seed 2025 训练完成并完成三域全量测试 | RandConv25：LB 2.933358°/0.01909/0.07028/F30 57，SL 3.665702°/0.02012/0.08410/F30 30，SY 0.595282°/0.00401/0.01440/F30 4；相对直接对照 MiDGeom-H seed 2025（LB 2.739549°/0.06312/50、SL 3.261023°/0.07482/19、SY 0.596417°/5）两真实域 `E_q*`/`E_t*`/`E_pose*`/fail30 均退化，状态 `negative`。RandConv75：LB 2.728207°/0.01564/0.06326/F30 47，SL 3.347655°/0.01749/0.07591/F30 22，SY 0.638672°/0.00415/0.01529/F30 6；相对 H 仅 LB `E_q*` 略低且 fail30 50→47（救回 19 / 新增 16 / 持续 31）、LB `E_t*`/`E_pose*` 略高，SL 仅 `E_t*` 略低而 `E_q*`/`E_pose*`/fail30 更差，SY 三项与 fail30 均退化，未显示跨域共同收益，状态 `mixed`。单 seed 探索，未做配对 bootstrap / 多 seed / 消融，不宣称显著、不锁定、不正式关闭；当前方法线配方仍为 `zznet_v2`；HIL 为开发域 |
+| 12-30 | 用户确认 MiDGeom-H 为 `zznet_v2.2` 基线，并要求把诊断记录入库、清理多余代码 | H 三 seed：`E_q*` 2.759 ± 0.049° / 3.299 ± 0.067°，`E_pose*` 0.06552 / 0.07474，fail30 0.762% / 0.764%。`zznet_v2` MidGeom-B 降为 parent 对照。不自动进入 Stage 5。训练效率诊断见 `04_Diagnostics/training-efficiency.md`；计时作业未完成，三域 `missing` |
 
 ## 当前开放决策（截至 2026-12-18）
 

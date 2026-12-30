@@ -559,6 +559,60 @@ _C.MODEL.HEAD.POSE_REGRESSION_LOSS = 'transformation'       # Legacy, no-op
 DEFAULT_CONFIG_TEXT = str(_C)
 
 
+def _reject_retired_arms(cfg):
+    """Fail closed on method arms removed from the zznet_v2.2 tree."""
+    retired = []
+    rh = cfg.MODEL.HEAD
+    if cfg.CONSISTENCY.ENABLE:
+        retired.append('CONSISTENCY.ENABLE')
+    if cfg.DISTILL.ENABLE:
+        retired.append('DISTILL.ENABLE')
+    if str(rh.HEATMAP_FUSE) != 'none':
+        retired.append('HEATMAP_FUSE')
+    if str(rh.HEATMAP_LOSS) not in ('mse',):
+        retired.append(f'HEATMAP_LOSS={rh.HEATMAP_LOSS}')
+    for key in (
+            'R_ENABLE', 'PAIR_RESIDUAL', 'DETAIL_ENABLE',
+            'ROTATION_PROJECTION_ENABLE', 'R_DIRECTION_ENABLE',
+            'R_TRANSPORT_ENABLE', 'R_MIDPOINT_ONLY', 'R_COMPLEMENT_ENABLE',
+            'R_DYNAMIC_POSITION', 'R_WITH_MIDGEOM_H'):
+        if bool(getattr(rh, key, False)):
+            retired.append(key)
+    if str(getattr(rh, 'PAIR_VARIANT', 'none')) != 'none':
+        retired.append('PAIR_VARIANT')
+    if float(getattr(rh, 'ATTACHMENT_LOSS_WEIGHT', 1.0)) != 1.0:
+        retired.append('ATTACHMENT_LOSS_WEIGHT')
+    if bool(getattr(cfg.MIDDLE_SUPERVISION, 'GRAD_PROJECTION', False)):
+        retired.append('GRAD_PROJECTION')
+    if bool(getattr(cfg.MIDDLE_SUPERVISION, 'STRUCTURAL_DIRECTION', False)):
+        retired.append('STRUCTURAL_DIRECTION')
+    if str(getattr(cfg.MIDDLE_SUPERVISION, 'MODE', 'single')) not in (
+            'single', 'multi_layer_projection'):
+        retired.append('MIDDLE_SUPERVISION.MODE')
+    if str(getattr(cfg.MIDDLE_SUPERVISION, 'DIRECTION_LOSS', 'gaussian_target')) != 'gaussian_target':
+        retired.append('DIRECTION_LOSS')
+    if str(getattr(cfg.MIDDLE_SUPERVISION, 'DIRECTION_FRAME', 'camera')) not in (
+            'fixed', 'camera'):
+        retired.append('DIRECTION_FRAME')
+    if bool(getattr(getattr(cfg, 'CAD_FEEDBACK', None), 'ENABLE', False)):
+        retired.append('CAD_FEEDBACK')
+    if bool(getattr(getattr(cfg, 'CAD_READOUT', None), 'ENABLE', False)):
+        retired.append('CAD_READOUT')
+    if bool(getattr(getattr(cfg, 'CROSS_MATCH', None), 'ENABLE', False)):
+        retired.append('CROSS_MATCH')
+    if bool(getattr(getattr(cfg, 'ROTATION_COMPETITION', None), 'ENABLE', False)):
+        retired.append('ROTATION_COMPETITION')
+    if bool(getattr(getattr(cfg.AUGMENT, 'FOURIER_MIX', None), 'ENABLE', False)):
+        retired.append('FOURIER_MIX')
+    if bool(getattr(cfg.AUGMENT, 'RANDCONV_ZERO_MOMENT', False)):
+        retired.append('RANDCONV_ZERO_MOMENT')
+    if retired:
+        raise ValueError(
+            'retired method arm is not in the zznet_v2.2 tree: '
+            + ', '.join(retired)
+            + '; records remain under experiments/ and docs/zznet-knowledge/')
+
+
 def update_config(cfg, args):
     cfg.defrost()
     cfg.merge_from_file(args.cfg)
@@ -568,8 +622,9 @@ def update_config(cfg, args):
     # Run mode.  Model-design permission is decided here; the evaluation
     # protocol below is the same in both modes.
     # ------------------------------------------------------------------ #
-    if cfg.MODE not in ('baseline', 'research', 'dense'):
-        raise ValueError("MODE must be 'baseline', 'research' or 'dense'")
+    if cfg.MODE not in ('baseline', 'research'):
+        raise ValueError("MODE must be 'baseline' or 'research'")
+    _reject_retired_arms(cfg)
 
     # The 2026-12-13 cleanup leaves a single ViT + heatmap path.  Research may
     # choose the generic 'vitpose_vit' entry, or any backbone registered in

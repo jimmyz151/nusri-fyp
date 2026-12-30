@@ -17,8 +17,6 @@ import torch.nn as nn
 from .backbones import build_backbone
 from .heads     import build_head
 from .necks     import build_neck
-from .consistency import ConsistencyLoss
-from .loss.cad_feedback_loss import LossCadReadout
 from utils.utils import num_total_parameters
 
 logger = logging.getLogger(__name__)
@@ -28,7 +26,6 @@ logger = logging.getLogger(__name__)
 _BASELINE_TARGETS = ('heatmap',)
 _RESEARCH_TARGETS = ('heatmap', 'segmentation', 'geometry', 'teacher_heatmap',
                      'direction')
-_DENSE_TARGETS = ('dense_valid', 'dense_fg', 'dense_frag', 'dense_xyz')
 
 
 def _build_backbone(cfg):
@@ -92,7 +89,6 @@ class SPNv2(nn.Module):
         # Baseline keeps the original single-head forward path; research runs
         # share a mutable context so a head may read another head's prediction
         # (predicted region features) during both training and inference.
-        # Dense is a separate single-head mode with its own target whitelist.
         self.use_context = self.mode == 'research'
 
         # Build backbone and optional neck
@@ -114,123 +110,13 @@ class SPNv2(nn.Module):
         self.test_h_names = list(cfg.TEST.HEAD)
         self.test_h_idx = [self.head_names.index(h) for h in self.test_h_names]
 
-        if self.mode == 'dense':
-            self.head_target_keys = _DENSE_TARGETS
-        else:
-            self.head_target_keys = _RESEARCH_TARGETS if self.use_context else _BASELINE_TARGETS
-            # R / Pair-Split / Pair-Affine training losses need keypoints
-            # [B,11,2]; attach it once at instance level without widening the
-            # global research whitelist.  PAIR_VARIANT keeps R_ENABLE False.
-            pair_variant = str(getattr(cfg.MODEL.HEAD, 'PAIR_VARIANT', 'none'))
-            if (self.mode == 'research'
-                    and (bool(getattr(cfg.MODEL.HEAD, 'R_ENABLE', False))
-                         or pair_variant in ('split', 'affine'))
-                    and 'keypoints' not in self.head_target_keys):
-                self.head_target_keys = tuple(self.head_target_keys) + ('keypoints',)
-            # RotationProjection reads GT pose and the frozen RoI affine.
-            # Keep the global research whitelist unchanged.
-            if (self.mode == 'research'
-                    and bool(getattr(
-                        cfg.MODEL.HEAD, 'ROTATION_PROJECTION_ENABLE', False))):
-                extra = []
-                for key in ('keypoints', 'rotationmatrix', 'translation',
-                            'roi_affine'):
-                    if key not in self.head_target_keys:
-                        extra.append(key)
-                if extra:
-                    self.head_target_keys = tuple(self.head_target_keys) + tuple(extra)
-            # Pair-Direction uses an independent training label.
-            if (self.mode == 'research'
-                    and bool(getattr(
-                        cfg.MODEL.HEAD, 'R_DIRECTION_ENABLE', False))
-                    and 'pair_direction_target' not in self.head_target_keys):
-                self.head_target_keys = tuple(self.head_target_keys) + (
-                    'pair_direction_target',)
-        # MiDGeom-CrossMatch: the main heatmap head matches features across
-        # images in the batch and needs normalized crop keypoints plus GT pose.
-        # Extend only this model instance; the global whitelist is unchanged.
-        if (self.mode == 'research'
-                and getattr(cfg, 'CROSS_MATCH', None) is not None
-                and bool(getattr(cfg.CROSS_MATCH, 'ENABLE', False))):
-            extra = [key for key in (
-                'keypoints', 'rotationmatrix', 'translation')
-                if key not in self.head_target_keys]
-            if extra:
-                self.head_target_keys = tuple(self.head_target_keys) + tuple(extra)
-        # MiDGeom-RotationCompetition: the main head scores candidate poses
-        # against the GT rotation matrix.  Extend only this model instance;
-        # the global research whitelist stays unchanged.
-        if (self.mode == 'research'
-                and getattr(cfg, 'ROTATION_COMPETITION', None) is not None
-                and bool(getattr(cfg.ROTATION_COMPETITION, 'ENABLE', False))):
-            if 'rotationmatrix' not in self.head_target_keys:
-                self.head_target_keys = tuple(self.head_target_keys) + (
-                    'rotationmatrix',)
-        # MiDGeom-CADFeedback: the readout coordinate/depth loss consumes raw
-        # crop keypoints and the GT pose.  Keep the global whitelist unchanged.
-        self.cad_feedback_enabled = bool(
-            self.mode == 'research'
-            and getattr(cfg, 'CAD_FEEDBACK', None) is not None
-            and bool(getattr(cfg.CAD_FEEDBACK, 'ENABLE', False)))
-        self.cad_readout_loss = None
-        if self.cad_feedback_enabled:
-            if getattr(self.backbone, 'cad_feedback', None) is None:
-                raise RuntimeError(
-                    'CAD_FEEDBACK needs the backbone CAD feedback module')
-            extra = [key for key in (
-                'keypoints', 'rotationmatrix', 'translation')
-                if key not in self.head_target_keys]
-            if extra:
-                self.head_target_keys = tuple(self.head_target_keys) + tuple(extra)
-            self.cad_readout_loss = LossCadReadout()
-        # MiDGeom-CADReadout: the independent Block 8 readout head consumes
-        # raw crop keypoints and the GT pose.  Keep the global whitelist
-        # unchanged; the head is training-only and has no inference path.
-        self.cad_readout_enabled = bool(
-            self.mode == 'research'
-            and getattr(cfg, 'CAD_READOUT', None) is not None
-            and bool(getattr(cfg.CAD_READOUT, 'ENABLE', False)))
-        if self.cad_readout_enabled:
-            if 'cad_readout' not in self.head_names:
-                raise RuntimeError(
-                    "CAD_READOUT.ENABLE needs the 'cad_readout' head")
-            extra = [key for key in (
-                'keypoints', 'rotationmatrix', 'translation')
-                if key not in self.head_target_keys]
-            if extra:
-                self.head_target_keys = tuple(self.head_target_keys) + tuple(extra)
-        # Joint-Q and MiDGeom-Edge are the losses that read normalized crop
-        # keypoints.  Extend the instance-level training whitelist once; keep
-        # the global _RESEARCH_TARGETS tuple unchanged for every other head.
-        if self.mode == 'research' and any(
-                getattr(getattr(head, 'loss', None), 'uses_keypoints', False)
-                for head in self.heads):
-            if 'keypoints' not in self.head_target_keys:
-                self.head_target_keys = tuple(self.head_target_keys) + ('keypoints',)
-
-        # Training-only cross-lighting feature consistency (research mode).
-        # Off by default; no parameters are added, so inference is identical.
+        self.head_target_keys = _RESEARCH_TARGETS if self.use_context else _BASELINE_TARGETS
         self.consistency = None
         self.consistency_weight = 0.0
         self.last_terms = None
         self.last_distill_terms = None
-        # MiDGeom-N: keep connected per-term losses for the trainer's gradient
-        # projection step.  False keeps the historical training graph identical.
-        self.grad_projection = bool(
-            self.mode == 'research'
-            and getattr(cfg, 'MIDDLE_SUPERVISION', None) is not None
-            and cfg.MIDDLE_SUPERVISION.ENABLE
-            and bool(getattr(cfg.MIDDLE_SUPERVISION, 'GRAD_PROJECTION', False)))
-        # Pair-T only: detached scale diagnostics.  They never change the loss.
-        self.log_pair_t_scales = bool(
-            self.mode == 'research'
-            and bool(getattr(cfg.MODEL.HEAD, 'R_ENABLE', False))
-            and bool(getattr(cfg.MODEL.HEAD, 'R_WITH_MIDGEOM_H', False)))
+        self.grad_projection = False
         self.last_grad_terms = None
-        if self.mode == 'research' and cfg.CONSISTENCY.ENABLE:
-            self.consistency = ConsistencyLoss(cfg)
-            self.consistency_weight = float(cfg.CONSISTENCY.WEIGHT)
-            self.consistency_eps = float(cfg.CONSISTENCY.EPS)
         eff = getattr(cfg.TRAIN, 'EFFICIENCY', None)
         # H 的 heatmap 与 geom_dir 只读同一份标签；默认关闭，其它头走旧搬运。
         self.reuse_head_targets = bool(
@@ -242,21 +128,11 @@ class SPNv2(nn.Module):
         self.last_timing_events = None
         self._timing_events = None
 
-    def dense_head(self):
-        if self.mode != 'dense':
-            raise RuntimeError('dense_head() is only available in MODE=dense')
-        return self.heads[self.head_names.index('dense')]
-
     def forward(self, x, is_train=False, gpu=torch.device('cpu'), **targets):
 
         # Backbone + neck forward pass
         images_a = x.to(gpu, non_blocking=True)
-        cad_aux = None
-        if self.cad_feedback_enabled and is_train:
-            backbone_features, cad_aux = self.backbone(
-                images_a, return_cad_aux=True)
-        else:
-            backbone_features = self.backbone(images_a)
+        backbone_features = self.backbone(images_a)
         features = self.neck(backbone_features)
 
         if is_train:
@@ -265,12 +141,8 @@ class SPNv2(nn.Module):
             losses = {}
             self.last_distill_terms = None
             self.last_grad_terms = None
-            grad_main = None
-            grad_aux = None
             context = {} if self.use_context else None
             if self.use_context:
-                # MiDGeom-Detail reads the already augmented/normalized 448
-                # input through the shared research context.
                 context['detail_image'] = images_a
             shared_head_targets = None
             timing_events = None
@@ -314,12 +186,6 @@ class SPNv2(nn.Module):
                     # Append individual loss
                     factor = self.loss_factors[self.loss_h_idx.index(i)]
                     loss = loss + factor * loss_i
-                    if self.grad_projection:
-                        head_name = self.head_names[i]
-                        if head_name == 'heatmap':
-                            grad_main = factor * loss_i
-                        elif head_name == 'geom_dir':
-                            grad_aux = factor * loss_i
                     losses = {**losses, **loss_items}
                     terms = getattr(head, 'last_loss_terms', None)
                     if terms and terms.get('gt') is not None:
@@ -328,113 +194,7 @@ class SPNv2(nn.Module):
                             'kd': factor * terms['kd'],
                         }
 
-            if cad_aux is not None:
-                cad_targets = {
-                    key: targets[key].to(gpu, non_blocking=True)
-                    for key in ('keypoints', 'rotationmatrix', 'translation')
-                }
-                cad_module = self.backbone.cad_feedback
-                use_separate = bool(getattr(
-                    cad_module, 'use_separate_readout_loss', False))
-                if use_separate:
-                    if not bool(getattr(cad_module, 'training', False)):
-                        raise RuntimeError(
-                            'CAD_FEEDBACK separate readout loss requires the '
-                            'CAD module in training mode with q_loss/g_loss '
-                            'outputs; refusing to fall back to q/g')
-                    if 'q_loss' not in cad_aux or 'g_loss' not in cad_aux:
-                        raise RuntimeError(
-                            'CAD_FEEDBACK separate readout loss requires '
-                            'q_loss/g_loss outputs; refusing to fall back '
-                            'to the feedback-path q/g')
-                    readout_q, readout_g = (
-                        cad_aux['q_loss'], cad_aux['g_loss'])
-                else:
-                    readout_q, readout_g = cad_aux['q'], cad_aux['g']
-                l_read = self.cad_readout_loss(
-                    readout_q, readout_g,
-                    cad_targets['keypoints'],
-                    cad_targets['rotationmatrix'],
-                    cad_targets['translation'],
-                    cad_module.mu, cad_module.rho)
-                weighted_read = 0.1 * l_read
-                loss = loss + weighted_read
-                components = self.cad_readout_loss.last_components
-                discrepancy = cad_aux['discrepancy'].detach().float()
-                injection = cad_aux['injection'].detach().float()
-                feature = cad_aux['feature'].detach().float()
-                relative_depth = cad_aux['relative_depth'].detach().float()
-                losses['cad_coord_loss'] = components['cad_coord_loss']
-                losses['cad_depth_loss'] = components['cad_depth_loss']
-                losses['cad_read_weighted'] = weighted_read.detach()
-                losses['cad_discrepancy_rms'] = torch.sqrt(
-                    discrepancy.square().mean())
-                losses['cad_injection_rms'] = torch.sqrt(
-                    injection.square().mean())
-                losses['cad_feature_rms'] = torch.sqrt(
-                    feature.square().mean())
-                losses['cad_min_relative_depth'] = relative_depth.min()
-
-            if ('pair_direction_loss' in losses
-                    and 'pair_direction' in self.loss_head_names):
-                dir_factor = float(
-                    self.loss_factors[
-                        self.loss_head_names.index('pair_direction')])
-                raw_dir = losses['pair_direction_loss']
-                losses['pair_direction_weighted'] = (
-                    (dir_factor * raw_dir).detach()
-                    if torch.is_tensor(raw_dir) else dir_factor * raw_dir)
-
-            if (self.log_pair_t_scales and 'hmap' in losses
-                    and 'geom_dir' in losses):
-                # Detached analysis only: geom_weighted = 0.1 * L_geo,
-                # geom_over_r = geom_weighted / max(L_R, eps).  The training
-                # total remains L_R + 0.1 * L_geo from the head aggregation.
-                l_r = losses['hmap']
-                l_geo = losses['geom_dir']
-                geo_factor = float(
-                    self.loss_factors[self.loss_head_names.index('geom_dir')])
-                geom_weighted = geo_factor * l_geo
-                losses['geom_weighted'] = geom_weighted.detach() \
-                    if torch.is_tensor(geom_weighted) else geom_weighted
-                denom = torch.clamp(l_r.detach(), min=1e-12) \
-                    if torch.is_tensor(l_r) else max(float(l_r), 1e-12)
-                losses['geom_over_r'] = (
-                    losses['geom_weighted'] / denom).detach() \
-                    if torch.is_tensor(losses['geom_weighted']) \
-                    else losses['geom_weighted'] / denom
-
             self.last_terms = None
-            if self.consistency is not None:
-                if 'surface' not in targets:
-                    raise KeyError(
-                        'CONSISTENCY.ENABLE needs the training target "surface"; '
-                        'check the dataset adapter and split')
-                surface = targets['surface'].to(gpu, non_blocking=True)
-                images_b = self.consistency.lighting_view(images_a)
-                backbone_b = self.backbone(images_b)
-                cons_loss, cons_stats = self.consistency(
-                    backbone_features[0], backbone_b[0], surface)
-                weighted_cons = self.consistency_weight * cons_loss
-                heatmap_term = loss
-                loss = loss + weighted_cons
-                self.last_terms = {'heatmap': heatmap_term,
-                                   'consistency': weighted_cons}
-                losses.update(cons_stats)
-                losses['loss_cons'] = cons_loss.detach()
-                losses['consist_ratio'] = (
-                    weighted_cons.detach()
-                    / (heatmap_term.detach() + self.consistency_eps))
-
-            if self.grad_projection:
-                if grad_main is None or grad_aux is None:
-                    raise RuntimeError(
-                        'MIDDLE_SUPERVISION.GRAD_PROJECTION needs connected '
-                        'heatmap and geom_dir losses')
-                self.last_grad_terms = {
-                    'main': grad_main,      # L_main
-                    'aux': grad_aux,        # already includes the 0.1 factor
-                }
             if timing_events is not None:
                 if not timing_events.get('label_end_recorded'):
                     timing_events['label_end'].record()

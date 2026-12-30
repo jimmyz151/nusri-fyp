@@ -6,7 +6,7 @@ type: note
 status: active
 language: zh
 created: 2026-12-18
-updated: 2026-12-22
+updated: 2026-12-30
 audience: [human, agent]
 tags: [overview, spacecraft-pose, SPEED+, heatmap, EPnP, cross-domain]
 sources:
@@ -35,7 +35,7 @@ evidence_level: summary
 - **目标**：cross-domain generalization（Lightbox / Sunlamp），不是拟合 synthetic stress 或人工 highlight/shadow 分布。
 - **冻结对照**：`zznet-S-baseline`（`zznet-S_baseline_v1_261213`，seeds 2025/2026/2027）。
 - **方法线参考**：`zznet_v1.1` = frozen baseline + `noflip` + `shift`（三 seed）。
-- **当前方法线配方 `zznet_v2`（MidGeom-B，2026-12-19 更新）**：`zznet_v1.9` D2-B + Block 10 训练专用 3D 方向中间层深监督（三 seed；推理不变）。`D2-B` 保留为 parent recipe/对照。
+- **当前方法线基线 `zznet_v2.2`（MiDGeom-H，2026-12-30 更新）**：`zznet_v2` MidGeom-B + 12 层独立投影后拼接（三 seed；推理不变）。`zznet_v2` 与 `D2-B` 保留为 parent / 历史对照。
 
 ## 技术主线
 

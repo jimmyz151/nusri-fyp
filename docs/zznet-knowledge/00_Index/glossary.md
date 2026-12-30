@@ -6,7 +6,7 @@ type: note
 status: active
 language: zh
 created: 2026-12-18
-updated: 2026-12-23
+updated: 2026-12-30
 audience: [human, agent]
 tags: [glossary, metrics, notation, units]
 sources:
@@ -93,12 +93,12 @@ evidence_level: summary
 | `D2-A` | `d2-random-exposure` | 随机区域局部曝光增强 |
 | `D2-B` / v1.9 | `d2-surface-exposure` | 表面对齐局部曝光增强 |
 | MidGeom-A / `midgeom_fixed` | `midgeom-fixed-direction` | Block 10 固定本体方向同容量对照 |
-| MidGeom-B / `zznet_v2` | `midgeom-camera-direction` | Block 10 相机系 3D 方向中间监督 |
+| MidGeom-B / `zznet_v2` | `midgeom-camera-direction` | Block 10 相机系 3D 方向中间监督；现为 `zznet_v2.2` 的 parent 对照 |
+| MidGeom-H / `zznet_v2.2` | `midgeom-all12-projection` | 12 层独立投影后拼接；2026-12-30 定为当前方法线基线 |
 | MidGeom-C | `midgeom-spatially-weighted` | 空间加权方向损失 |
 | MidGeom-D | `midgeom-viewpoint-direction` | 视点对齐方向参考系 |
 | MidGeom-F | `midgeom-balanced-depth` | 12 层均衡深度采样 |
 | MidGeom-G | `midgeom-learnable-fusion` | 12 层可学习标量融合 |
-| MidGeom-H | `midgeom-all12-projection` | 12 层独立投影后拼接 |
 | MidGeom-I | `midgeom-deepest-projection` | 同容量、全部读 Block 12 |
 | MidGeom-M | `midgeom-mean-delta-projection` | 层均值 + 相邻层增量投影 |
 | MidGeom-N | `midgeom-grad-projection` | 主任务引导辅助梯度投影 |

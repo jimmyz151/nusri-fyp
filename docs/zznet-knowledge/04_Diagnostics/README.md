@@ -6,7 +6,7 @@ type: index
 status: active
 language: zh
 created: 2026-12-18
-updated: 2026-12-19
+updated: 2026-12-30
 audience: [human, agent]
 tags: [diagnostics, failure-analysis, feature-analysis, illumination, statistics, code-map]
 sources:
@@ -52,6 +52,7 @@ evidence_level: primary
 | [p8-p10-p12.md](p8-p10-p12.md) | P8 identity、P10 rigidity、P12 layer stability |
 | [p6-design.md](p6-design.md) | P6 逐层 decodability：可解码性随深度单调上升，深层近完全可解码；Block 12 失败点约 24% 可被浅层补回、逐帧救援有限、Oracle 增益温和 |
 | [k1-diagnostics.md](k1-diagnostics.md) | K1 teacher/student precheck、lambda sensitivity（训练前诊断） |
+| [training-efficiency.md](training-efficiency.md) | 2026-12-30 训练耗时审计、效率开关无数据验证、未完成计时作业 |
 
 ## 3. 诊断代码地图（统一在 `src/tools/diagnostics/`）
 
@@ -80,10 +81,11 @@ evidence_level: primary
 | `diag_p10_rigidity.py` | P10 rigidity decomposition | p8-p10-p12 |
 | `diag_p12_layers.py` | P12 layer stability | p8-p10-p12 |
 | `probe_feature_mirror.py` / `probe_style_mechanism.py` / `probe_gap_p123.py` | historical B/SPNv3 probes | `05_Experiments/probes.md` |
-| `verify_midgeom_edge.py` | MiDGeom-Edge 无数据工程自检（边扩展方向支持） | `06_Hypotheses/midgeom-edge.md` |
-| `verify_pair_geometry.py` | MiDGeom-PairGeometry / Pair-PairGeometry 无数据工程自检（28 通道点对几何辅助监督） | `06_Hypotheses/midgeom-pair-geometry.md` |
-| `verify_midgeom_rotation_projection.py` | MiDGeom-RotationProjection 无数据工程自检（主热图残差旋转投影） | `06_Hypotheses/midgeom-rotation-projection.md` |
-| `verify_pair_direction.py` | Pair-Direction 无数据工程自检（Pair-R 身份向量点对方向监督） | `06_Hypotheses/pair-direction.md` |
+| `verify_middle_geometry.py` | MidGeom-A/B 无数据工程自检 | `06_Hypotheses/middle-geometry-supervision.md` |
+| `audit_training_time.py` | 只读审计已完成训练日志的墙钟 / ms/batch / 验证耗时 | training-efficiency |
+| `verify_training_efficiency.py` | MiDGeom-H 训练效率开关无数据验证 | training-efficiency |
+
+> 2026-12-30 工作树以 `zznet_v2.2` 为基线后，已测探索臂的 `verify_*.py` 随实现代码移出当前树；结论仍在对应假设页与 `current-state.md`。
 
 > 运行命令的环境统一见 `08_Protocol/server-and-tensorboard.md` §1；脚本已迁移到 `src/tools/diagnostics/`，旧文档中的 `src/tools/<name>.py` 路径已失效，统一使用 `src/tools/diagnostics/<name>.py`。
 

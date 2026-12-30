@@ -100,7 +100,14 @@ def config_path(root, name):
     active = os.path.join(root, 'configs', 'active', f'{name}.yaml')
     if os.path.isfile(active):
         return active
-    return os.path.join(root, 'configs', 'archive', category_of(name), f'{name}.yaml')
+    archived = os.path.join(root, 'configs', 'archive', category_of(name), f'{name}.yaml')
+    if os.path.isfile(archived):
+        return archived
+    # S-line YAML stems are not EXP_NAMEs, so they live under archive/baseline_s.
+    baseline_s = os.path.join(root, 'configs', 'archive', BASELINE_S, f'{name}.yaml')
+    if os.path.isfile(baseline_s):
+        return baseline_s
+    return archived
 
 
 def table_dirs(result_dir):

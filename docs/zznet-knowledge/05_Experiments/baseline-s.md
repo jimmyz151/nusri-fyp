@@ -6,7 +6,7 @@ type: note
 status: active
 language: zh
 created: 2026-12-18
-updated: 2026-12-22
+updated: 2026-12-30
 audience: [human, agent]
 tags: [zznet-S, baseline, zznet_v1.1, noflip, shift, D2-B, C1, C2, N2, N3, K1, attw]
 sources:
@@ -108,11 +108,11 @@ evidence_level: primary
 | K1-B / v1.7 `k1kd03` | weak teacher KD λ=0.3 | 3.0093° | 3.8824° | 0.5685° | 61/39/3 | paused |
 | D2-A / v1.8 `d2a` | random-region local exposure | 3.1912° | 3.3857° | 0.6459° | 66/34/5 | 无多 seed；仅辅助诊断 |
 | **D2-B / v1.9 `d2b`** | surface-aligned local exposure | **2.860 ± 0.043°**（3s） | **3.425 ± 0.040°**（3s） | 0.607 ± 0.014°（3s） | 160/75/13 pooled（0.791%/0.896%/0.036%） | 3-seed confirmed，v2 parent recipe |
-| **MidGeom-B / v1.9 `midgeom_camera` = `zznet_v2`** | Block 10 3D direction middle supervision (training only) | **2.7444 ± 0.0232°**（3s） | **3.4035 ± 0.0854°**（3s） | 0.5969 ± 0.0112°（3s） | 144/74/13 pooled（0.712%/0.884%/0.036%） | 当前方法线配方（2026-12-19 更新；未正式 lock） |
+| **MidGeom-B / v1.9 `midgeom_camera` = `zznet_v2`** | Block 10 3D direction middle supervision (training only) | **2.7444 ± 0.0232°**（3s） | **3.4035 ± 0.0854°**（3s） | 0.5969 ± 0.0112°（3s） | 144/74/13 pooled（0.712%/0.884%/0.036%） | `zznet_v2.2` 的 parent 对照（2026-12-19 曾为当前配方） |
 | MiDGeom-A / v1.9 `midgeom_fixed` | fixed-direction same-capacity control | 2.8336°（1s） | 3.4509°（1s） | 0.5864°（1s） | 55/28/5 | seed 2025 对照；未见跨域收益 |
 | MiDGeom-F / v2 `midgeom_f` | balanced 12-layer shared head | 2.7005°（1s） | 3.5085°（1s） | 0.6117°（1s） | 55/32/4 | seed 2025 探索；仅 LB `E_q*` 略优 |
 | MiDGeom-G / v2 `midgeom_g` | learnable 12-layer fusion | 2.7960°（1s） | 3.4567°（1s） | 0.6162°（1s） | 55/24/5 | seed 2025 探索；仅 SL `E_q*` 略优 |
-| **MiDGeom-H / v2 `midgeom_h`** | 12-layer independent projection | **2.759 ± 0.049°**（3s） | **3.299 ± 0.067°**（3s） | 0.600 ± 0.007°（3s） | 154/64/14 pooled（0.762%/0.764%/0.039%） | 3-seed confirmed；SL 三 seed 均改善、LB 均值略差于 B；未 lock |
+| **MiDGeom-H / `zznet_v2.2` `midgeom_h`** | 12-layer independent projection | **2.759 ± 0.049°**（3s） | **3.299 ± 0.067°**（3s） | 0.600 ± 0.007°（3s） | 154/64/14 pooled（0.762%/0.764%/0.039%） | 2026-12-30 用户定为当前方法线基线；SL 三 seed 均改善、LB 均值略差于 B；未正式 lock |
 | MiDGeom-I / v2 `midgeom_i` | Block-12 same-capacity projection control | 2.8907°（1s） | 3.6129°（1s） | 0.6054°（1s） | 57/24/4 | seed 2025 探索；H 三域 `E_q*` 均优于 I |
 | MiDGeom-C / v2 `midgeom_c` | B + spatially weighted direction loss | 2.8618°（1s） | 3.3773°（1s） | 0.6043°（1s） | 56/21/3 | seed 2025 探索；SL 改善、LB 退化 |
 | MiDGeom-D / v2 `midgeom_d` | B + viewpoint-aligned direction | 2.8664°（1s） | 3.4044°（1s） | 0.5852°（1s） | 60/24/3 | seed 2025 探索；SL 改善、LB 退化 |

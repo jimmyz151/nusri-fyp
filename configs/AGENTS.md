@@ -3,7 +3,7 @@
 `configs/` holds experiment YAML in two groups. The quick start stays in `README.md`.
 
 - `configs/active/`: the only configs a new run may pass to `--cfg`. It holds the main line, the ensemble diagnostic, and the sealed SHIRT evaluation.
-- `configs/archive/<category>/`: read-only snapshots of closed experiments, grouped like `experiments/`. Categories are `baseline_b`, `legacy_spnv2`, `legacy_spnv3`, `line_keypoints`, `line_preprocess`, `misc`; the index is `configs/INDEX.md`.
+- `configs/archive/<category>/`: read-only snapshots of closed experiments, grouped like `experiments/`. Categories are `baseline_s`, `baseline_b`, `legacy_spnv2`, `legacy_spnv3`, `line_keypoints`, `line_preprocess`, `misc`; the index is `configs/INDEX.md`.
 - `utils.experiment_paths.config_path(root, name)` resolves a name to `active/` first and falls back to `archive/<category>/`. Do not hard-code a path in a script.
 - From 2026-12-23, a new active config is named `zznet-S-{series}-{mechanism}.yaml` (method series + mechanism description). Do not add a new single-letter suffix (`-h`, `-r`, `-c`). Existing files keep their historical names. Naming rule: `experiments/AGENTS.md` §5.
 

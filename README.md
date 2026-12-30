@@ -38,9 +38,9 @@
 
 SPNv3-S 基线复现已结项（`model_final.pth.tar`，三域零拒识，种子 2025/2026/2027），记录见 [experiments/baseline_s/zznet-S_baseline_v1_261213/](experiments/baseline_s/zznet-S_baseline_v1_261213/)。冻结基线 `zznet_v1`（3.088°/4.062°）与方法线参考 `zznet_v1.1`（`noflip` + `shift`，E_q* 2.9423°/3.9679°、fail30 0.816%/1.230%）作为对照保留。
 
-**当前方法线配方为 `zznet_v2`（MidGeom-B）**：`zznet_v1.9` D2-B + Block 10 训练专用 3D 方向中间层深监督（`configs/active/zznet-S-midgeom-camera.yaml`；辅助头只在训练执行，推理仍为原 Backbone + Heatmap Head，Params 22,725,003 / FLOPs 48,070,150,144，latency `missing`）。三 seed（2025/2026/2027，std 用 ddof=1）结果：E_q* **2.7444 ± 0.0232° / 3.4035 ± 0.0854°**，E_t* 0.01649 / 0.01860，E_pose* **0.06439 / 0.07800**，fail30 **0.712% (144) / 0.884% (74)**，synthetic 0.5969 ± 0.0112°、fail30 0.036% (13)。相对 v1.9 三 seed，Lightbox E_q* 逐 seed 均改善（均值 −0.116°，fail30 0.791%→0.712%）；Sunlamp 均值 −0.021° 但逐 seed 方向不一致（+0.043/+0.034/−0.140°）、E_pose* 均值 0.07800 vs 0.07721 略高；未做配对 bootstrap / 正式多 seed 确认，**不宣称两域稳定共同改善**。
+**当前方法线基线为 `zznet_v2.2`（MiDGeom-H）**：`zznet_v2` MidGeom-B + 12 层独立投影后拼接的训练专用方向监督（`configs/active/zznet-S-midgeom-h.yaml`；辅助头只在训练执行，推理仍为原 Backbone + Heatmap Head，Params 22,725,003 / FLOPs 48,070,150,144，latency `missing`）。三 seed（2025/2026/2027，std 用 ddof=1）结果：E_q* **2.759 ± 0.049° / 3.299 ± 0.067°**，E_t* 0.01736 / 0.01716，E_pose* **0.06552 / 0.07474**，fail30 **0.762% (154) / 0.764% (64)**，synthetic 0.600 ± 0.007°、fail30 0.039% (14)。相对 parent `zznet_v2`，Sunlamp 三 seed 均改善（均值 −0.104°，fail30 74→64）；Lightbox 仅 seed 2026 改善，均值 +0.015°，fail30 144→154。未做配对 bootstrap / 正式 Stage 5 锁定。
 
-阶段 4 其他已测臂：**D2-B**（v1.9，训练期表面局部曝光增强，三 seed 确认完成，E_q* 2.860 ± 0.043° / 3.425 ± 0.040°，E_pose* 0.06666 / 0.07721）保留为 `zznet_v2` 的 parent recipe 与对照；A（`midgeom_fixed`，固定方向同容量对照）仅 seed 2025 单模型：LB 2.8336°、SL 3.4509°、F30 55/28，未见跨域收益。C1/C2、N2/N3 为 `negative`，K1 为 `paused`，见 [docs/zznet-knowledge/07_Decisions/closed-directions.md](docs/zznet-knowledge/07_Decisions/closed-directions.md)。
+阶段 4 对照：**`zznet_v2` MidGeom-B**（三 seed，E_q* 2.744 ± 0.023° / 3.404 ± 0.085°，fail30 0.712% / 0.884%）与 **D2-B**（v1.9，E_q* 2.860 ± 0.043° / 3.425 ± 0.040°，E_pose* 0.06666 / 0.07721）保留为 parent / 历史对照。A（`midgeom_fixed`）仅 seed 2025：LB 2.8336°、SL 3.4509°、F30 55/28，未见跨域收益。C1/C2、N2/N3 为 `negative`，K1 为 `paused`，见 [docs/zznet-knowledge/07_Decisions/closed-directions.md](docs/zznet-knowledge/07_Decisions/closed-directions.md)。
 
 | 域 | 样本数 | E_q* ↓（主） | E_t* ↓ | E_pose* ↓ | >30° 占比 | >10° 占比 | 中位数 |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -52,7 +52,7 @@ SPNv3-S 基线复现已结项（`model_final.pth.tar`，三域零拒识，种子
 - sunlamp 的 E_q 与 E_pose 均优于论文（−7.1%，t=−6.0）；lightbox 与论文统计上不可分（t=+0.72），点估计高 1.44%，记为「复现达成，lightbox 略高」。
 - 均值几乎由尾部撑起：`>10°` 帧占 3.86% / 3.75%，却贡献 42.1% / 40.9% 的 E_q；严重失效事件 `>30°` 占 0.964% / 1.433%。
 - 热图集成（仅诊断，不进主表）：lightbox 2.816 / sunlamp 3.725，相对单模型均值各降 8.8% / 8.3%。
-- 方法线 `zznet_v1.1` 三 seed（2025/2026/2027，std 用 ddof=1）：lightbox 2.9423 ± 0.1173、sunlamp 3.9679 ± 0.1719、synthetic 0.5775 ± 0.0015；E_pose* 0.06709 / 0.08982。当前配方 `zznet_v2`（MidGeom-B）三 seed：lightbox 2.7444 ± 0.0232、sunlamp 3.4035 ± 0.0854、synthetic 0.5969 ± 0.0112；E_pose* 0.06439 / 0.07800；记录见 [current-state.md](docs/zznet-knowledge/00_Index/current-state.md)、[results-comparison.md](docs/zznet-knowledge/09_Paper/results-comparison.md) 及各 seed 的 `experiments/baseline_s/` 记录。
+- 方法线 `zznet_v1.1` 三 seed（2025/2026/2027，std 用 ddof=1）：lightbox 2.9423 ± 0.1173、sunlamp 3.9679 ± 0.1719、synthetic 0.5775 ± 0.0015；E_pose* 0.06709 / 0.08982。当前基线 `zznet_v2.2`（MiDGeom-H）三 seed：lightbox 2.759 ± 0.049、sunlamp 3.299 ± 0.067、synthetic 0.600 ± 0.007；E_pose* 0.06552 / 0.07474；记录见 [current-state.md](docs/zznet-knowledge/00_Index/current-state.md)、[results-comparison.md](docs/zznet-knowledge/09_Paper/results-comparison.md) 及各 seed 的 `experiments/baseline_s/` 记录。
 - 各版本成绩与关闭方向见 [docs/zznet-knowledge/](docs/zznet-knowledge/README.md)。
 
 ## 评测口径

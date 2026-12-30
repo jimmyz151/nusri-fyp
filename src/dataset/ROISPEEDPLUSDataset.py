@@ -231,30 +231,10 @@ class ROISPEEDPLUSDataset(SPEEDPLUSDataset):
                         anno['rotationmatrix'], anno['translation'])
                     targets['direction'] = torch.from_numpy(
                         np.ascontiguousarray(direction, dtype=np.float32))
-                elif h == 'pair_direction':
-                    pair_direction = self.target_generators[i](
-                        anno['rotationmatrix'], anno['translation'])
-                    targets['pair_direction_target'] = torch.from_numpy(
-                        np.ascontiguousarray(pair_direction, dtype=np.float32))
-                elif h == 'pair_midpoint':
-                    # Pair-Midpoint reads the existing heatmap and keypoints
-                    # targets from the original Pair-R path; no new field.
-                    continue
-                elif h == 'cad_readout':
-                    # MiDGeom-CADReadout reuses the existing keypoints,
-                    # rotationmatrix and translation targets; no new field.
-                    continue
-                elif h == 'dense':
-                    # Dense surface labels come from the actual random GT RoI
-                    # and GT pose through the shared static surface asset.
-                    dense = self.target_generators[i](
-                        affine, anno['rotationmatrix'], anno['translation'])
-                    targets.update(dense)
                 else:
                     raise ValueError(
                         f'{h} needs a research data target adapter; this tree '
-                        'only generates the heatmap / geom_dir / '
-                        'pair_direction / pair_midpoint / cad_readout targets')
+                        'only generates the heatmap / geom_dir targets')
 
             if self.surface_mask_dir is not None:
                 if self.consistency_enabled:

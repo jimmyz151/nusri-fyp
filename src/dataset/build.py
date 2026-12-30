@@ -14,9 +14,7 @@ import random
 
 from .ROISPEEDPLUSDataset import ROISPEEDPLUSDataset
 from .transforms        import *
-from .target_generators import (
-    HeatmapGenerator, DirectionGenerator, PairGeometryDirectionGenerator,
-    PairDirectionGenerator, DenseTargetGenerator)
+from .target_generators import HeatmapGenerator, DirectionGenerator
 from utils.utils        import load_tango_3d_keypoints
 
 # Optional path only. Default False keeps historical worker init unchanged.
@@ -60,51 +58,14 @@ def build_dataset(cfg, split='train', load_labels=True):
                         'geom_dir supervision requires MIDDLE_SUPERVISION.ENABLE True')
                 if direction_generator is None:
                     keypoints_3d = load_tango_3d_keypoints(cfg.DATASET.KEYPOINTS)
-                    if str(cfg.MIDDLE_SUPERVISION.DIRECTION_LOSS) == 'pair_geometry':
-                        # PairGeometry returns [7, 3]; historical H/B/Edge/Pair-T
-                        # keep the original [11, 3] radial directions.
-                        direction_generator = PairGeometryDirectionGenerator(
-                            keypoints_3d,
-                            frame=str(cfg.MIDDLE_SUPERVISION.DIRECTION_FRAME))
-                    else:
-                        direction_generator = DirectionGenerator(
-                            keypoints_3d,
-                            frame=str(cfg.MIDDLE_SUPERVISION.DIRECTION_FRAME))
+                    direction_generator = DirectionGenerator(
+                        keypoints_3d,
+                        frame=str(cfg.MIDDLE_SUPERVISION.DIRECTION_FRAME))
                 g = direction_generator
-            elif h == 'pair_direction':
-                if not bool(getattr(cfg.MODEL.HEAD, 'R_DIRECTION_ENABLE', False)):
-                    raise ValueError(
-                        'pair_direction supervision requires '
-                        'MODEL.HEAD.R_DIRECTION_ENABLE True')
-                keypoints_3d = load_tango_3d_keypoints(cfg.DATASET.KEYPOINTS)
-                g = PairDirectionGenerator(keypoints_3d, frame='camera')
-            elif h == 'pair_midpoint':
-                if not bool(getattr(cfg.MODEL.HEAD, 'R_MIDPOINT_ONLY', False)):
-                    raise ValueError(
-                        'pair_midpoint supervision requires '
-                        'MODEL.HEAD.R_MIDPOINT_ONLY True')
-                # Reuses the existing heatmap/keypoints targets; no new field.
-                g = None
-            elif h == 'cad_readout':
-                if not bool(getattr(getattr(cfg, 'CAD_READOUT', None),
-                                    'ENABLE', False)):
-                    raise ValueError(
-                        'cad_readout supervision requires '
-                        'CAD_READOUT.ENABLE True')
-                # Reuses keypoints / rotationmatrix / translation targets.
-                g = None
-            elif h == 'dense':
-                if cfg.MODE != 'dense':
-                    raise ValueError("head 'dense' requires MODE=dense")
-                # Only the synthetic training split builds the mutable dense
-                # labels; validation/test keep the static asset for decoding
-                # and never generate GT dense labels.
-                g = DenseTargetGenerator(cfg, build_asset=(split == 'train'))
             else:
                 raise ValueError(
                     f'{h} supervision needs a registered data adapter; only the '
-                    'heatmap / heatmap_ds / geom_dir / pair_direction / '
-                    'pair_midpoint / cad_readout / dense targets exist in this tree')
+                    'heatmap / heatmap_ds / geom_dir targets exist in this tree')
 
             target_generators.append(g)
     else:

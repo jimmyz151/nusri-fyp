@@ -93,19 +93,6 @@ class StyleBeforeAugment:
         self.randconv_first = bool(cfg.AUGMENT.RANDCONV_FIRST)
         self.randconv_mix = bool(cfg.AUGMENT.RANDCONV_MIX)
         self.randconv_prob = float(cfg.AUGMENT.RANDOM_CONV_PROB)
-        self.randconv_zero_moment = bool(
-            getattr(cfg.AUGMENT, 'RANDCONV_ZERO_MOMENT', False))
-        fourier_cfg = getattr(cfg.AUGMENT, 'FOURIER_MIX', None)
-        self.fourier_mix = bool(
-            fourier_cfg is not None and getattr(fourier_cfg, 'ENABLE', False))
-        self.fourier_prob = float(
-            getattr(fourier_cfg, 'PROB', 0.5) if fourier_cfg is not None else 0.5)
-        self.fourier_lambda_min = float(
-            getattr(fourier_cfg, 'LAMBDA_MIN', 0.0)
-            if fourier_cfg is not None else 0.0)
-        self.fourier_lambda_max = float(
-            getattr(fourier_cfg, 'LAMBDA_MAX', 0.5)
-            if fourier_cfg is not None else 0.5)
         self.d2_enabled = bool(
             getattr(cfg, 'LOCAL_EXPOSURE', None) is not None
             and cfg.LOCAL_EXPOSURE.ENABLE)
@@ -275,8 +262,7 @@ class StyleBeforeAugment:
         from dataset.transforms.randconv import apply_rc_mix_batch
         seeds = [self._image_seed(batch_idx, i) for i in range(images.shape[0])]
         return apply_rc_mix_batch(
-            images, seeds, prob=self.randconv_prob,
-            zero_moment=bool(getattr(self, 'randconv_zero_moment', False)))
+            images, seeds, prob=self.randconv_prob)
 
     def _count_copy(self, tensor, direction):
         nbytes = int(tensor.numel() * tensor.element_size())
@@ -320,7 +306,6 @@ class StyleBeforeAugment:
             and self.device.type == 'cuda'
             and self.randconv_first
             and self.randconv_mix
-            and not self.fourier_mix
             and not self.capture_teacher
             and (self.deepaugment is not None or self.style_augmentor is not None)
             and (use_style or use_deepaug))
@@ -362,31 +347,6 @@ class StyleBeforeAugment:
                 self.stream.synchronize()
                 self.copy_counts['stream_sync'] += 1
             self._collect_aug_timing()
-        return pinned
-
-    def _apply_fourier_mix(self, images, batch_idx):
-        # RoI 裁剪后、RC_mix 前的频率幅度混合；逐图独立随机流不触碰全局 RNG。
-        from dataset.transforms.fourier_mix import (
-            apply_fourier_amplitude_mix, sample_fourier_mix_plan,
-        )
-        flags, donors, lambdas = sample_fourier_mix_plan(
-            images.shape[0], batch_idx, self.seed,
-            prob=self.fourier_prob,
-            lambda_min=self.fourier_lambda_min,
-            lambda_max=self.fourier_lambda_max)
-        if not any(flags):
-            return images
-        ctx = torch.cuda.stream(self.stream) if self.stream is not None \
-            else nullcontext()
-        with ctx:
-            x = images.to(self.device, non_blocking=True)
-            mixed = apply_fourier_amplitude_mix(x, flags, donors, lambdas)
-            pinned = torch.empty(
-                mixed.shape, dtype=mixed.dtype,
-                pin_memory=(self.device.type == 'cuda'))
-            pinned.copy_(mixed, non_blocking=True)
-            if self.stream is not None:
-                self.stream.synchronize()
         return pinned
 
     def _apply_randconv(self, images, batch_idx):
@@ -470,8 +430,6 @@ class StyleBeforeAugment:
         # exact dataset crop (same affine/keypoints/heatmap) with no pixel ops;
         # the student view below is built from a separate stream/tensor.
         teacher_image = images.clone().contiguous() if self.capture_teacher else None
-        if self.fourier_mix:
-            images = self._apply_fourier_mix(images, batch_idx)
 
         use_style = style_mask is not None and bool(style_mask.any())
         use_deepaug = deepaug_mask is not None and bool(deepaug_mask.any())
