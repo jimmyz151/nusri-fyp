@@ -232,6 +232,14 @@ TB_KEY_TAGS = frozenset({
     # 性能
     'perf/ms_per_batch',
     'perf/epoch_seconds',
+    'perf/samples_per_s',
+    'perf/data_wait_ms',
+    'perf/data_wait_ratio',
+    'perf/timing_samples',
+    'perf/batch_ms_median',
+    'perf/batch_ms_p95',
+    'perf/peak_memory_mb',
+    'perf/peak_memory_reserved_mb',
 })
 
 
@@ -687,6 +695,21 @@ def main_worker(gpu, ngpus_per_node, args, output_dir, log_dir):
             cfg.TRAIN.AUGMENT_WORKERS))
     elif style_augmentor is not None:
         logger.info('   - Augmentation order: pixel augmentations -> online style (exp4)')
+    eff = getattr(cfg.TRAIN, 'EFFICIENCY', None)
+    if eff is not None:
+        logger.info(
+            '   - Efficiency switches: TIMING=%s LIMIT_WORKER_THREADS=%s '
+            'RC_KEEP_GPU=%s REUSE_HEAD_TARGETS=%s',
+            bool(eff.TIMING), bool(eff.LIMIT_WORKER_THREADS),
+            bool(eff.RC_KEEP_GPU), bool(eff.REUSE_HEAD_TARGETS))
+        logger.info(
+            '   - Thread env: OMP=%s MKL=%s OPENBLAS=%s NUMEXPR=%s '
+            'torch_threads=%s',
+            os.environ.get('OMP_NUM_THREADS', ''),
+            os.environ.get('MKL_NUM_THREADS', ''),
+            os.environ.get('OPENBLAS_NUM_THREADS', ''),
+            os.environ.get('NUMEXPR_NUM_THREADS', ''),
+            torch.get_num_threads())
 
     # K1 distillation: frozen teacher ensemble is a separate object.  Building
     # it preserves the global RNG state, so student init / DataLoader shuffle /
@@ -770,6 +793,19 @@ def main_worker(gpu, ngpus_per_node, args, output_dir, log_dir):
                  teacher=distill_teacher)
         _tb_add(tb_writer, 'perf/epoch_seconds', time.time() - t_epoch, epoch+1)
         _tb_add(tb_writer, 'perf/ms_per_batch', ms_per_batch, epoch+1)
+        if getattr(getattr(cfg.TRAIN, 'EFFICIENCY', None), 'TIMING', False):
+            for tag, key in (
+                ('perf/samples_per_s', 'samples_per_s'),
+                ('perf/data_wait_ms', 'data_wait_ms'),
+                ('perf/data_wait_ratio', 'data_wait_ratio'),
+                ('perf/timing_samples', 'timing_samples'),
+                ('perf/batch_ms_median', 'batch_ms_median'),
+                ('perf/batch_ms_p95', 'batch_ms_p95'),
+                ('perf/peak_memory_mb', 'peak_memory_mb'),
+                ('perf/peak_memory_reserved_mb', 'peak_memory_reserved_mb'),
+            ):
+                if key in train_losses:
+                    _tb_add(tb_writer, tag, train_losses[key], epoch+1)
         if deepaugment is not None:
             # 预取队列已排空，计数来自实际进入 CAE 的图像。
             counts = deepaugment.latent_counts

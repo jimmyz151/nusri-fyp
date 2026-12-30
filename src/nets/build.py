@@ -231,6 +231,16 @@ class SPNv2(nn.Module):
             self.consistency = ConsistencyLoss(cfg)
             self.consistency_weight = float(cfg.CONSISTENCY.WEIGHT)
             self.consistency_eps = float(cfg.CONSISTENCY.EPS)
+        eff = getattr(cfg.TRAIN, 'EFFICIENCY', None)
+        # H 的 heatmap 与 geom_dir 只读同一份标签；默认关闭，其它头走旧搬运。
+        self.reuse_head_targets = bool(
+            eff is not None and getattr(eff, 'REUSE_HEAD_TARGETS', False)
+            and list(self.head_names) == ['heatmap', 'geom_dir']
+            and list(self.loss_head_names) == ['heatmap', 'geom_dir'])
+        self.efficiency_timing = bool(
+            eff is not None and getattr(eff, 'TIMING', False))
+        self.last_timing_events = None
+        self._timing_events = None
 
     def dense_head(self):
         if self.mode != 'dense':
@@ -262,13 +272,37 @@ class SPNv2(nn.Module):
                 # MiDGeom-Detail reads the already augmented/normalized 448
                 # input through the shared research context.
                 context['detail_image'] = images_a
+            shared_head_targets = None
+            timing_events = None
+            if self.efficiency_timing and gpu.type == 'cuda':
+                if self._timing_events is None:
+                    self._timing_events = {
+                        'label_start': torch.cuda.Event(enable_timing=True),
+                        'label_end': torch.cuda.Event(enable_timing=True),
+                        'forward_end': torch.cuda.Event(enable_timing=True),
+                    }
+                timing_events = self._timing_events
+                timing_events['label_end_recorded'] = False
+                timing_events['label_start'].record()
             for i, head in enumerate(self.heads):
                 # --- Supervised loss if specified --- #
                 if i in self.loss_h_idx:
-                    head_targets = {
-                        k: v.to(gpu, non_blocking=True) for k, v in targets.items() \
-                            if k in self.head_target_keys
-                    }
+                    if self.reuse_head_targets:
+                        if shared_head_targets is None:
+                            shared_head_targets = {
+                                k: v.to(gpu, non_blocking=True)
+                                for k, v in targets.items()
+                                if k in self.head_target_keys
+                            }
+                        head_targets = shared_head_targets
+                    else:
+                        head_targets = {
+                            k: v.to(gpu, non_blocking=True) for k, v in targets.items() \
+                                if k in self.head_target_keys
+                        }
+                    if timing_events is not None and 'label_end_recorded' not in timing_events:
+                        timing_events['label_end'].record()
+                        timing_events['label_end_recorded'] = True
 
                     # Through i-th head
                     if self.use_context:
@@ -401,6 +435,14 @@ class SPNv2(nn.Module):
                     'main': grad_main,      # L_main
                     'aux': grad_aux,        # already includes the 0.1 factor
                 }
+            if timing_events is not None:
+                if not timing_events.get('label_end_recorded'):
+                    timing_events['label_end'].record()
+                timing_events['forward_end'].record()
+                self.last_timing_events = timing_events
+            else:
+                self.last_timing_events = None
+            shared_head_targets = None
             return loss, losses
         else:
             self.last_grad_terms = None

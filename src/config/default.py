@@ -139,6 +139,12 @@ _C.TRAIN.WORKERS        = 4
 _C.TRAIN.AUGMENT_WORKERS = 4                                # 进程数，用于 style-first 的像素增强
 _C.TRAIN.AUGMENT_PREFETCH = 1                               # 预取 batch 数：>1 时下一批的 GPU 增强与当前批的像素增强重叠
 _C.TRAIN.FREEZE_BACKBONE = False                            # 微调探针：冻结骨干特征，只训练 head（ViT 路径不支持）
+# 训练效率开关：默认全关，旧 YAML / 旧路径行为不变。不得靠 EXP_NAME 打开。
+_C.TRAIN.EFFICIENCY = CN()
+_C.TRAIN.EFFICIENCY.TIMING = False                          # True: 单调时钟 + CUDA Event 分段计时；关闭时不建事件
+_C.TRAIN.EFFICIENCY.LIMIT_WORKER_THREADS = False            # True: DataLoader worker 内 cv2.setNumThreads(1)；不改设种
+_C.TRAIN.EFFICIENCY.RC_KEEP_GPU = False                     # True: RC_mix 后留在 GPU 再进 CAE/Style，去掉一次 D2H/H2D
+_C.TRAIN.EFFICIENCY.REUSE_HEAD_TARGETS = False              # True: heatmap+geom_dir 共用一份 GPU 标签，forward 结束释放
 
 # - TensorBoard (rank 0 only, results/tensorboard/<category>/<EXP_NAME>; failure never stops training)
 _C.TRAIN.TENSORBOARD = True
@@ -2616,6 +2622,52 @@ def update_config(cfg, args):
     if cfg.TRAIN.TB_IMAGES and cfg.TRAIN.TB_IMAGE_SAMPLES > cfg.TEST.IMAGES_PER_GPU:
         raise ValueError('TRAIN.TB_IMAGE_SAMPLES must not exceed TEST.IMAGES_PER_GPU '
                          '(the panel reuses one validation batch)')
+
+    eff = cfg.TRAIN.EFFICIENCY
+    for name in ('TIMING', 'LIMIT_WORKER_THREADS', 'RC_KEEP_GPU',
+                 'REUSE_HEAD_TARGETS'):
+        if not isinstance(getattr(eff, name), bool):
+            raise ValueError(f'TRAIN.EFFICIENCY.{name} must be True or False')
+    if eff.RC_KEEP_GPU:
+        if not (cfg.AUGMENT.APPLY_RANDOM_CONV
+                and cfg.AUGMENT.RANDCONV_FIRST
+                and cfg.AUGMENT.RANDCONV_MIX):
+            raise ValueError(
+                'TRAIN.EFFICIENCY.RC_KEEP_GPU requires APPLY_RANDOM_CONV, '
+                'RANDCONV_FIRST and RANDCONV_MIX')
+        if not (cfg.AUGMENT.DEEPAUGMENT.ENABLE
+                or (cfg.AUGMENT.ONLINE_TEXTURE
+                    and cfg.AUGMENT.ONLINE_TEXTURE_BEFORE_AUGMENT)):
+            raise ValueError(
+                'TRAIN.EFFICIENCY.RC_KEEP_GPU requires DeepAugment or '
+                'style-before augment as the downstream consumer')
+        if bool(getattr(cfg.AUGMENT.FOURIER_MIX, 'ENABLE', False)):
+            raise ValueError(
+                'TRAIN.EFFICIENCY.RC_KEEP_GPU cannot be stacked with FOURIER_MIX')
+        if cfg.DISTILL.ENABLE:
+            raise ValueError(
+                'TRAIN.EFFICIENCY.RC_KEEP_GPU cannot be stacked with DISTILL')
+        if not cfg.CUDA:
+            raise ValueError('TRAIN.EFFICIENCY.RC_KEEP_GPU requires CUDA')
+        if cfg.MODE != 'research':
+            raise ValueError(
+                'TRAIN.EFFICIENCY.RC_KEEP_GPU is only reviewed for MODE research')
+        if list(cfg.MODEL.HEAD.NAMES) != ['heatmap', 'geom_dir']:
+            raise ValueError(
+                'TRAIN.EFFICIENCY.RC_KEEP_GPU is only reviewed for '
+                "HEADS ['heatmap', 'geom_dir']")
+    if eff.REUSE_HEAD_TARGETS:
+        if cfg.MODE != 'research':
+            raise ValueError(
+                'TRAIN.EFFICIENCY.REUSE_HEAD_TARGETS requires MODE research')
+        if list(cfg.MODEL.HEAD.LOSS_HEADS) != ['heatmap', 'geom_dir']:
+            raise ValueError(
+                'TRAIN.EFFICIENCY.REUSE_HEAD_TARGETS is only for the '
+                'heatmap + geom_dir consumers')
+        if list(cfg.MODEL.HEAD.NAMES) != ['heatmap', 'geom_dir']:
+            raise ValueError(
+                'TRAIN.EFFICIENCY.REUSE_HEAD_TARGETS requires HEADS '
+                "['heatmap', 'geom_dir']")
 
     # TODO: There may be other useful checks to include
 

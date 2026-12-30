@@ -200,6 +200,14 @@ KEY_TAGS = {
     'midgeom/weight_entropy',
     'perf/ms_per_batch',
     'perf/epoch_seconds',
+    'perf/samples_per_s',
+    'perf/data_wait_ms',
+    'perf/data_wait_ratio',
+    'perf/timing_samples',
+    'perf/batch_ms_median',
+    'perf/batch_ms_p95',
+    'perf/peak_memory_mb',
+    'perf/peak_memory_reserved_mb',
 }
 SUMMARY_RE = re.compile(
     rf'Epoch\s+(\d+)/\d+\s+train summary.*?hmap\s+({NUM})(?:.*?seg\s+({NUM}))?')

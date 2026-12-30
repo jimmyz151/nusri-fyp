@@ -210,10 +210,30 @@ def do_train(epoch, cfg, model, data_loader, optimizer, log_dir=None,
     dense_raycast_ms = 0.0
     dense_timing_batches = 0
     # Loop through dataloader
-    end = time.time()
-    for idx, (images, targets) in enumerate(data_loader):
-        start = time.time()
-        data_time.update((start - end)*1000)
+    timing = bool(getattr(getattr(cfg.TRAIN, 'EFFICIENCY', None), 'TIMING', False))
+    wait_samples = []
+    batch_samples = []
+    progress_ms = 0.0
+    train_events = None
+    if timing and device.type == 'cuda':
+        train_events = {
+            'step_start': torch.cuda.Event(enable_timing=True),
+            'forward_end': torch.cuda.Event(enable_timing=True),
+            'backward_end': torch.cuda.Event(enable_timing=True),
+            'optim_end': torch.cuda.Event(enable_timing=True),
+        }
+    end = time.perf_counter() if timing else time.time()
+    data_iter = iter(data_loader) if timing else data_loader
+    for idx, (images, targets) in enumerate(data_iter):
+        if timing:
+            start = time.perf_counter()
+            # 真正等待取批的时间：不含上一批进度输出。
+            wait_ms = (start - end) * 1000.0
+            data_time.update(wait_ms)
+            wait_samples.append(wait_ms)
+        else:
+            start = time.time()
+            data_time.update((start - end)*1000)
         if 'dense_label_ms' in targets:
             dense_label_ms += float(targets['dense_label_ms'].float().sum().item())
             dense_raycast_ms += float(targets.get(
@@ -262,6 +282,8 @@ def do_train(epoch, cfg, model, data_loader, optimizer, log_dir=None,
             kd_target = teacher(teacher_image, device=device)
 
         # Enable mixed-precision learning is scaler is provided
+        if train_events is not None:
+            train_events['step_start'].record()
         with autocast('cuda', enabled=amp_enabled, dtype=amp_dtype):
             if kd_target is not None:
                 targets = dict(targets, teacher_heatmap=kd_target)
@@ -269,6 +291,8 @@ def do_train(epoch, cfg, model, data_loader, optimizer, log_dir=None,
                                      is_train=True,
                                      gpu=device,
                                      **targets)
+        if train_events is not None:
+            train_events['forward_end'].record()
 
         # Consistency gradient diagnostics: once early and once late, on the
         # last shared backbone block, before the normal backward consumes the graph.
@@ -339,6 +363,8 @@ def do_train(epoch, cfg, model, data_loader, optimizer, log_dir=None,
         norm = clip_grad_norm_(model.parameters(), limit or float('inf'),
                                error_if_nonfinite=scaler is None)
         grad_norms.append(norm.detach())
+        if train_events is not None:
+            train_events['backward_end'].record()
         if scaler is not None:
             scaler.step(optimizer)
 
@@ -346,6 +372,8 @@ def do_train(epoch, cfg, model, data_loader, optimizer, log_dir=None,
             scaler.update()
         else:
             optimizer.step()
+        if train_events is not None:
+            train_events['optim_end'].record()
 
         # Record losses
         for k, v in loss_items.items():
@@ -358,15 +386,25 @@ def do_train(epoch, cfg, model, data_loader, optimizer, log_dir=None,
 
         # Full step, including the wait for this batch. Elapsed time and ETA
         # on the progress line are this average, so it has to match the clock.
-        batch_time.update((time.time() - end)*1000)
-        end = time.time()
+        if timing:
+            batch_ms = (time.perf_counter() - end) * 1000.0
+            batch_time.update(batch_ms)
+            batch_samples.append(batch_ms)
+        else:
+            batch_time.update((time.time() - end)*1000)
+        end = time.perf_counter() if timing else time.time()
 
         # Report progress to console
         if rank == 0:
+            prog_t0 = time.perf_counter() if timing else None
             if cfg.VERBOSE:
                 progress.display(idx+1)
             if idx+1 == len(data_loader):
                 progress.display_summary()
+            if timing:
+                progress_ms += (time.perf_counter() - prog_t0) * 1000.0
+                # 下一批等待从进度输出结束后开始，避免把显示时间算进取批。
+                end = time.perf_counter()
 
     if not grad_norms:
         raise ValueError('Empty training epoch. Check split and batch size.')
@@ -410,6 +448,51 @@ def do_train(epoch, cfg, model, data_loader, optimizer, log_dir=None,
         except Exception:  # noqa: BLE001 - memory monitoring only
             pass
     stats.update(consistency_grads)
+    if timing:
+        def _pct(values, q):
+            if not values:
+                return float('nan')
+            ordered = sorted(values)
+            idx_q = min(len(ordered) - 1, max(0, int(round((len(ordered) - 1) * q))))
+            return float(ordered[idx_q])
+        n_batch = max(1, len(batch_samples))
+        samples = float(cfg.TRAIN.IMAGES_PER_GPU) * len(batch_samples)
+        wall_s = sum(batch_samples) / 1000.0
+        stats['timing_samples'] = float(len(batch_samples))
+        stats['samples_per_s'] = samples / wall_s if wall_s > 0 else 0.0
+        stats['data_wait_ms'] = float(sum(wait_samples) / max(1, len(wait_samples)))
+        stats['data_wait_ratio'] = (
+            float(sum(wait_samples) / max(1e-9, sum(batch_samples))))
+        stats['batch_ms_median'] = _pct(batch_samples, 0.50)
+        stats['batch_ms_p95'] = _pct(batch_samples, 0.95)
+        stats['progress_ms'] = float(progress_ms)
+        if train_events is not None:
+            try:
+                torch.cuda.synchronize(device)
+                stats['forward_ms'] = float(
+                    train_events['step_start'].elapsed_time(
+                        train_events['forward_end']))
+                stats['backward_ms'] = float(
+                    train_events['forward_end'].elapsed_time(
+                        train_events['backward_end']))
+                stats['optim_ms'] = float(
+                    train_events['backward_end'].elapsed_time(
+                        train_events['optim_end']))
+            except Exception:  # noqa: BLE001 - timing only
+                pass
+        pipe = getattr(data_loader, 'pipeline', None)
+        if pipe is not None and getattr(pipe, 'timing_enabled', False):
+            for key, value in getattr(pipe, '_iter_timing_ms', {}).items():
+                stats[f'pipe_{key}'] = float(value)
+            for key, value in getattr(pipe, '_aug_timing_ms', {}).items():
+                stats[f'aug_{key}'] = float(value)
+        logger.info(
+            'Timing: samples/s %.2f, wait %.1f ms (%.1f%%), median %.1f ms, '
+            'P95 %.1f ms, n=%d, progress %.1f ms',
+            stats['samples_per_s'], stats['data_wait_ms'],
+            100.0 * stats['data_wait_ratio'], stats['batch_ms_median'],
+            stats['batch_ms_p95'], int(stats['timing_samples']),
+            stats['progress_ms'])
     logger.info('Gradient norm mean %.4g, clip limit %g, clipped %.2f%%',
                 stats['grad_norm'], limit, 100 * stats['clip_fraction'])
     cons_keys = [k for k in stats if k.startswith('cons')

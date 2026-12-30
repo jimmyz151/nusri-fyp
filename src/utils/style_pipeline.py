@@ -13,6 +13,7 @@
 
 import multiprocessing as mp
 import random
+import time
 from collections import deque
 from contextlib import nullcontext
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
@@ -123,6 +124,19 @@ class StyleBeforeAugment:
         self.capture_teacher = bool(
             getattr(cfg, 'DISTILL', None) is not None
             and cfg.DISTILL.ENABLE and float(cfg.DISTILL.LAMBDA) > 0.0)
+        eff = getattr(cfg.TRAIN, 'EFFICIENCY', None)
+        self.timing_enabled = bool(
+            eff is not None and getattr(eff, 'TIMING', False))
+        self.rc_keep_gpu = bool(
+            eff is not None and getattr(eff, 'RC_KEEP_GPU', False))
+        self._timing_events = None
+        self._aug_timing_ms = {}
+        self._aug_timing_ran = set()
+        self._iter_timing_ms = {}
+        self.copy_counts = {
+            'h2d': 0, 'd2h': 0, 'h2d_bytes': 0, 'd2h_bytes': 0,
+            'stream_sync': 0,
+        }
 
         if device is None:
             device = style_augmentor.device if style_augmentor is not None \
@@ -139,6 +153,13 @@ class StyleBeforeAugment:
             initializer=_init_worker,
             initargs=(cfg,),
         )
+        if self.timing_enabled and self.device.type == 'cuda':
+            self._timing_events = {
+                name: torch.cuda.Event(enable_timing=True)
+                for name in (
+                    'rc_start', 'rc_end', 'cae_start', 'cae_end',
+                    'style_start', 'style_end', 'copy_start', 'copy_end')
+            }
         # 单线程负责一次（至多一个）batch 的 GPU 增强 + 提交像素增强，形成预取流水线。
         self.prepare_pool = ThreadPoolExecutor(
             max_workers=1, thread_name_prefix='style-prefetch')
@@ -257,6 +278,53 @@ class StyleBeforeAugment:
             images, seeds, prob=self.randconv_prob,
             zero_moment=bool(getattr(self, 'randconv_zero_moment', False)))
 
+    def _count_copy(self, tensor, direction):
+        nbytes = int(tensor.numel() * tensor.element_size())
+        if direction == 'h2d':
+            self.copy_counts['h2d'] += 1
+            self.copy_counts['h2d_bytes'] += nbytes
+        else:
+            self.copy_counts['d2h'] += 1
+            self.copy_counts['d2h_bytes'] += nbytes
+
+    def _record_aug(self, name):
+        if self._timing_events is not None:
+            self._timing_events[name].record(self.stream)
+            self._aug_timing_ran.add(name)
+
+    def _collect_aug_timing(self):
+        if self._timing_events is None:
+            return
+        ev = self._timing_events
+        out = {}
+        pairs = (
+            ('rc_ms', 'rc_start', 'rc_end'),
+            ('cae_ms', 'cae_start', 'cae_end'),
+            ('style_ms', 'style_start', 'style_end'),
+            ('copy_ms', 'copy_start', 'copy_end'),
+        )
+        for key, start, end in pairs:
+            if start not in self._aug_timing_ran or end not in self._aug_timing_ran:
+                continue
+            try:
+                if ev[end].query():
+                    out[key] = float(ev[start].elapsed_time(ev[end]))
+            except Exception:
+                continue
+        self._aug_timing_ms = out
+        self._aug_timing_ran = set()
+
+    def _use_rc_keep_gpu(self, use_style, use_deepaug):
+        return bool(
+            self.rc_keep_gpu
+            and self.device.type == 'cuda'
+            and self.randconv_first
+            and self.randconv_mix
+            and not self.fourier_mix
+            and not self.capture_teacher
+            and (self.deepaugment is not None or self.style_augmentor is not None)
+            and (use_style or use_deepaug))
+
     @torch.no_grad()
     def _augment_to_uint8(self, images, style_mask, deepaug_mask,
                           batch_idx=0, rc_mix_after=False):
@@ -266,13 +334,18 @@ class StyleBeforeAugment:
             else nullcontext()
         with ctx:
             x = images.to(self.device, non_blocking=True).float().div_(255.0)
+            self._count_copy(images, 'h2d')
             # 逐样本门控：只对 mask 选中的样本做 GPU 增强，其余保留原图
             if deepaug_mask is not None and bool(deepaug_mask.any()):
+                self._record_aug('cae_start')
                 idx = deepaug_mask.nonzero(as_tuple=False).squeeze(1).to(self.device)
                 x[idx] = self.deepaugment(x[idx], normalized=False)
+                self._record_aug('cae_end')
             if style_mask is not None and bool(style_mask.any()):
+                self._record_aug('style_start')
                 idx = style_mask.nonzero(as_tuple=False).squeeze(1).to(self.device)
                 x[idx] = self.style_augmentor(x[idx], normalized=False)
+                self._record_aug('style_end')
             # 风格化之后、量化之前：当前这段就是 [0, 1]，不做白化。
             if rc_mix_after:
                 x = self._rc_mix(x, batch_idx)
@@ -281,9 +354,14 @@ class StyleBeforeAugment:
             pinned = torch.empty(
                 styled.shape, dtype=torch.uint8,
                 pin_memory=(self.device.type == 'cuda'))
+            self._record_aug('copy_start')
             pinned.copy_(styled, non_blocking=True)
+            self._count_copy(styled, 'd2h')
+            self._record_aug('copy_end')
             if self.stream is not None:
                 self.stream.synchronize()
+                self.copy_counts['stream_sync'] += 1
+            self._collect_aug_timing()
         return pinned
 
     def _apply_fourier_mix(self, images, batch_idx):
@@ -318,14 +396,19 @@ class StyleBeforeAugment:
                 else nullcontext()
             with ctx:
                 x = images.to(self.device, non_blocking=True).float()
+                self._count_copy(images, 'h2d')
+                self._record_aug('rc_start')
                 mixed = self._rc_mix(x, batch_idx)
                 out = mixed.clamp(0.0, 255.0).round().to(torch.uint8)
+                self._record_aug('rc_end')
                 pinned = torch.empty(
                     out.shape, dtype=torch.uint8,
                     pin_memory=(self.device.type == 'cuda'))
                 pinned.copy_(out, non_blocking=True)
+                self._count_copy(out, 'd2h')
                 if self.stream is not None:
                     self.stream.synchronize()
+                    self.copy_counts['stream_sync'] += 1
             return pinned
         # Same RandomConv op, seeded per image, on the original uint8 frame.
         array = images.detach().cpu().numpy()
@@ -339,6 +422,44 @@ class StyleBeforeAugment:
             out[i] = np.ascontiguousarray(hwc.transpose(2, 0, 1))
         return torch.from_numpy(out)
 
+    @torch.no_grad()
+    def _rc_then_augment_to_uint8(self, images, style_mask, deepaug_mask,
+                                  batch_idx=0):
+        # RC_mix 后留在同一增强 stream 上，量化边界与旧路径相同，再进入 CAE/Style。
+        ctx = torch.cuda.stream(self.stream) if self.stream is not None \
+            else nullcontext()
+        with ctx:
+            x = images.to(self.device, non_blocking=True).float()
+            self._count_copy(images, 'h2d')
+            self._record_aug('rc_start')
+            mixed = self._rc_mix(x, batch_idx)
+            rc_u8 = mixed.clamp(0.0, 255.0).round().to(torch.uint8)
+            self._record_aug('rc_end')
+            x = rc_u8.float().div_(255.0)
+            if deepaug_mask is not None and bool(deepaug_mask.any()):
+                self._record_aug('cae_start')
+                idx = deepaug_mask.nonzero(as_tuple=False).squeeze(1).to(self.device)
+                x[idx] = self.deepaugment(x[idx], normalized=False)
+                self._record_aug('cae_end')
+            if style_mask is not None and bool(style_mask.any()):
+                self._record_aug('style_start')
+                idx = style_mask.nonzero(as_tuple=False).squeeze(1).to(self.device)
+                x[idx] = self.style_augmentor(x[idx], normalized=False)
+                self._record_aug('style_end')
+            styled = x.clamp(0.0, 1.0).mul(255.0).round().to(torch.uint8)
+            pinned = torch.empty(
+                styled.shape, dtype=torch.uint8,
+                pin_memory=(self.device.type == 'cuda'))
+            self._record_aug('copy_start')
+            pinned.copy_(styled, non_blocking=True)
+            self._count_copy(styled, 'd2h')
+            self._record_aug('copy_end')
+            if self.stream is not None:
+                self.stream.synchronize()
+                self.copy_counts['stream_sync'] += 1
+            self._collect_aug_timing()
+        return pinned
+
     def _prepare(self, images, targets, style_mask, deepaug_mask):
         if images.dtype != torch.uint8 or images.ndim != 4:
             raise ValueError('Style-first training requires uint8 BCHW images from the loader')
@@ -351,16 +472,20 @@ class StyleBeforeAugment:
         teacher_image = images.clone().contiguous() if self.capture_teacher else None
         if self.fourier_mix:
             images = self._apply_fourier_mix(images, batch_idx)
-        if self.randconv_first:
-            images = self._apply_randconv(images, batch_idx)
 
         use_style = style_mask is not None and bool(style_mask.any())
         use_deepaug = deepaug_mask is not None and bool(deepaug_mask.any())
         # R0：整批都进 [0, 1]，包括这一批没抽中风格化的图。
         rc_mix_after = self.randconv_mix and not self.randconv_first
-        source = self._augment_to_uint8(
-            images, style_mask, deepaug_mask, batch_idx, rc_mix_after) \
-            if (use_style or use_deepaug or rc_mix_after) else images
+        if self._use_rc_keep_gpu(use_style, use_deepaug):
+            source = self._rc_then_augment_to_uint8(
+                images, style_mask, deepaug_mask, batch_idx)
+        else:
+            if self.randconv_first:
+                images = self._apply_randconv(images, batch_idx)
+            source = self._augment_to_uint8(
+                images, style_mask, deepaug_mask, batch_idx, rc_mix_after) \
+                if (use_style or use_deepaug or rc_mix_after) else images
 
         array = source.numpy()  # CHW uint8；worker 内再转 HWC
         height, width = array.shape[2:4]
@@ -428,7 +553,9 @@ class StyleBeforeAugment:
             self._prepare, images, targets, style_mask, deepaug_mask)
 
     def _collect(self, futures, targets, teacher_image=None):
+        t_wait0 = time.perf_counter() if self.timing_enabled else None
         results = [future.result() for future in futures]
+        t_wait1 = time.perf_counter() if self.timing_enabled else None
         self._accumulate_stats(results)
         targets = dict(targets)
         targets.pop('surface_map', None)
@@ -443,6 +570,10 @@ class StyleBeforeAugment:
                              pin_memory=torch.cuda.is_available())
         for i, (image, _, _) in enumerate(results):
             images[i].copy_(image)
+        if self.timing_enabled:
+            t_copy1 = time.perf_counter()
+            self._iter_timing_ms['pixel_wait_ms'] = (t_wait1 - t_wait0) * 1000.0
+            self._iter_timing_ms['collect_copy_ms'] = (t_copy1 - t_wait1) * 1000.0
         return images, targets
 
     def wrap(self, loader):
@@ -455,17 +586,29 @@ class StyleBeforeAugment:
 
         # 先填满预取队列。_prepare 由单线程按提交顺序执行，因此 batch 顺序、
         # 门控 RNG 与逐图种子的消费顺序都与 prefetch=1 时完全一致。
+        def _next_raw():
+            t0 = time.perf_counter() if self.timing_enabled else None
+            item = next(iterator)
+            if self.timing_enabled:
+                self._iter_timing_ms['next_ms'] = (
+                    time.perf_counter() - t0) * 1000.0
+            return item
+
         for _ in range(self.prefetch):
             try:
-                images, targets = next(iterator)
+                images, targets = _next_raw()
             except StopIteration:
                 break
             pending.append(self._submit(images, targets))
 
         while pending:
+            t_prep0 = time.perf_counter() if self.timing_enabled else None
             futures, job_targets, teacher_image = pending.popleft().result()
+            if self.timing_enabled:
+                self._iter_timing_ms['prepare_wait_ms'] = (
+                    time.perf_counter() - t_prep0) * 1000.0
             try:
-                images, targets = next(iterator)
+                images, targets = _next_raw()
             except StopIteration:
                 pass
             else:

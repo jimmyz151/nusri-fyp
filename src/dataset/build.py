@@ -19,6 +19,10 @@ from .target_generators import (
     PairDirectionGenerator, DenseTargetGenerator)
 from utils.utils        import load_tango_3d_keypoints
 
+# Optional path only. Default False keeps historical worker init unchanged.
+_LIMIT_WORKER_THREADS = False
+
+
 def _seed_worker(worker_id):
     """ Set seeds for dataloader workers. For more information, see below
 
@@ -27,6 +31,9 @@ def _seed_worker(worker_id):
     worker_seed = torch.initial_seed() % 2**32
     np.random.seed(worker_seed)
     random.seed(worker_seed)
+    if _LIMIT_WORKER_THREADS:
+        import cv2
+        cv2.setNumThreads(1)
 
 def build_dataset(cfg, split='train', load_labels=True):
 
@@ -123,6 +130,12 @@ def get_dataloader(cfg, split='train', distributed=False, load_labels=True):
     dataset = build_dataset(cfg,
                             split=split,
                             load_labels=load_labels)
+
+    global _LIMIT_WORKER_THREADS
+    _LIMIT_WORKER_THREADS = bool(
+        split == 'train'
+        and getattr(getattr(cfg.TRAIN, 'EFFICIENCY', None),
+                    'LIMIT_WORKER_THREADS', False))
 
     if split=='train' and distributed:
         train_sampler = torch.utils.data.distributed.DistributedSampler(
