@@ -321,6 +321,12 @@ _C.MIDDLE_SUPERVISION.STRUCTURAL_DIRECTION = False         # MiDGeom-Structural:
                                                             # path decodes parameter-free local self-similarity R(Z);
                                                             # only research + ENABLE True + multi_layer_projection +
                                                             # BLOCK_INDICES [0..11] + camera + gaussian_target
+_C.MIDDLE_SUPERVISION.BODY_ROTATION = False                 # MiDGeom-BodyRotation: train-only camera-frame target
+                                                            # R @ C @ u_i, C = +90 deg about object +Z; default False
+                                                            # keeps H camera directions bit-identical
+_C.MIDDLE_SUPERVISION.COARSE_AUX = False                    # MiDGeom-CoarseAux: train-only energy-matched sigma=4
+                                                            # heatmap for geom_dir; main head and DARK stay sigma=2.
+                                                            # Default False keeps the H path bit-identical
 _C.MIDDLE_SUPERVISION.DIRECTION_LOSS = 'gaussian_target'    # 'gaussian_target' = ||V - G*d||^2 (A/B/D/E);
                                                             # 'spatially_weighted' = G^2 ||V - d||^2 (C/E);
                                                             # 'gaussian_target_global' = H gaussian_target + 0.2 *
@@ -1283,6 +1289,10 @@ def update_config(cfg, args):
     if not isinstance(getattr(ms, 'STRUCTURAL_DIRECTION', False), bool):
         raise ValueError(
             'MIDDLE_SUPERVISION.STRUCTURAL_DIRECTION must be boolean')
+    if not isinstance(getattr(ms, 'BODY_ROTATION', False), bool):
+        raise ValueError('MIDDLE_SUPERVISION.BODY_ROTATION must be boolean')
+    if not isinstance(getattr(ms, 'COARSE_AUX', False), bool):
+        raise ValueError('MIDDLE_SUPERVISION.COARSE_AUX must be boolean')
     raw_indices = ms.BLOCK_INDICES
     if (not isinstance(raw_indices, (list, tuple))
             or any(isinstance(i, bool) or not isinstance(i, int) for i in raw_indices)
@@ -1725,6 +1735,118 @@ def update_config(cfg, args):
         if ms.GRAD_PROJECTION:
             raise ValueError(
                 'MIDDLE_SUPERVISION.GRAD_PROJECTION requires MIDDLE_SUPERVISION.ENABLE True')
+
+    if bool(getattr(ms, 'BODY_ROTATION', False)):
+        # MiDGeom-BodyRotation: only the original H recipe may replace the
+        # camera-frame radial with R @ C @ u_i.  Dual-open with COARSE_AUX
+        # is rejected.
+        if cfg.MODE != 'research':
+            raise ValueError(
+                'MIDDLE_SUPERVISION.BODY_ROTATION requires MODE research')
+        if not ms.ENABLE:
+            raise ValueError(
+                'MIDDLE_SUPERVISION.BODY_ROTATION requires '
+                'MIDDLE_SUPERVISION.ENABLE True')
+        if str(ms.MODE) != 'multi_layer_projection':
+            raise ValueError(
+                'MIDDLE_SUPERVISION.BODY_ROTATION requires MODE '
+                "'multi_layer_projection'")
+        if list(ms.BLOCK_INDICES) != list(range(12)):
+            raise ValueError(
+                'MIDDLE_SUPERVISION.BODY_ROTATION requires '
+                'BLOCK_INDICES [0..11] (MiDGeom-H layout)')
+        if str(ms.DIRECTION_FRAME) != 'camera':
+            raise ValueError(
+                'MIDDLE_SUPERVISION.BODY_ROTATION requires '
+                "DIRECTION_FRAME 'camera'")
+        if str(ms.DIRECTION_LOSS) != 'gaussian_target':
+            raise ValueError(
+                'MIDDLE_SUPERVISION.BODY_ROTATION requires '
+                "DIRECTION_LOSS 'gaussian_target'")
+        if bool(ms.GRAD_PROJECTION):
+            raise ValueError(
+                'MIDDLE_SUPERVISION.BODY_ROTATION cannot be stacked '
+                'with GRAD_PROJECTION')
+        if bool(getattr(ms, 'COARSE_AUX', False)):
+            raise ValueError(
+                'MIDDLE_SUPERVISION.BODY_ROTATION cannot be stacked '
+                'with MIDDLE_SUPERVISION.COARSE_AUX')
+        if (cfg.MODEL.HEAD.NAMES != ['heatmap', 'geom_dir']
+                or cfg.MODEL.HEAD.LOSS_HEADS != ['heatmap', 'geom_dir']):
+            raise ValueError(
+                'BODY_ROTATION expects MAIN/aux heads '
+                "['heatmap', 'geom_dir']")
+        if [float(v) for v in cfg.MODEL.HEAD.LOSS_FACTORS] != [1.0, 0.1]:
+            raise ValueError(
+                'BODY_ROTATION expects LOSS_FACTORS [1.0, 0.1]')
+        if [int(v) for v in cfg.MODEL.HEAD.LOSS_NUMS] != [1, 1]:
+            raise ValueError('BODY_ROTATION expects LOSS_NUMS [1, 1]')
+        if (float(cfg.DATASET.SIGMA) != 2.0
+                or not cfg.DATASET.UDP
+                or cfg.DATASET.ROI.REFLECT_KEYPOINTS):
+            raise ValueError(
+                'BODY_ROTATION keeps SIGMA 2, UDP and '
+                'REFLECT_KEYPOINTS False')
+
+    if bool(getattr(ms, 'COARSE_AUX', False)):
+        # MiDGeom-CoarseAux: only the original H recipe may replace the
+        # geom_dir position/direction support with an energy-matched sigma=4
+        # map.  Main heatmap, DARK and inference stay sigma=2.
+        if cfg.MODE != 'research':
+            raise ValueError(
+                'MIDDLE_SUPERVISION.COARSE_AUX requires MODE research')
+        if not ms.ENABLE:
+            raise ValueError(
+                'MIDDLE_SUPERVISION.COARSE_AUX requires '
+                'MIDDLE_SUPERVISION.ENABLE True')
+        if str(ms.MODE) != 'multi_layer_projection':
+            raise ValueError(
+                'MIDDLE_SUPERVISION.COARSE_AUX requires MODE '
+                "'multi_layer_projection'")
+        if list(ms.BLOCK_INDICES) != list(range(12)):
+            raise ValueError(
+                'MIDDLE_SUPERVISION.COARSE_AUX requires '
+                'BLOCK_INDICES [0..11] (MiDGeom-H layout)')
+        if str(ms.DIRECTION_FRAME) != 'camera':
+            raise ValueError(
+                'MIDDLE_SUPERVISION.COARSE_AUX requires '
+                "DIRECTION_FRAME 'camera'")
+        if str(ms.DIRECTION_LOSS) != 'gaussian_target':
+            raise ValueError(
+                'MIDDLE_SUPERVISION.COARSE_AUX requires '
+                "DIRECTION_LOSS 'gaussian_target'")
+        if bool(ms.GRAD_PROJECTION):
+            raise ValueError(
+                'MIDDLE_SUPERVISION.COARSE_AUX cannot be stacked '
+                'with GRAD_PROJECTION')
+        if bool(getattr(ms, 'BODY_ROTATION', False)):
+            raise ValueError(
+                'MIDDLE_SUPERVISION.COARSE_AUX cannot be stacked '
+                'with MIDDLE_SUPERVISION.BODY_ROTATION')
+        if (cfg.MODEL.HEAD.NAMES != ['heatmap', 'geom_dir']
+                or cfg.MODEL.HEAD.LOSS_HEADS != ['heatmap', 'geom_dir']):
+            raise ValueError(
+                'COARSE_AUX expects MAIN/aux heads '
+                "['heatmap', 'geom_dir']")
+        if [float(v) for v in cfg.MODEL.HEAD.LOSS_FACTORS] != [1.0, 0.1]:
+            raise ValueError(
+                'COARSE_AUX expects LOSS_FACTORS [1.0, 0.1]')
+        if [int(v) for v in cfg.MODEL.HEAD.LOSS_NUMS] != [1, 1]:
+            raise ValueError('COARSE_AUX expects LOSS_NUMS [1, 1]')
+        if (float(cfg.DATASET.SIGMA) != 2.0
+                or not cfg.DATASET.UDP
+                or cfg.DATASET.ROI.REFLECT_KEYPOINTS):
+            raise ValueError(
+                'COARSE_AUX keeps SIGMA 2, UDP and '
+                'REFLECT_KEYPOINTS False')
+        if (cfg.TRAIN.EFFICIENCY.TIMING
+                or cfg.TRAIN.EFFICIENCY.LIMIT_WORKER_THREADS
+                or cfg.TRAIN.EFFICIENCY.RC_KEEP_GPU
+                or cfg.TRAIN.EFFICIENCY.REUSE_HEAD_TARGETS):
+            raise ValueError(
+                'COARSE_AUX keeps TRAIN.EFFICIENCY TIMING, '
+                'LIMIT_WORKER_THREADS, RC_KEEP_GPU and '
+                'REUSE_HEAD_TARGETS False')
 
     if bool(getattr(cfg.MODEL.HEAD, 'R_DIRECTION_ENABLE', False)):
         if ('pair_direction' not in cfg.MODEL.HEAD.NAMES
@@ -2723,6 +2845,10 @@ def update_config(cfg, args):
             raise ValueError(
                 'TRAIN.EFFICIENCY.REUSE_HEAD_TARGETS requires HEADS '
                 "['heatmap', 'geom_dir']")
+        if bool(getattr(cfg.MIDDLE_SUPERVISION, 'COARSE_AUX', False)):
+            raise ValueError(
+                'TRAIN.EFFICIENCY.REUSE_HEAD_TARGETS cannot be stacked '
+                'with MIDDLE_SUPERVISION.COARSE_AUX')
 
     # TODO: There may be other useful checks to include
 

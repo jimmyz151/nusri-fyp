@@ -58,9 +58,15 @@ def build_dataset(cfg, split='train', load_labels=True):
                         'geom_dir supervision requires MIDDLE_SUPERVISION.ENABLE True')
                 if direction_generator is None:
                     keypoints_3d = load_tango_3d_keypoints(cfg.DATASET.KEYPOINTS)
+                    # BodyRotation 只在训练 split 改方向标签；验证/测试保持 H。
+                    body_rotation = bool(
+                        split == 'train'
+                        and getattr(cfg.MIDDLE_SUPERVISION, 'BODY_ROTATION',
+                                    False))
                     direction_generator = DirectionGenerator(
                         keypoints_3d,
-                        frame=str(cfg.MIDDLE_SUPERVISION.DIRECTION_FRAME))
+                        frame=str(cfg.MIDDLE_SUPERVISION.DIRECTION_FRAME),
+                        body_rotation=body_rotation)
                 g = direction_generator
             else:
                 raise ValueError(

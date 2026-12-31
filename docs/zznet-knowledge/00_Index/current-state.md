@@ -1,14 +1,14 @@
 ---
 id: KB-00-003
-title: 当前状态与待决策事项（2026-12-30）
+title: 当前状态与待决策事项（2026-12-31）
 category: 00_Index
 type: note
 status: active
 language: zh
 created: 2026-12-18
-updated: 2026-12-30
+updated: 2026-12-31
 audience: [human, agent]
-tags: [status, zznet_v1.1, D2-B, zznet_v2.2, MiDGeom-H, fail30, E_q, evidence-boundary, training-efficiency]
+tags: [status, zznet_v1.1, D2-B, zznet_v2.2, MiDGeom-H, BodyRotation, CoarseAux, fail30, E_q, evidence-boundary, training-efficiency]
 sources:
   - docs/zznet-knowledge/10_Archive/review-zznet-S_261218.md
   - README.md
@@ -78,6 +78,12 @@ sources:
   - results/tables/baseline_s/zznet-S_baseline_v2_midgeom_zero_moment_261229_seed2025/
   - experiments/baseline_s/zznet-S_baseline_v2_midgeom_cad_partial_261229_seed2025/metrics.csv
   - results/tables/baseline_s/zznet-S_baseline_v2_midgeom_cad_partial_261229_seed2025/
+  - experiments/baseline_s/zznet-S_baseline_v2.2_midgeom_body_rotation_261230_seed2025/metrics.csv
+  - results/tables/baseline_s/zznet-S_baseline_v2.2_midgeom_body_rotation_261230_seed2025/
+  - results/diagnostics/midgeom_body_rotation_verify_261230/summary.json
+  - experiments/baseline_s/zznet-S_baseline_v2.2_midgeom_coarse_aux_261230_seed2025/metrics.csv
+  - results/tables/baseline_s/zznet-S_baseline_v2.2_midgeom_coarse_aux_261230_seed2025/
+  - results/diagnostics/midgeom_coarse_aux_verify_261230/summary.json
 related:
   - 00_Index/project-overview.md
   - 05_Experiments/baseline-s.md
@@ -86,7 +92,7 @@ related:
 evidence_level: primary
 ---
 
-# 当前状态与待决策事项（2026-12-30）
+# 当前状态与待决策事项（2026-12-31）
 
 > 本页是知识库的现行状态记录，由 `independent-reviewer` 在每次训练/测试/评估结束后在同一轮刷新。判定以本页与磁盘 `experiments/<EXP>/metrics.csv` 为准；与原始记录冲突时以磁盘记录为准并同步更新本页。
 
@@ -118,6 +124,7 @@ evidence_level: primary
 24. **2026-12-30 用户确认 MiDGeom-H 为 `zznet_v2.2` 基线**：后续方法臂以 H 三 seed 为直接对照。工作树清理后，已测探索臂的实现代码退出当前树，实验记录、metrics 与知识库结论保留。
 25. **2026-12-30 训练效率诊断已入库**：12-29 两路约 16 h 几乎全部耗在变慢的 train step；无数据复验 20/20 通过图像路径，双头标签复用因原路径反向不确定保持关闭。计时对照与效率候选训练中断，三域数字 `missing`。详见 `04_Diagnostics/training-efficiency.md`。
 26. **2026-12-30 MiDGeom-ZeroMoment / MiDGeom-CADPartial seed 2025 探索完成**：ZeroMoment 直接对照 MiDGeom-H seed 2025。LB `E_q*` 2.855011° / `E_t*` 0.01692 / `E_pose*` 0.06675 / fail30 62 (0.9199%)；SL 3.388987° / 0.01884 / 0.07799 / 24 (0.8599%)；SY 0.618534° / 0.00400 / 0.01480 / 6 (0.0500%)，三域 reject 0。相对 H 两真实域 `E_q*`/`E_t*`/`E_pose*`/fail30 均退化（LB +0.115462°、SL +0.127964°；逐帧配对 fail30 LB 救回 14 / 新增 26 / 持续 36，SL 6 / 11 / 13，SY 1 / 2 / 4），状态 `negative`。CADPartial 直接 parent 为 MiDGeom-CADFeedback seed 2025。LB 2.883903° / 0.01552 / 0.06586 / 54 (0.8012%)；SL 3.407791° / 0.01865 / 0.07813 / 26 (0.9316%)；SY 0.614831° / 0.00394 / 0.01467 / 4 (0.0334%)，三域 reject 0。相对 parent：LB 全指标改善（`E_q*` −0.016843°、fail30 61→54，救回 20 / 新增 13 / 持续 41），SL 多数退化（`E_q*` +0.294234°、`E_pose*` 0.07315→0.07813、fail30 19→26，仅 `E_t*` 0.01881→0.01865 略低；救回 5 / 新增 12 / 持续 14），SY `E_q*` +0.003935° 且 fail30 5→4，状态 `mixed`。相对 H 两真实域 `E_q*`/`E_pose*`/fail30 均更高；相对 CADDecoupled LB/SL `E_q*` 更高。两臂 `cost.json`：ZeroMoment 推理 Params 22,725,003 / FLOPs 48,070,150,144 与 H 相同，latency 4.302 / 4.370 ms；CADPartial 推理 Params 22,780,740 / FLOPs 48,096,119,910 与 CADFeedback 相同，latency 5.570 / 7.767 ms（median / P95）；训练峰值显存均为 `missing`。单 seed，未做配对 bootstrap / 多 seed / 消融，不宣称显著、不锁定、不正式关闭；HIL 为开发域；当前方法线配方仍为 `zznet_v2`。
+27. **2026-12-31 MiDGeom-BodyRotation / MiDGeom-CoarseAux seed 2025 探索完成**：两臂直接对照均为 MiDGeom-H / `zznet_v2.2` seed 2025。BodyRotation：LB `E_q*` 2.817811° / `E_t*` 0.01643 / `E_pose*` 0.06561 / fail30 51 (0.7567%)；SL 3.748853° / 0.01848 / 0.08391 / 27 (0.9674%)；SY 0.617201° / 0.00405 / 0.01482 / 3 (0.0250%)，三域 reject 0。相对 H 两真实域 `E_q*`/`E_t*`/`E_pose*`/fail30 均退化（LB +0.078262°、SL +0.487830°；逐帧配对 fail30 LB 救回 16 / 新增 17 / 持续 34，SL 5 / 13 / 14，SY 2 / 0 / 3），SY 三项更高但 fail30 5→3，状态 `negative`。CoarseAux：LB 2.798608° / 0.01697 / 0.06581 / 49 (0.7270%)；SL 3.232716° / 0.01741 / 0.07383 / 23 (0.8241%)；SY 0.634746° / 0.00415 / 0.01523 / 4 (0.0334%)，三域 reject 0。相对 H：SL `E_q*` −0.028307° 且 `E_t*`/`E_pose*` 略低，但 fail30 19→23（救回 6 / 新增 10 / 持续 13）；LB `E_q*` +0.059059° 且 `E_t*`/`E_pose*` 更高，fail30 50→49（19 / 18 / 31）；SY 三项更高、fail30 5→4（1 / 0 / 4），状态 `mixed`。两臂 `cost.json`：推理 Params 22,725,003 / FLOPs 48,070,150,144 与 H 相同，训练 Params 23,927,991；latency BodyRotation 4.302 / 4.371 ms、CoarseAux 4.382 / 5.076 ms（median / P95）；训练峰值显存 `missing`。墙钟与 ms/batch 仅作效率记录，不作方法结果。单 seed，未做配对 bootstrap / 多 seed / 消融，不宣称显著、不锁定、不正式关闭；HIL 为开发域；当前方法线基线仍为 `zznet_v2.2`。
 
 ## 冻结基线（3-seed reproduction）
 
@@ -568,6 +575,24 @@ evidence_level: primary
 - 成本（CADPartial `cost.json`，synthetic 最后写入）：推理 Params 22,780,740 / FLOPs 48,096,119,910（与 CADFeedback 相同）；训练 Params 23,983,728（训练专用 1,202,988）；latency 5.570 ms median / 7.767 ms P95（batch 1，1500 frames）；推理 peak_mem 124.67 MB；parent CADFeedback 5.620 / 6.688 ms；训练峰值显存 `missing`。
 - 判读：seed 2025 单模型探索。ZeroMoment 相对直接对照 H 两真实域 `E_q*`/`E_t*`/`E_pose*`/fail30 均退化，状态 `negative`。CADPartial 相对直接 parent CADFeedback Lightbox 全指标改善、Sunlamp 多数退化（仅 `E_t*` 略低），状态 `mixed`。相对 README 第一阶段目标：两臂 LB 三项均未达线；SL 三项点估计达线但分别差于 H / CADFeedback；进阶目标两域均未达。未做配对 bootstrap / 多 seed / 消融，不能把差值单独归因于 RC_mix 零一阶矩或 `L_read` 梯度缩放。HIL 为开发域。当前方法线配方仍为 `zznet_v2`。
 
+## 2026-12-31 MiDGeom-BodyRotation / MiDGeom-CoarseAux（v2.2，seed 2025）
+
+配置：`configs/active/zznet-S-midgeom-body-rotation.yaml`（MiDGeom-BodyRotation：MiDGeom-H，仅训练期 `MIDDLE_SUPERVISION.BODY_ROTATION True`，方向目标由相机系径向 `d_i = R @ u_i` 改为 `d_i = R @ C @ u_i`，C 为绕物体 +Z 的固定 +90°；推理仍为 Backbone + 原热图头）与 `configs/active/zznet-S-midgeom-coarse-aux.yaml`（MiDGeom-CoarseAux：MiDGeom-H，仅训练期 `MIDDLE_SUPERVISION.COARSE_AUX True`，辅助 geom_dir 热图改为 energy-matched σ=4；主热图、DARK 解码与推理仍 σ=2）。两臂直接对照均为 MiDGeom-H / `zznet_v2.2` seed 2025。记录：`experiments/baseline_s/zznet-S_baseline_v2.2_midgeom_body_rotation_261230_seed2025/`、`experiments/baseline_s/zznet-S_baseline_v2.2_midgeom_coarse_aux_261230_seed2025/`。两者训练均 2026-12-30 16:00:35 启动；BodyRotation 2026-12-31 08:13:02 完成（GPU 0）、08:13–08:22 三域全量测试；CoarseAux 07:54:03 完成（GPU 1）、07:54–08:15 三域全量测试。均为 `model_final.pth.tar`，Protocol A + strict spnv3，reject 0。两臂 `experiments/<EXP>/config.yaml` 磁盘缺失，协议核对用训练/测试日志 `config.txt`。
+
+| 臂（seed 2025） | lightbox `E_q*` / `E_t*` / `E_pose*` / fail30 | sunlamp `E_q*` / `E_t*` / `E_pose*` / fail30 | synthetic `E_q*` / `E_t*` / `E_pose*` / fail30 |
+| --- | --- | --- | --- |
+| H（直接对照） | 2.739549° / 0.01530 / 0.06312 / 0.742% (50) | 3.261023° / 0.01791 / 0.07482 / 0.681% (19) | 0.596417° / 0.00393 / 0.01434 / 0.042% (5) |
+| **MiDGeom-BodyRotation** | **2.817811° / 0.01643 / 0.06561 / 0.7567% (51)** | **3.748853° / 0.01848 / 0.08391 / 0.9674% (27)** | **0.617201° / 0.00405 / 0.01482 / 0.0250% (3)** |
+| **MiDGeom-CoarseAux** | **2.798608° / 0.01697 / 0.06581 / 0.7270% (49)** | **3.232716° / 0.01741 / 0.07383 / 0.8241% (23)** | **0.634746° / 0.00415 / 0.01523 / 0.0334% (4)** |
+
+- 覆盖：三域 n=6740 / 2791 / 11994，reject 0。BodyRotation raw `E_q` 2.81883° / 3.74914° / 0.61720°；CoarseAux raw `E_q` 2.79951° / 3.23320° / 0.63475°。
+- BodyRotation 相对同 seed H：LB `E_q*` +0.078262°、SL +0.487830°、SY +0.020784°；两真实域 `E_t*`/`E_pose*` 更高（LB 0.01530→0.01643 / 0.06312→0.06561；SL 0.01791→0.01848 / 0.07482→0.08391）；fail30 LB 50→51、SL 19→27、SY 5→3。逐帧配对 fail30（同 filename，`heat_eR>30`）：LB 救回 16 / 新增 17 / 持续 34，SL 5 / 13 / 14，SY 2 / 0 / 3。
+- CoarseAux 相对同 seed H：LB `E_q*` +0.059059°、`E_t*` 0.01530→0.01697、`E_pose*` 0.06312→0.06581、fail30 50→49；SL `E_q*` −0.028307°、`E_t*` 0.01791→0.01741、`E_pose*` 0.07482→0.07383、fail30 19→23；SY `E_q*` +0.038329°、`E_t*` 0.00393→0.00415、`E_pose*` 0.01434→0.01523、fail30 5→4。逐帧配对 fail30（同 filename，`heat_eR>30`）：LB 救回 19 / 新增 18 / 持续 31，SL 6 / 10 / 13，SY 1 / 0 / 4。
+- 成本（BodyRotation `cost.json`，synthetic 最后写入）：推理 Params 22,725,003 / FLOPs 48,070,150,144（与 H 相同）；训练 Params 23,927,991（训练专用 1,202,988）；latency 4.302 ms median / 4.371 ms P95（batch 1，1500 frames）；推理 peak_mem 124.94 MB；H seed 2025 latency `missing`；训练峰值显存 `missing`。
+- 成本（CoarseAux `cost.json`，synthetic 最后写入）：推理 Params 22,725,003 / FLOPs 48,070,150,144（与 H 相同）；训练 Params 23,927,991（训练专用 1,202,988）；latency 4.382 ms median / 5.076 ms P95（batch 1，1500 frames）；推理 peak_mem 124.94 MB；H seed 2025 latency `missing`；训练峰值显存 `missing`。
+- 效率（非方法结果，来自 `train_rank0.log`）：BodyRotation 墙钟 16:00:35–08:13:02，30 epoch train summary 均值 1284.8 ms/batch；CoarseAux 墙钟 16:00:35–07:54:03，均值 1256.1 ms/batch。
+- 判读：seed 2025 单模型探索。BodyRotation 相对直接对照 H 两真实域 `E_q*`/`E_t*`/`E_pose*`/fail30 均退化，状态 `negative`。CoarseAux 相对 H 跨域与终点方向不一致（SL 三项点估计更好但 fail30 更多；LB 三项更高但 fail30 略少；SY 三项更高），状态 `mixed`。相对 README 第一阶段目标：BodyRotation LB `E_q*`/`E_pose*` 与 SL `E_q*` 未达线；CoarseAux LB `E_pose*` 未达线，SL 三项点估计达线但 fail30 差于 H；进阶目标两域均未达。未做配对 bootstrap / 多 seed / 消融，不能把差值单独归因于物体坐标系方向目标或辅助 σ=4 热图。HIL 为开发域。当前方法线基线仍为 `zznet_v2.2`。
+
 ## 关键风险与证据边界
 
 0. **`zznet_v2`（MidGeom-B）证据边界**：Lightbox 三 seed 均改善；Sunlamp 相对 v1.9 均值仅 −0.021°、逐 seed 方向不一致（+0.043/+0.034/−0.140°）、`E_pose*` 均值 0.07800 vs 0.07721 略高；synthetic 0.5969° vs v1.9 0.6069° 逐 seed 混合（−0.038/−0.005/+0.013）；未做 paired bootstrap / 5-seed 扩展；不宣称两域稳定共同改善。
@@ -586,6 +611,7 @@ evidence_level: primary
 0n. **MiDGeom-CrossMatch 边界**：仅 seed 2025。相对直接对照 H 三域 `E_q*`/`E_t*`/`E_pose*` 均更高，fail30 LB 50→63、SL 19→23、SY 5→5（LB 2.909660° vs 2.739549°、`E_pose*` 0.06843 vs 0.06312；SL 3.425466° vs 3.261023°、`E_pose*` 0.08085 vs 0.07482；SY 0.607445° vs 0.596417°、`E_pose*` 0.01459 vs 0.01434）；逐帧配对 fail30 LB 救回 14 / 新增 27 / 持续 36，SL 7 / 11 / 12，SY 1 / 1 / 4，少量救回被更多新增抵消。训练期 `match_kl` 0.521 仅说明跨视图检索目标可优化，不代表主任务定位改善。`cost.json` 测得 latency（synthetic 最后写入）；H seed 2025 latency `missing`，不能算相对 H 的时延增幅。训练峰值显存 `missing`。无配对 bootstrap / 多 seed / 消融，不能把差值单独归因于跨视图匹配损失或供体选择。HIL 为开发域。单 seed `negative`，不正式关闭。
 0o. **MiDGeom-RandConv25 / MiDGeom-RandConv75 边界**：仅 seed 2025。RandConv25 相对直接对照 H 两真实域 `E_q*`/`E_t*`/`E_pose*`/fail30 均更差（LB 2.933358° / 0.01909 / 0.07028 / 57 vs 2.739549° / 0.01530 / 0.06312 / 50；SL 3.665702° / 0.02012 / 0.08410 / 30 vs 3.261023° / 0.01791 / 0.07482 / 19），仅 SY `E_q*` 0.595282° vs 0.596417° 略低但 `E_t*`/`E_pose*` 更高。RandConv75 相对 H 仅 LB `E_q*` 2.728207° vs 2.739549° 略低且 fail30 50→47（救回 19 / 新增 16 / 持续 31），但 LB `E_t*`/`E_pose*` 略高；SL `E_q*` 3.347655° vs 3.261023°、`E_pose*` 0.07591 vs 0.07482、fail30 22 vs 19 更差（仅 `E_t*` 0.01749 vs 0.01791 略低）；SY `E_q*` 0.638672° vs 0.596417°、fail30 6 vs 5 更差。两臂 `cost.json` 均测得 latency（synthetic 最后写入）；H seed 2025 latency `missing`，不能算相对 H 的时延增幅。训练峰值显存 `missing`。无配对 bootstrap / 多 seed / 消融，不能把差值单独归因于 RandConv 触发概率。HIL 为开发域。单 seed `negative` / `mixed`，不正式关闭。
 0p. **MiDGeom-ZeroMoment / MiDGeom-CADPartial 边界**：仅 seed 2025。ZeroMoment 相对直接对照 H 两真实域 `E_q*`/`E_t*`/`E_pose*`/fail30 均更差（LB 2.855011° / 0.01692 / 0.06675 / 62 vs 2.739549° / 0.01530 / 0.06312 / 50；SL 3.388987° / 0.01884 / 0.07799 / 24 vs 3.261023° / 0.01791 / 0.07482 / 19）；逐帧配对 fail30 LB 救回 14 / 新增 26 / 持续 36，SL 6 / 11 / 13，SY 1 / 2 / 4。CADPartial 相对直接 parent CADFeedback：LB 全指标更好（`E_q*` 2.883903° vs 2.900746°、fail30 54 vs 61），但 SL 多数退化（`E_q*` 3.407791° vs 3.113557°、`E_pose*` 0.07813 vs 0.07315、fail30 26 vs 19，仅 `E_t*` 0.01865 vs 0.01881 略低）；相对 H 两真实域 `E_q*`/`E_pose*`/fail30 均更高；相对 CADDecoupled LB/SL `E_q*` 更高。两臂 `cost.json` 均测得 latency（synthetic 最后写入）；H seed 2025 latency `missing`，不能算相对 H 的时延增幅。训练峰值显存 `missing`。两臂 `experiments/<EXP>/config.yaml` 缺失。无配对 bootstrap / 多 seed / 消融，不能把差值单独归因于 RC_mix 零一阶矩或 `L_read` 梯度缩放。HIL 为开发域。单 seed `negative` / `mixed`，不正式关闭。
+0q. **MiDGeom-BodyRotation / MiDGeom-CoarseAux 边界**：仅 seed 2025。BodyRotation 相对直接对照 H 两真实域 `E_q*`/`E_t*`/`E_pose*`/fail30 均更差（LB 2.817811° / 0.01643 / 0.06561 / 51 vs 2.739549° / 0.01530 / 0.06312 / 50；SL 3.748853° / 0.01848 / 0.08391 / 27 vs 3.261023° / 0.01791 / 0.07482 / 19）；SY 三项更高但 fail30 5→3。逐帧配对 fail30 LB 救回 16 / 新增 17 / 持续 34，SL 5 / 13 / 14，SY 2 / 0 / 3。CoarseAux 相对 H：SL `E_q*` 3.232716° vs 3.261023°、`E_t*`/`E_pose*` 略低，但 fail30 19→23；LB `E_q*` 2.798608° vs 2.739549°、`E_t*`/`E_pose*` 更高，fail30 50→49；SY 三项更高、fail30 5→4。逐帧配对 fail30 LB 救回 19 / 新增 18 / 持续 31，SL 6 / 10 / 13，SY 1 / 0 / 4。不能把 CoarseAux 的 SL 均值点估计写成跨域共同收益。两臂 `cost.json` 均测得 latency（synthetic 最后写入）；H seed 2025 latency `missing`，不能算相对 H 的时延增幅。训练峰值显存 `missing`。两臂 `experiments/<EXP>/config.yaml` 缺失。墙钟/ms/batch 只记录训练效率，不作方法结果。无配对 bootstrap / 多 seed / 消融，不能把差值单独归因于物体坐标系方向目标或辅助 σ=4 热图。HIL 为开发域。单 seed `negative` / `mixed`，不正式关闭。
 1. **HIL 不是盲测**：Lightbox / Sunlamp 已被用于探针与 D2-B 触发确认，任何 HIL-informed 选择均属 target-domain development；HIL labels/images/statistics 从未进入训练。
 2. **GT RoI 不是全图评测**：`E_t*` 由 EPnP 从定位点解出，不是 crop 常数，但不是独立 full-image translation 指标；全图平移只在 Protocol C 评价。
 3. **均值由尾部撑起**：不能用去掉失败帧的方式倒推目标；`fail30` 是预登记严重失效事件。
@@ -629,6 +655,8 @@ evidence_level: primary
 - 2026-12-28 MiDGeom-RandConv75（`zznet-S_baseline_v2_midgeom_randconv75_261227_seed2025`，seed 2025）训练与三域全量测试完成：LB/SL `E_q*` 2.728207° / 3.347655°、`E_t*` 0.01564 / 0.01749、`E_pose*` 0.06326 / 0.07591、fail30 47 / 22，SY 0.638672° / fail30 6，reject 0。相对直接对照 H 仅 LB `E_q*`/fail30 点估计略好、SL 混合（仅 `E_t*` 略低）、SY 退化，未显示跨域共同收益，状态 `mixed`。单 seed 探索，不自动补 seed、不做消融、不锁定、不关闭。是否暂停该方向待用户确认。
 - 2026-12-30 MiDGeom-ZeroMoment（`zznet-S_baseline_v2_midgeom_zero_moment_261229_seed2025`，seed 2025）训练与三域全量测试完成：LB/SL `E_q*` 2.855011° / 3.388987°、`E_t*` 0.01692 / 0.01884、`E_pose*` 0.06675 / 0.07799、fail30 62 / 24，SY 0.618534° / fail30 6，reject 0。相对直接对照 H 两真实域 `E_q*`/`E_t*`/`E_pose*`/fail30 均退化，状态 `negative`。单 seed 探索，不自动补 seed、不做消融、不锁定、不关闭。是否暂停该方向待用户确认。
 - 2026-12-30 MiDGeom-CADPartial（`zznet-S_baseline_v2_midgeom_cad_partial_261229_seed2025`，seed 2025）训练与三域全量测试完成：LB/SL `E_q*` 2.883903° / 3.407791°、`E_t*` 0.01552 / 0.01865、`E_pose*` 0.06586 / 0.07813、fail30 54 / 26，SY 0.614831° / fail30 4，reject 0。相对直接 parent CADFeedback，Lightbox 全指标改善（`E_q*` −0.016843°、fail30 61→54），Sunlamp 多数退化（`E_q*` +0.294234°、fail30 19→26，仅 `E_t*` 略低）；相对 H 两真实域 `E_q*`/`E_pose*`/fail30 均更高。状态 `mixed`。单 seed 探索，不自动补 seed、不做消融、不锁定、不关闭。是否暂停该方向待用户确认。
+- 2026-12-31 MiDGeom-BodyRotation（`zznet-S_baseline_v2.2_midgeom_body_rotation_261230_seed2025`，seed 2025）训练与三域全量测试完成：LB/SL `E_q*` 2.817811° / 3.748853°、`E_t*` 0.01643 / 0.01848、`E_pose*` 0.06561 / 0.08391、fail30 51 / 27，SY 0.617201° / fail30 3，reject 0。相对直接对照 H 两真实域 `E_q*`/`E_t*`/`E_pose*`/fail30 均退化，状态 `negative`。单 seed 探索，不自动补 seed、不做消融、不锁定、不关闭。是否暂停该方向待用户确认。
+- 2026-12-31 MiDGeom-CoarseAux（`zznet-S_baseline_v2.2_midgeom_coarse_aux_261230_seed2025`，seed 2025）训练与三域全量测试完成：LB/SL `E_q*` 2.798608° / 3.232716°、`E_t*` 0.01697 / 0.01741、`E_pose*` 0.06581 / 0.07383、fail30 49 / 23，SY 0.634746° / fail30 4，reject 0。相对直接对照 H，Sunlamp `E_q*`/`E_t*`/`E_pose*` 点估计更好但 fail30 19→23；Lightbox `E_q*`/`E_t*`/`E_pose*` 更高、fail30 50→49；Synthetic 三项更高、fail30 5→4。状态 `mixed`。单 seed 探索，不自动补 seed、不做消融、不锁定、不关闭。是否暂停该方向待用户确认。
 - 若锁定，是否按协议进入 Stage 5（主表、ablation、efficiency、rescued/new failure、hard cases、negative results）；
 - 是否正式关闭/重开某些 `negative` / `paused` 方向（C1/C2、N2、N3、K1、attw、FG_LOCK、keypoints 路线等）；
 - Stage 6（Protocol B/C、SHIRT、第二目标）与论文投稿路线选择。

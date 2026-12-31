@@ -125,6 +125,13 @@ class SPNv2(nn.Module):
             and list(self.loss_head_names) == ['heatmap', 'geom_dir'])
         self.efficiency_timing = bool(
             eff is not None and getattr(eff, 'TIMING', False))
+        # CoarseAux 只改 geom_dir 训练标签映射；默认 False 走原 H 路径。
+        self.coarse_aux = bool(
+            getattr(cfg.MIDDLE_SUPERVISION, 'COARSE_AUX', False))
+        if self.coarse_aux and self.reuse_head_targets:
+            raise ValueError(
+                'MIDDLE_SUPERVISION.COARSE_AUX cannot be stacked with '
+                'TRAIN.EFFICIENCY.REUSE_HEAD_TARGETS')
         self.last_timing_events = None
         self._timing_events = None
 
@@ -145,6 +152,15 @@ class SPNv2(nn.Module):
             if self.use_context:
                 context['detail_image'] = images_a
             shared_head_targets = None
+            if self.coarse_aux:
+                missing = [name for name in (
+                    'heatmap', 'geom_heatmap', 'direction')
+                    if name not in targets]
+                if missing:
+                    raise KeyError(
+                        'COARSE_AUX training requires heatmap, '
+                        'geom_heatmap and direction targets; '
+                        f'missing {missing}')
             timing_events = None
             if self.efficiency_timing and gpu.type == 'cuda':
                 if self._timing_events is None:
@@ -167,6 +183,13 @@ class SPNv2(nn.Module):
                                 if k in self.head_target_keys
                             }
                         head_targets = shared_head_targets
+                    elif self.coarse_aux and self.head_names[i] == 'geom_dir':
+                        head_targets = {
+                            'heatmap': targets['geom_heatmap'].to(
+                                gpu, non_blocking=True),
+                            'direction': targets['direction'].to(
+                                gpu, non_blocking=True),
+                        }
                     else:
                         head_targets = {
                             k: v.to(gpu, non_blocking=True) for k, v in targets.items() \

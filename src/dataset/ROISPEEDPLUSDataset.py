@@ -36,6 +36,16 @@ from utils.surface import (
     load_surface_mask, warp_surface_mask, surface_tokens_from_warped,
 )
 from .SPEEDPLUSDataset import SPEEDPLUSDataset
+from .target_generators import HeatmapGenerator
+
+
+def energy_matched_coarse_aux(g2, g4):
+    """Match per-keypoint square energy of G4 to G2; zero G2 stays zero."""
+    e2 = np.sum(g2 * g2, axis=(-2, -1), keepdims=True, dtype=np.float32)
+    e4 = np.sum(g4 * g4, axis=(-2, -1), keepdims=True, dtype=np.float32)
+    scale = np.sqrt(e2 / np.maximum(e4, np.float32(1e-12)))
+    aux = np.where(e2 > 0, g4 * scale, np.float32(0))
+    return np.ascontiguousarray(aux, dtype=np.float32)
 
 
 class ROISPEEDPLUSDataset(SPEEDPLUSDataset):
@@ -73,6 +83,22 @@ class ROISPEEDPLUSDataset(SPEEDPLUSDataset):
                 mask_dir = join(cfg.DATASET.ROOT, mask_dir)
             self.surface_mask_dir = mask_dir
             self.surface_purity = float(cfg.CONSISTENCY.PATCH_PURITY)
+
+        # CoarseAux: extra sigma=4 generator on the training path only.
+        # Keep original target_generators order/length; do not add a third head.
+        self.coarse_aux = bool(
+            self.is_train
+            and getattr(cfg.MIDDLE_SUPERVISION, 'COARSE_AUX', False))
+        self.geom_heatmap_generator = None
+        if self.coarse_aux:
+            self.geom_heatmap_generator = HeatmapGenerator(
+                [int(in_size / cfg.DATASET.OUTPUT_SIZE[0])
+                 for in_size in cfg.DATASET.INPUT_SIZE],
+                cfg.DATASET.NUM_KEYPOINTS, 4,
+                udp=cfg.DATASET.UDP,
+                input_size=cfg.DATASET.INPUT_SIZE,
+                reflect_roi=cfg.DATASET.ROI.REFLECT_KEYPOINTS,
+            )
 
     # ------------------------------------------------------------------
     # Raw files
@@ -221,8 +247,23 @@ class ROISPEEDPLUSDataset(SPEEDPLUSDataset):
                 if h in ('heatmap', 'heatmap_ds'):
                     # A deep-supervision head shares the 11-keypoint heatmap.
                     heatmap = self.target_generators[i](anno['keypoints'])
+                    g2 = heatmap
                     targets['heatmap'] = torch.from_numpy(
                         heatmap.astype(np.float32))
+                    if self.coarse_aux and h == 'heatmap':
+                        if self.geom_heatmap_generator is None:
+                            raise RuntimeError(
+                                'COARSE_AUX training requires the sigma=4 '
+                                'heatmap generator')
+                        g4 = self.geom_heatmap_generator(anno['keypoints'])
+                        e2 = np.sum(g2 * g2, axis=(-2, -1), keepdims=True,
+                                    dtype=np.float32)
+                        e4 = np.sum(g4 * g4, axis=(-2, -1), keepdims=True,
+                                    dtype=np.float32)
+                        scale = np.sqrt(e2 / np.maximum(e4, np.float32(1e-12)))
+                        aux = np.where(e2 > 0, g4 * scale, np.float32(0))
+                        targets['geom_heatmap'] = torch.from_numpy(
+                            np.ascontiguousarray(aux, dtype=np.float32))
                 elif h == 'geom_dir':
                     # Reuse the already-loaded GT pose; object->camera is
                     # rotationmatrix.T (see project_keypoints).  The viewpoint
