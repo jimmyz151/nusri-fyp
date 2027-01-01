@@ -6,7 +6,7 @@ type: protocol
 status: active
 language: zh
 created: 2026-12-18
-updated: 2026-12-19
+updated: 2027-01-01
 audience: [human, agent]
 tags: [server, environment, commands, logs, tensorboard, backfill, annotation]
 sources:
@@ -32,13 +32,17 @@ cd /opt/data/private/zznet
 export PY=/opt/data/private/venvs/zz_fyp/bin/python
 unset LD_LIBRARY_PATH
 export CUDA_VISIBLE_DEVICES=0 PYTHONUNBUFFERED=1 MPLCONFIGDIR=/tmp/mpl
+export OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 NUMEXPR_NUM_THREADS=1
 export PYTHONPATH="$PWD/src:$PWD/src/tools/diagnostics:$PWD/src/style-augmentation-master/style-augmentation-master"
 run_s() { "$PY" src/tools/zznet_s.py "$@"; }
 ```
 
 - 默认单 GPU；`DIST.MULTIPROCESSING_DISTRIBUTED` 保持 `False`；仅当前消息要求时用多 GPU。
 - `unset LD_LIBRARY_PATH` 避免 `GLIBCXX_3.4.29` 失败；使用 venv python；`MPLCONFIGDIR=/tmp/mpl` 避免 Matplotlib cache warning。
-- Server：2 × RTX 5090 31.4 GiB，128 cores，503 GB RAM；ViT-S/16 训练约 350–360 ms/batch（~520 s/epoch），30 epochs batch 32。
+- **以后所有训练和正式测试都必须带上述四个线程上限。** 它们不改模型、损失、增强定义或随机流，只避免 CPU 调度把 GPU 饿死。`src/train.py` 与 `src/tools/test.py` 启动时也会强制写成 `1`，防止漏 export。
+- 启动后立刻核对日志：`Thread env: OMP=1 MKL=1 OPENBLAS=1 NUMEXPR=1 torch_threads=1`。若看到 `OMP=` 为空且 `torch_threads=64`，或增强 worker 线程数到几百，立即停止并按原 `EXP_NAME` 续训，不要让阻塞继续跑完。
+- 2027-01-01 反例：LayerDecay / BackboneLR 首次双卡未带线程上限，每个增强 worker 256 线程，两路合计约 4434 线程 / 128 核，GPU 利用率反复掉到 0%，step 从约 300 ms 升到 1200–1600 ms/batch。带上限续训后回到约 280–340 ms/batch。
+- Server：2 × RTX 5090 31.4 GiB，128 cores，503 GB RAM；ViT-S/16 在线程上限下双卡约 280–360 ms/batch，30 epochs batch 32。
 - Dataset root `/opt/data/private/SPEED+`；Agent 工具不得打开其 image/mask/style/label 文件，仅确认的训练/test 进程可加载（类别见 `src/AGENTS.md` §7–§8 / `03_Benchmarks/speed-plus.md`）。
 - Pretrained weight check：
 
@@ -80,8 +84,10 @@ $PY src/tools/test.py --cfg configs/active/zznet-S-baseline.yaml \
   TEST.TEST_CSV lightbox/labels/lightbox.csv
 ```
 
+上述命令默认继承 §1 的四个线程上限。直接调用前必须先 `export OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 NUMEXPR_NUM_THREADS=1`。
+
 - Test CSVs 用 `labels/` 路径：`lightbox/labels/lightbox.csv`、`sunlamp/labels/sunlamp.csv`、`synthetic/labels/validation.csv`；yacs 默认 `lightbox/splits/lightbox.csv` 是不同文件。
-- Reported weight：zznet-S `model_final.pth.tar`；历史 B `model_best.pth.tar`。Resume 保留原 EXP_NAME，去掉 `AUTO_RESUME False`。
+- Reported weight：zznet-S `model_final.pth.tar`；历史 B `model_best.pth.tar`。Resume 保留原 EXP_NAME。YAML 若写了 `AUTO_RESUME: False`，续训命令必须显式给 `AUTO_RESUME True`。
 - 单 seed 探索 / 多 seed 确认规则见 `08_Protocol/evaluation-and-statistics.md`；新 `EXP_NAME` 规则见 `experiments/AGENTS.md`。
 
 ## 4. 后台运行包装
@@ -100,14 +106,14 @@ echo "EXP=$EXP CFG=$CFG GPUS=$GPUS"
 echo "cmd: $PY src/train.py --cfg $CFG EXP_NAME $EXP AUTO_RESUME False VERBOSE True"
 
 setsid script -q -f -c \
-  "CUDA_VISIBLE_DEVICES=$GPUS PYTHONUNBUFFERED=1 MPLCONFIGDIR=/tmp/mpl $PY src/train.py --cfg $CFG EXP_NAME $EXP AUTO_RESUME False VERBOSE True" \
+  "CUDA_VISIBLE_DEVICES=$GPUS OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 NUMEXPR_NUM_THREADS=1 PYTHONUNBUFFERED=1 MPLCONFIGDIR=/tmp/mpl $PY src/train.py --cfg $CFG EXP_NAME $EXP AUTO_RESUME False VERBOSE True" \
   "logs/${EXP}.console.log" </dev/null >/dev/null 2>&1 &
 echo "pid $!"
 while [ ! -f "logs/${EXP}.console.log" ]; do sleep 0.2; done
 tail -f "logs/${EXP}.console.log"
 ```
 
-Resume：保持 EXP_NAME、GPU count，去掉 `AUTO_RESUME False`；多 GPU 需 `DIST.MULTIPROCESSING_DISTRIBUTED True` in `-c` + `CUDA_VISIBLE_DEVICES=0,1`，仅在用户要求时。
+Resume：保持 EXP_NAME、GPU count 和四个线程上限。YAML 若为 `AUTO_RESUME: False`，命令行改传 `AUTO_RESUME True`。多 GPU 需 `DIST.MULTIPROCESSING_DISTRIBUTED True` in `-c` + `CUDA_VISIBLE_DEVICES=0,1`，仅在用户要求时。
 
 ### 4.2 Domain test
 
@@ -120,7 +126,7 @@ mkdir -p logs
 echo "EXP=$EXP CFG=$CFG GPUS=$GPUS"
 echo "cmd: $PY src/tools/test.py --cfg $CFG EXP_NAME $EXP VERBOSE True TEST.TEST_CSV lightbox/labels/lightbox.csv"
 setsid script -q -f -c \
-  "CUDA_VISIBLE_DEVICES=$GPUS PYTHONUNBUFFERED=1 MPLCONFIGDIR=/tmp/mpl $PY src/tools/test.py --cfg $CFG EXP_NAME $EXP VERBOSE True TEST.TEST_CSV lightbox/labels/lightbox.csv" \
+  "CUDA_VISIBLE_DEVICES=$GPUS OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 NUMEXPR_NUM_THREADS=1 PYTHONUNBUFFERED=1 MPLCONFIGDIR=/tmp/mpl $PY src/tools/test.py --cfg $CFG EXP_NAME $EXP VERBOSE True TEST.TEST_CSV lightbox/labels/lightbox.csv" \
   "logs/${EXP}.test_lightbox.console.log" </dev/null >/dev/null 2>&1 &
 echo "pid $!"
 while [ ! -f "logs/${EXP}.test_lightbox.console.log" ]; do sleep 0.2; done
@@ -137,7 +143,7 @@ No-training probe（不启动 `train.py`/`test.py`）：
 mkdir -p logs "experiments/probes/$EXP"
 echo "EXP=$EXP GPUS=$GPUS"
 echo "cmd: $PY src/tools/diagnostics/<probe>.py --cfg <cfg> --ckpt <ckpt> --out experiments/probes/$EXP/<name>.csv"
-CUDA_VISIBLE_DEVICES=$GPUS PYTHONUNBUFFERED=1 MPLCONFIGDIR=/tmp/mpl \
+CUDA_VISIBLE_DEVICES=$GPUS OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 NUMEXPR_NUM_THREADS=1 PYTHONUNBUFFERED=1 MPLCONFIGDIR=/tmp/mpl \
     nohup $PY src/tools/diagnostics/<probe>.py --cfg <cfg> --ckpt <ckpt> --out "experiments/probes/$EXP/<name>.csv" \
   > "logs/${EXP}.probe.console.log" 2>&1 &
 echo "pid $!"

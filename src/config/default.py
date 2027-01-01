@@ -124,6 +124,9 @@ _C.TRAIN.GAMMA1    = 0.9                                    # Momentum factor
 _C.TRAIN.GAMMA2    = 0.0                                    # Secondary momentum factor for Adam optimizers
 _C.TRAIN.ADAM_EPS  = None                                   # Adam/AdamW eps; None keeps the legacy 1e-4 when FP16
 _C.TRAIN.CLIP_GRAD_NORM = 1.0                               # 全局梯度范数上限，0.0 仅记录
+_C.TRAIN.BACKBONE_LR_MODE = 'off'                            # 'off' 保持统一 LR；'layer_decay' / 'uniform' 只改骨干倍率
+_C.TRAIN.LAYER_DECAY = 0.90                                 # layer_decay: Block l 倍率 decay**(12-l)；uniform 用它核对均值
+_C.TRAIN.BACKBONE_LR_SCALE = 1.0                            # uniform: 整个预训练骨干的统一倍率；off / layer_decay 保持 1.0
 
 # - Epochs
 _C.TRAIN.BEGIN_EPOCH = 0
@@ -619,6 +622,50 @@ def _reject_retired_arms(cfg):
             'retired method arm is not in the zznet_v2.2 tree: '
             + ', '.join(retired)
             + '; records remain under experiments/ and docs/zznet-knowledge/')
+
+
+def _finite_number(value, name):
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        raise ValueError('{} must be a finite number'.format(name))
+    if not math.isfinite(number):
+        raise ValueError('{} must be a finite number'.format(name))
+    return number
+
+
+def _check_backbone_lr(cfg):
+    mode = str(cfg.TRAIN.BACKBONE_LR_MODE)
+    if mode not in ('off', 'layer_decay', 'uniform'):
+        raise ValueError(
+            "TRAIN.BACKBONE_LR_MODE must be 'off', 'layer_decay' or 'uniform'")
+    decay = _finite_number(cfg.TRAIN.LAYER_DECAY, 'TRAIN.LAYER_DECAY')
+    scale = _finite_number(cfg.TRAIN.BACKBONE_LR_SCALE, 'TRAIN.BACKBONE_LR_SCALE')
+    if not 0.0 < decay <= 1.0:
+        raise ValueError('TRAIN.LAYER_DECAY must be in (0, 1]')
+    if scale <= 0.0:
+        raise ValueError('TRAIN.BACKBONE_LR_SCALE must be positive')
+    if mode == 'off':
+        if decay != 0.90 or scale != 1.0:
+            raise ValueError(
+                'TRAIN.BACKBONE_LR_MODE off keeps LAYER_DECAY 0.90 and '
+                'BACKBONE_LR_SCALE 1.0')
+        return
+    if cfg.MODE != 'research':
+        raise ValueError(
+            'TRAIN.BACKBONE_LR_MODE layer_decay/uniform requires MODE research')
+    if cfg.TRAIN.FREEZE_BACKBONE:
+        raise ValueError(
+            'TRAIN.BACKBONE_LR_MODE layer_decay/uniform cannot freeze the backbone')
+    if mode == 'layer_decay' and scale != 1.0:
+        raise ValueError(
+            'TRAIN.BACKBONE_LR_MODE layer_decay keeps BACKBONE_LR_SCALE 1.0')
+    if mode == 'uniform':
+        expected = sum(decay ** i for i in range(12)) / 12.0
+        if abs(scale - expected) > 1e-15:
+            raise ValueError(
+                'TRAIN.BACKBONE_LR_SCALE must equal the 12-block layer-decay '
+                'mean {:.16f} for LAYER_DECAY {}'.format(expected, decay))
 
 
 def update_config(cfg, args):
@@ -1298,6 +1345,7 @@ def update_config(cfg, args):
         raise ValueError("MODEL.HEAD.VITPOSE_INIT must be 'torch' or 'vitpose'")
     if cfg.TRAIN.ADAM_EPS is not None and float(cfg.TRAIN.ADAM_EPS) <= 0:
         raise ValueError('TRAIN.ADAM_EPS must be positive or None')
+    _check_backbone_lr(cfg)
 
     ms = cfg.MIDDLE_SUPERVISION
     if not isinstance(ms.ENABLE, bool):

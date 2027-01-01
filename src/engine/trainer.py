@@ -19,6 +19,7 @@ from torch.nn.utils import clip_grad_norm_
 from utils.utils     import AverageMeter, ProgressMeter
 from utils.visualize import *
 from nets.heads      import head_loss_tag
+from solver.backbone_lr import apply_base_lr
 from engine.surface_pair import (
     aggregate_sample_losses, pack_group_microbatches, slice_expanded_batch)
 
@@ -240,10 +241,17 @@ def do_train(epoch, cfg, model, data_loader, optimizer, log_dir=None,
         # Linear warmup within the first WARMUP_EPOCHS epochs
         if warmup_iters > 0 and epoch * max(1, len(data_loader)) + idx < warmup_iters:
             factor = (epoch * max(1, len(data_loader)) + idx + 1) / warmup_iters
-            for param_group in optimizer.param_groups:
-                if 'fix_lr' in param_group and param_group['fix_lr']:
-                    continue
-                param_group['lr'] = cfg.TRAIN.LR * factor
+            base_lr = cfg.TRAIN.LR * factor
+            grouped = any('lr_scale' in param_group
+                          for param_group in optimizer.param_groups)
+            if grouped:
+                apply_base_lr(optimizer, base_lr)
+            else:
+                for param_group in optimizer.param_groups:
+                    if 'fix_lr' in param_group and param_group['fix_lr']:
+                        continue
+                    param_group['lr'] = base_lr
+                optimizer._zznet_base_lr = float(base_lr)
 
         # Zero gradient
         optimizer.zero_grad(set_to_none=True)

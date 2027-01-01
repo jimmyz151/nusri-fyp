@@ -6,7 +6,7 @@ type: protocol
 status: active
 language: zh
 created: 2026-12-18
-updated: 2026-12-30
+updated: 2027-01-01
 audience: [human, agent]
 tags: [evidence-boundary, data-roles, HIL, GT-RoI, SHIRT, disclosure, provenance]
 sources:
@@ -104,3 +104,5 @@ evidence_level: primary
 - ❌ 仅凭 MiDGeom-RandConv75 seed 2025 单模型结果宣称跨域共同收益或正式关闭该方向：相对直接对照 H，仅 LB `E_q*` 2.728207° vs 2.739549° 略低且 fail30 50→47（救回 19 / 新增 16 / 持续 31），但 LB `E_t*`/`E_pose*` 略高；SL `E_q*` 3.347655° vs 3.261023°、`E_pose*` 0.07591 vs 0.07482、fail30 22 vs 19 更差（仅 `E_t*` 0.01749 vs 0.01791 略低）；SY `E_q*` 0.638672° vs 0.596417°、`E_t*`/`E_pose*`/fail30 6 vs 5 更差。`cost.json` 测得 latency（synthetic 最后写入）；H seed 2025 latency `missing`，不能算相对 H 的时延增幅。训练峰值显存 `missing`。单 seed 探索未做配对 bootstrap / 多 seed / 消融，不能把差值单独归因于 RandConv 概率。HIL 为开发域。
 - ❌ 仅凭 MiDGeom-ZeroMoment seed 2025 单模型结果宣称 RC_mix 零一阶空间矩带来跨域收益或正式关闭该方向：相对直接对照 H，两真实域 `E_q*`/`E_t*`/`E_pose*`/fail30 均更差（LB 2.855011° / 0.01692 / 0.06675 / 62 vs 2.739549° / 0.01530 / 0.06312 / 50；SL 3.388987° / 0.01884 / 0.07799 / 24 vs 3.261023° / 0.01791 / 0.07482 / 19）；逐帧配对 fail30 LB 救回 14 / 新增 26 / 持续 36、SL 6 / 11 / 13、SY 1 / 2 / 4。`cost.json` 测得 latency（synthetic 最后写入）；H seed 2025 latency `missing`，不能算相对 H 的时延增幅。训练峰值显存 `missing`。单 seed 探索未做配对 bootstrap / 多 seed / 消融，不能把差值单独归因于零一阶矩。HIL 为开发域。
 - ❌ 仅凭 MiDGeom-CADPartial seed 2025 单模型结果宣称缩放 `L_read→F8` 直接梯度带来跨域共同收益或正式关闭该方向：相对直接 parent MiDGeom-CADFeedback，Lightbox 全指标改善（`E_q*` 2.883903° vs 2.900746°、`E_pose*` 0.06586 vs 0.06854、fail30 54 vs 61），但 Sunlamp 多数退化（`E_q*` 3.407791° vs 3.113557°、`E_pose*` 0.07813 vs 0.07315、fail30 26 vs 19，仅 `E_t*` 0.01865 vs 0.01881 略低）；相对 MiDGeom-H 同 seed 两真实域 `E_q*`/`E_pose*`/fail30 均更高；相对 CADDecoupled 同 seed LB/SL `E_q*` 更高。`cost.json` 测得 latency（synthetic 最后写入）；H seed 2025 latency `missing`。训练峰值显存 `missing`。单 seed 探索未做配对 bootstrap / 多 seed / 消融，不能把差值单独归因于梯度缩放系数 0.50。HIL 为开发域。
+- ❌ 仅凭 MiDGeom-LayerDecay seed 2025 单模型结果宣称预训练骨干层衰减学习率带来跨域共同收益或正式关闭该方向：相对直接对照 H，Sunlamp/Synthetic 全指标点估计更好（SL `E_q*` 2.975822° vs 3.261023°、`E_pose*` 0.06898 vs 0.07482、fail30 17 vs 19；SY 0.546850° vs 0.596417°、fail30 4 vs 5），但 Lightbox 全指标更差（`E_q*` 2.846400° vs 2.739549°、`E_pose*` 0.06667 vs 0.06312、fail30 55 vs 50）。相对均值学习率对照 BackboneLR，三域 `E_q*` 点估计更低，仍不能写成跨域共同收益。单 seed 探索未做配对 bootstrap / 多 seed / 消融。HIL 为开发域。
+- ❌ 仅凭 MiDGeom-BackboneLR seed 2025 单模型结果宣称均匀降低骨干学习率带来跨域共同收益或正式关闭该方向：相对直接对照 H，Lightbox 全指标更差（`E_q*` 2.877305° vs 2.739549°、`E_pose*` 0.06877 vs 0.06312、fail30 61 vs 50）；Sunlamp `E_q*` 3.200961° vs 3.261023°、`E_t*`/`E_pose*` 略低，但 fail30 19→22；Synthetic `E_q*` 略低、fail30 5→4，但 `E_t*`/`E_pose*` 略高。本臂是 LayerDecay 的均值学习率对照，只匹配名义 block LR 均值。单 seed 探索未做配对 bootstrap / 多 seed / 消融。HIL 为开发域。

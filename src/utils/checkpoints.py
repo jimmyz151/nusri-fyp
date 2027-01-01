@@ -47,7 +47,7 @@ def save_epoch_state(state_dict, epoch, output_dir):
     torch.save(state_dict, path)
     logger.info('   - Epoch model saved to {}'.format(path))
 
-def load_checkpoint(checkpoint_file, model, optimizer=None, scaler=None, device=torch.device('cpu')):
+def load_checkpoint(checkpoint_file, model, optimizer=None, scaler=None, device=torch.device('cpu'), cfg=None):
     # Load checkpoint if it exists.
     # PyTorch >= 2.6 默认 weights_only=True，会拒绝加载含 numpy 标量的旧 checkpoint，
     # 这里显式设为 False（仅加载本项目自己保存的 checkpoint）。
@@ -61,6 +61,9 @@ def load_checkpoint(checkpoint_file, model, optimizer=None, scaler=None, device=
 
     # Load optimizer checkpoint
     if optimizer is not None:
+        if cfg is not None:
+            from solver.backbone_lr import validate_resume_optimizer
+            validate_resume_optimizer(load_dict, cfg, optimizer)
         optimizer.load_state_dict(load_dict['optimizer'])
 
     # Load scaler

@@ -6,7 +6,7 @@ type: report
 status: active
 language: zh
 created: 2026-12-30
-updated: 2026-12-30
+updated: 2027-01-01
 audience: [human, agent]
 tags: [training-efficiency, timing, RC_KEEP_GPU, REUSE_HEAD_TARGETS, MiDGeom-H]
 sources:
@@ -94,3 +94,4 @@ r2 要点：
 - 效率开关默认关闭；原始 H YAML 不变。
 - 未完成作业不得写入主表，不得用来选择权重、种子或阈值。
 - 重新跑完整 30 轮计时对照需要用户再次确认作业。
+- 训练/测试启动必须带 `OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 NUMEXPR_NUM_THREADS=1`。漏设会造成 CPU 线程超订和 GPU 空等，不是方法变慢。命令与反例见 `08_Protocol/server-and-tensorboard.md` §1。

@@ -13,9 +13,11 @@ import os
 import os.path as osp
 import argparse
 
-import torch
-
 import _init_paths
+from utils.thread_env import enforce_single_thread_cpu_runtime
+enforce_single_thread_cpu_runtime()
+
+import torch
 
 from config import cfg, update_config
 from nets   import build_spnv2, HeadEnsemble

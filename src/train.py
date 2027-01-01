@@ -15,6 +15,9 @@ import csv
 import time
 import warnings
 
+from utils.thread_env import enforce_single_thread_cpu_runtime
+enforce_single_thread_cpu_runtime()
+
 import torch
 import torch.distributed as dist
 import torch.multiprocessing as mp
@@ -27,7 +30,12 @@ except Exception:  # tensorboard 未安装时也不影响训练
 from config import cfg, update_config
 from nets import build_spnv2
 from dataset import get_dataloader
-from solver import get_optimizer, adjust_learning_rate, get_scaler
+from solver import (
+    get_optimizer, adjust_learning_rate, get_scaler,
+    backbone_lr_checkpoint_metadata, capture_backbone_init_snapshot,
+    compute_backbone_drift, current_base_lr, grouped_backbone_lr,
+    log_backbone_drift, log_epoch_group_lrs, snapshot_from_checkpoint,
+    snapshot_to_checkpoint)
 from engine.trainer import do_train
 from engine.inference import do_valid
 from utils.checkpoints import load_checkpoint, save_checkpoint, save_epoch_state
@@ -174,6 +182,28 @@ TB_KEY_TAGS = frozenset({
     'val/dense_solver_accept_rate',
     # 优化与数据
     'opt/lr',
+    'opt/lr_base',
+    'opt/lr_patch_embed',
+    'opt/lr_block01',
+    'opt/lr_block04',
+    'opt/lr_block08',
+    'opt/lr_block12',
+    'opt/lr_norm',
+    'opt/lr_heatmap',
+    'opt/lr_geom_dir',
+    'drift/patch_embed',
+    'drift/block01',
+    'drift/block02',
+    'drift/block03',
+    'drift/block04',
+    'drift/block05',
+    'drift/block06',
+    'drift/block07',
+    'drift/block08',
+    'drift/block09',
+    'drift/block10',
+    'drift/block11',
+    'drift/block12',
     'train/grad_norm',
     'train/clip_fraction',
     'train/roi_outside',
@@ -746,6 +776,12 @@ def main_worker(gpu, ngpus_per_node, args, output_dir, log_dir):
             logger.info('   - TensorBoard image panel: %d fixed validation samples',
                         len(viz_batch['titles']))
 
+    # Observe-only drift uses the pretrained/build init, never a resume weight.
+    drift_snapshot = None
+    if grouped_backbone_lr(cfg):
+        drift_snapshot = capture_backbone_init_snapshot(model)
+        drift_snapshot['source'] = 'pretrained_or_build_init'
+
     # Load checkpoints
     checkpoint_file = osp.join(output_dir, f'checkpoint.pth.tar')
     if cfg.AUTO_RESUME and osp.exists(checkpoint_file):
@@ -754,8 +790,24 @@ def main_worker(gpu, ngpus_per_node, args, output_dir, log_dir):
                         model,
                         optimizer,
                         scaler,
-                        device)
+                        device,
+                        cfg=cfg)
         begin_epoch = last_epoch
+        if grouped_backbone_lr(cfg):
+            load_dict = torch.load(
+                checkpoint_file, map_location='cpu', weights_only=False)
+            restored = snapshot_from_checkpoint(
+                load_dict.get('backbone_init_snapshot'))
+            if restored is not None:
+                drift_snapshot = restored
+                logger.info(
+                    '   - Restored backbone init snapshot from checkpoint '
+                    '(source=%s); resume weights are not theta(0)',
+                    drift_snapshot.get('source'))
+            else:
+                logger.info(
+                    '   - Resume checkpoint has no init snapshot; keeping the '
+                    'pretrained/build snapshot captured before load')
     else:
         begin_epoch = cfg.TRAIN.BEGIN_EPOCH
         last_epoch  = -1
@@ -776,7 +828,9 @@ def main_worker(gpu, ngpus_per_node, args, output_dir, log_dir):
         is_best = False
         # Learning rate adjustment
         adjust_learning_rate(optimizer, epoch, cfg)
-        _tb_add(tb_writer, 'opt/lr', optimizer.param_groups[0]['lr'], epoch+1)
+        _tb_add(tb_writer, 'opt/lr', current_base_lr(optimizer, cfg), epoch+1)
+        log_epoch_group_lrs(
+            optimizer, cfg, epoch+1, tb_add=_tb_add, writer=tb_writer)
 
         # Single epoch training
         t_epoch = time.time()
@@ -794,6 +848,11 @@ def main_worker(gpu, ngpus_per_node, args, output_dir, log_dir):
         epoch_seconds = time.time() - t_epoch
         _tb_add(tb_writer, 'perf/epoch_seconds', epoch_seconds, epoch+1)
         _tb_add(tb_writer, 'perf/ms_per_batch', ms_per_batch, epoch+1)
+        if (drift_snapshot is not None
+                and (epoch + 1) in (1, 5, 10, 20, 30)):
+            drifts = compute_backbone_drift(model, drift_snapshot)
+            log_backbone_drift(
+                drifts, epoch+1, tb_add=_tb_add, writer=tb_writer)
         if 'original_samples' in train_losses and epoch_seconds > 0:
             orig_n = float(train_losses['original_samples'])
             view_n = float(train_losses.get('expanded_views', orig_n))
@@ -1006,7 +1065,9 @@ def main_worker(gpu, ngpus_per_node, args, output_dir, log_dir):
                 'best_state_dict': model.module.state_dict() if args.distributed else model.state_dict(),
                 'best_score': best_score,
                 'optimizer': optimizer.state_dict(),
-                'scaler': scaler.state_dict() if scaler is not None else None
+                'scaler': scaler.state_dict() if scaler is not None else None,
+                'backbone_lr': backbone_lr_checkpoint_metadata(cfg, optimizer),
+                'backbone_init_snapshot': snapshot_to_checkpoint(drift_snapshot),
             }, is_best, epoch+1==cfg.TRAIN.END_EPOCH, output_dir)
 
             # 最后 N 个 epoch 另存纯 state_dict，只作留档。zznet-S 主实验固定 model_final。

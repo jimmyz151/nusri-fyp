@@ -39,6 +39,8 @@ def _init_worker(cfg):
     global _WORKER_PIXEL, _WORKER_NORM, _WORKER_CFG, _WORKER_PAIR_MODE
     # 每个增强子进程只用一个线程：否则 OpenCV/torch 会在每个进程内开满线程，
     # 与 DataLoader worker、其他 rank 严重超订，反而拖慢整体吞吐。
+    from utils.thread_env import enforce_single_thread_cpu_runtime
+    enforce_single_thread_cpu_runtime()
     cv2.setNumThreads(1)
     torch.set_num_threads(1)
     _WORKER_CFG = cfg
