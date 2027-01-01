@@ -17,6 +17,8 @@ import torch.nn as nn
 from .backbones import build_backbone
 from .heads     import build_head
 from .necks     import build_neck
+from .loss.heatmap_loss import heatmap_mse_per_view
+from .loss.middle_geometry_loss import geom_direction_mse_per_view
 from utils.utils import num_total_parameters
 
 logger = logging.getLogger(__name__)
@@ -143,6 +145,10 @@ class SPNv2(nn.Module):
         features = self.neck(backbone_features)
 
         if is_train:
+            return_per_view = bool(targets.pop('return_per_view', False))
+            if return_per_view:
+                return self._forward_train_per_view(
+                    images_a, features, gpu, targets)
             # Training - prediction heads
             loss = 0
             losses = {}
@@ -252,6 +258,41 @@ class SPNv2(nn.Module):
             for i in self.test_h_idx:
                 out.append(self.heads[i](features))
             return out
+
+    def _forward_train_per_view(self, images_a, features, gpu, targets):
+        """Decode once and return unreduced per-view heatmap / geometry losses."""
+        if 'heatmap' not in targets or 'direction' not in targets:
+            raise KeyError(
+                'per-view training requires heatmap and direction targets')
+        heatmap_gt = targets['heatmap'].to(gpu, non_blocking=True)
+        direction_gt = targets['direction'].to(gpu, non_blocking=True)
+        context = {'detail_image': images_a} if self.use_context else None
+        preds = {}
+        for i, head in enumerate(self.heads):
+            name = self.head_names[i]
+            if name not in self.loss_head_names:
+                continue
+            if self.use_context:
+                preds[name] = head(features, context=context)
+            else:
+                preds[name] = head(features)
+        if 'heatmap' not in preds or 'geom_dir' not in preds:
+            raise RuntimeError(
+                'per-view training expects heatmap and geom_dir heads')
+        device_type = heatmap_gt.device.type if heatmap_gt.is_cuda else 'cpu'
+        with torch.amp.autocast(device_type=device_type, enabled=False):
+            hmap = heatmap_mse_per_view(preds['heatmap'], heatmap_gt)
+            geom_pos, geom_ori, geom = geom_direction_mse_per_view(
+                preds['geom_dir'], heatmap_gt, direction_gt,
+                num_keypoints=int(heatmap_gt.shape[1]))
+        losses = {
+            'per_view_hmap': hmap,
+            'per_view_geom': geom,
+            'per_view_geom_pos': geom_pos,
+            'per_view_geom_ori': geom_ori,
+        }
+        # Placeholder scalar keeps the historical (loss, items) signature.
+        return hmap.mean() + geom.mean(), losses
 
     def strip_training_only_heads(self):
         """Remove training-only heads for deployment/inference cost accounting.

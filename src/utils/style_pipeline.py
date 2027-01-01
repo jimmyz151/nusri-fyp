@@ -22,20 +22,36 @@ import cv2
 import numpy as np
 import torch
 
-from dataset.transforms import build_transforms
+from dataset.transforms import (
+    build_transforms, build_pixel_augment_transforms, build_normalize_transform)
+from dataset.transforms.local_exposure import expand_surface_pair_views
 
 _WORKER_TRANSFORMS = None
 _WORKER_D2 = None
+_WORKER_PIXEL = None
+_WORKER_NORM = None
+_WORKER_CFG = None
+_WORKER_PAIR_MODE = 'off'
 
 
 def _init_worker(cfg):
     global _WORKER_TRANSFORMS, _WORKER_D2
+    global _WORKER_PIXEL, _WORKER_NORM, _WORKER_CFG, _WORKER_PAIR_MODE
     # 每个增强子进程只用一个线程：否则 OpenCV/torch 会在每个进程内开满线程，
     # 与 DataLoader worker、其他 rank 严重超订，反而拖慢整体吞吐。
     cv2.setNumThreads(1)
     torch.set_num_threads(1)
+    _WORKER_CFG = cfg
+    _WORKER_PAIR_MODE = str(getattr(
+        getattr(cfg, 'LOCAL_EXPOSURE', None), 'SURFACE_PAIR_MODE', 'off'))
     _WORKER_TRANSFORMS = build_transforms(cfg, is_train=True, defer_online=False)
     _WORKER_D2 = getattr(_WORKER_TRANSFORMS, '_local_exposure_transform', None)
+    if _WORKER_PAIR_MODE in ('mean', 'robust'):
+        _WORKER_PIXEL = build_pixel_augment_transforms(cfg, load_labels=True)
+        _WORKER_NORM = build_normalize_transform()
+    else:
+        _WORKER_PIXEL = None
+        _WORKER_NORM = None
 
 
 def _augment_one(image, box, scale, seed, surface_map=None, keypoints_px=None,
@@ -58,6 +74,9 @@ def _augment_one(image, box, scale, seed, surface_map=None, keypoints_px=None,
             keypoints_px=keypoints_px,
             sample_seed=int(seed),
         )
+    if _WORKER_PAIR_MODE in ('mean', 'robust'):
+        return _augment_one_surface_pair(
+            image, box, scale, seed, surface_map, keypoints_px, stack_context)
     transformed = _WORKER_TRANSFORMS(**kwargs)
     stats = None
     if _WORKER_D2 is not None and _WORKER_D2.last_stats is not None:
@@ -66,6 +85,54 @@ def _augment_one(image, box, scale, seed, surface_map=None, keypoints_px=None,
     return (transformed['image'],
             np.asarray(transformed['bboxes'][0], dtype=np.float32) * scale,
             payload)
+
+
+def _normalize_hwc(image_hwc):
+    out = _WORKER_NORM(image=image_hwc)
+    return out['image']
+
+
+def _augment_one_surface_pair(image, box, scale, seed, surface_map,
+                              keypoints_px, stack_context):
+    """Pixel-augment once, run D2 once, then emit 1 or 4 normalized views."""
+    kwargs = dict(
+        image=image,
+        bboxes=[box / scale],
+        class_labels=['tango'],
+    )
+    transformed = _WORKER_PIXEL(**kwargs)
+    pixel_hwc = np.ascontiguousarray(transformed['image'])
+    if pixel_hwc.ndim != 3:
+        raise ValueError('pixel augmentation must return an HWC image')
+    views_u8, stats, details, pair_info = expand_surface_pair_views(
+        pixel_hwc, surface_map, keypoints_px, _WORKER_CFG.LOCAL_EXPOSURE,
+        int(seed), pair_mode=_WORKER_PAIR_MODE)
+    if cfg_force_gray():
+        views_u8 = [_to_gray_hwc(view) for view in views_u8]
+    tensors = [_normalize_hwc(view) for view in views_u8]
+    bbox = np.asarray(transformed['bboxes'][0], dtype=np.float32) * scale \
+        if len(transformed['bboxes']) else np.array(
+            [0.0, 0.0, scale[0], scale[1]], dtype=np.float32)
+    payload = {
+        'd2': dict(stats) if stats is not None else None,
+        'stack': stack_context,
+        'group_size': int(pair_info['group_size']),
+        'four_view': bool(pair_info['four_view']),
+        'original_view_index': int(pair_info['original_view_index']),
+        'view_stats': pair_info.get('view_stats'),
+    }
+    images = tensors[0] if len(tensors) == 1 else tensors
+    return images, bbox, payload
+
+
+def cfg_force_gray():
+    return bool(getattr(getattr(_WORKER_CFG, 'AUGMENT', None),
+                        'FORCE_GRAYSCALE_INPUT', False))
+
+
+def _to_gray_hwc(image):
+    gray = cv2.cvtColor(image, cv2.COLOR_RGB2GRAY)
+    return np.stack([gray, gray, gray], axis=2)
 
 
 def _noop(_token):
@@ -96,6 +163,8 @@ class StyleBeforeAugment:
         self.d2_enabled = bool(
             getattr(cfg, 'LOCAL_EXPOSURE', None) is not None
             and cfg.LOCAL_EXPOSURE.ENABLE)
+        self.pair_mode = str(getattr(
+            getattr(cfg, 'LOCAL_EXPOSURE', None), 'SURFACE_PAIR_MODE', 'off'))
         self._reset_d2_stats()
         self.randconv = None
         # 旧核仍走 albumentations。RC_mix 在本流水线里做，不进像素 worker。
@@ -517,22 +586,66 @@ class StyleBeforeAugment:
         self._accumulate_stats(results)
         targets = dict(targets)
         targets.pop('surface_map', None)
-        targets['boundingbox'] = torch.from_numpy(
-            np.stack([box for _, box, _ in results]))
+        if self.pair_mode in ('mean', 'robust'):
+            images, targets = self._collect_surface_pair(results, targets)
+        else:
+            targets['boundingbox'] = torch.from_numpy(
+                np.stack([box for _, box, _ in results]))
+            # 汇总到 pinned 输出，供模型 forward 中现有的 non_blocking H2D 真正异步。
+            images = torch.empty((len(results),) + results[0][0].shape,
+                                 dtype=results[0][0].dtype,
+                                 pin_memory=torch.cuda.is_available())
+            for i, (image, _, _) in enumerate(results):
+                images[i].copy_(image)
         if teacher_image is not None:
             targets['teacher_image'] = teacher_image
-
-        # 汇总到 pinned 输出，供模型 forward 中现有的 non_blocking H2D 真正异步。
-        images = torch.empty((len(results),) + results[0][0].shape,
-                             dtype=results[0][0].dtype,
-                             pin_memory=torch.cuda.is_available())
-        for i, (image, _, _) in enumerate(results):
-            images[i].copy_(image)
         if self.timing_enabled:
             t_copy1 = time.perf_counter()
             self._iter_timing_ms['pixel_wait_ms'] = (t_wait1 - t_wait0) * 1000.0
             self._iter_timing_ms['collect_copy_ms'] = (t_copy1 - t_wait1) * 1000.0
         return images, targets
+
+    def _collect_surface_pair(self, results, targets):
+        group_sizes = []
+        view_images = []
+        boxes = []
+        view_stats = []
+        for image, box, payload in results:
+            payload = payload or {}
+            if isinstance(image, (list, tuple)):
+                views = list(image)
+            else:
+                views = [image]
+            group_sizes.append(len(views))
+            view_images.extend(views)
+            boxes.append(box)
+            view_stats.append(payload.get('view_stats'))
+        n_orig = len(results)
+        n_views = len(view_images)
+        repeats = torch.as_tensor(group_sizes, dtype=torch.long)
+        expanded = {}
+        for key, value in targets.items():
+            if torch.is_tensor(value) and value.ndim > 0 and int(value.shape[0]) == n_orig:
+                expanded[key] = value.repeat_interleave(repeats, dim=0)
+            elif isinstance(value, (list, tuple)) and len(value) == n_orig:
+                items = []
+                for item, size in zip(value, group_sizes):
+                    items.extend([item] * int(size))
+                expanded[key] = items
+            else:
+                expanded[key] = value
+        box_tensor = torch.from_numpy(np.stack(boxes))
+        expanded['boundingbox'] = box_tensor.repeat_interleave(repeats, dim=0)
+        expanded['surface_pair_group_sizes'] = repeats
+        expanded['surface_pair_mode'] = self.pair_mode
+        expanded['surface_pair_original_batch'] = n_orig
+        expanded['surface_pair_view_stats'] = view_stats
+        images = torch.empty((n_views,) + view_images[0].shape,
+                             dtype=view_images[0].dtype,
+                             pin_memory=torch.cuda.is_available())
+        for i, image in enumerate(view_images):
+            images[i].copy_(image)
+        return images, expanded
 
     def wrap(self, loader):
         """ 预取 `prefetch` 个 batch：当前 batch 的 GPU 增强/像素增强与训练重叠 """

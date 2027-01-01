@@ -64,6 +64,23 @@ def _split_prediction(pred, k):
     return pos_pred, dir_pred
 
 
+def geom_direction_mse_per_view(pred, heatmap, direction, num_keypoints=11):
+    """Per-view Gaussian-target geometry loss. Direction XYZ stays summed.
+
+    Returns ``(l_pos, l_dir, l_geo)`` each of shape ``[B]``.
+    ``l_geo = 0.5 * (l_pos + l_dir)``.
+    """
+    b, k, h, w = _validate_inputs(pred, heatmap, direction, int(num_keypoints))
+    pos_pred, dir_pred = _split_prediction(pred.float(), k)
+    g = heatmap.float()
+    d = direction.float().transpose(1, 2).unsqueeze(-1).unsqueeze(-1)
+    target_dir = g.unsqueeze(1) * d
+    l_pos = torch.square(pos_pred - g).sum(dim=(2, 3)).mean(dim=1)
+    l_dir = torch.square(dir_pred - target_dir).sum(dim=(1, 3, 4)).mean(dim=1)
+    l_geo = 0.5 * (l_pos + l_dir)
+    return l_pos, l_dir, l_geo
+
+
 class LossGeomDirectionMSE(nn.Module):
     """Gaussian-modulated direction target MSE (MiDGeom-B / D / E)."""
 

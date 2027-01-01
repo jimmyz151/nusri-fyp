@@ -14,6 +14,25 @@ import torch
 import torch.nn as nn
 
 
+def heatmap_mse_per_view(x, y, point_weights=None):
+    """Per-view heatmap MSE: spatial sum, then keypoint mean. Shape [B].
+
+    Final reduction is FP32. Spatial-sum / keypoint-mean matches the
+    historical heatmap MSE definition.
+    """
+    assert x.size() == y.size()
+    loss = torch.square(x.float() - y.float())
+    loss = loss.sum(dim=(2, 3))
+    if point_weights is None:
+        return loss.mean(dim=1)
+    if loss.size(1) != point_weights.numel():
+        raise ValueError(
+            f'point_weights has {point_weights.numel()} entries, '
+            f'heatmap has {loss.size(1)} channels')
+    weights = point_weights.to(device=loss.device, dtype=loss.dtype)
+    return (loss * weights).mean(dim=1) / weights.mean()
+
+
 def _weighted_heatmap_mse(x, y, point_weights):
     """Spatial-sum, keypoint-mean, batch-mean heatmap MSE."""
     assert x.size() == y.size()

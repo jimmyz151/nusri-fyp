@@ -280,6 +280,8 @@ _C.LOCAL_EXPOSURE.UNDEREXPOSURE_THRESHOLD = 0.02            # Pixel value <= thr
 _C.LOCAL_EXPOSURE.KEYPOINT_RADIUS = 8.0                     # Keypoint neighbourhood radius [crop px]
 _C.LOCAL_EXPOSURE.KEYPOINT_DAMAGE_SHARE = 0.5               # Saturated/under-exposed share that marks a damaged neighbourhood
 _C.LOCAL_EXPOSURE.GRADIENT_DAMAGE_RATIO = 0.5               # Gradient energy retention below this marks a damaged neighbourhood
+_C.LOCAL_EXPOSURE.SURFACE_PAIR_MODE = 'off'                 # 'off' keeps H; 'mean'/'robust' expand two-surface D2 samples to 4 views
+_C.LOCAL_EXPOSURE.SURFACE_PAIR_MAX_VIEWS = 32               # Max views in one GPU forward; original groups stay intact
 
 # ------------------------------------------------------------------------------ #
 # K1 weak-teacher / strong-student heatmap distillation (research only, off by default)
@@ -1217,6 +1219,33 @@ def update_config(cfg, args):
         raise ValueError('LOCAL_EXPOSURE.GRADIENT_DAMAGE_RATIO must be in (0, 1]')
     if le.ENABLE and not str(cfg.DATASET.SURFACE_MASK_DIR):
         raise ValueError('LOCAL_EXPOSURE.ENABLE requires DATASET.SURFACE_MASK_DIR')
+    pair_mode = str(getattr(le, 'SURFACE_PAIR_MODE', 'off'))
+    if pair_mode not in ('off', 'mean', 'robust'):
+        raise ValueError(
+            "LOCAL_EXPOSURE.SURFACE_PAIR_MODE must be 'off', 'mean' or 'robust'")
+    pair_max_views = int(getattr(le, 'SURFACE_PAIR_MAX_VIEWS', 32))
+    if pair_max_views < 4:
+        raise ValueError('LOCAL_EXPOSURE.SURFACE_PAIR_MAX_VIEWS must be >= 4')
+    if pair_mode != 'off':
+        if not le.ENABLE:
+            raise ValueError(
+                'LOCAL_EXPOSURE.SURFACE_PAIR_MODE mean/robust requires '
+                'LOCAL_EXPOSURE.ENABLE True')
+        if str(le.REGION) != 'surface':
+            raise ValueError(
+                'LOCAL_EXPOSURE.SURFACE_PAIR_MODE mean/robust requires '
+                "LOCAL_EXPOSURE.REGION 'surface'")
+        if cfg.MODE != 'research':
+            raise ValueError(
+                'LOCAL_EXPOSURE.SURFACE_PAIR_MODE mean/robust requires MODE research')
+        if not cfg.MIDDLE_SUPERVISION.ENABLE:
+            raise ValueError(
+                'LOCAL_EXPOSURE.SURFACE_PAIR_MODE mean/robust requires '
+                'MIDDLE_SUPERVISION.ENABLE True')
+        if list(cfg.MODEL.HEAD.LOSS_HEADS) != ['heatmap', 'geom_dir']:
+            raise ValueError(
+                'LOCAL_EXPOSURE.SURFACE_PAIR_MODE mean/robust requires '
+                "LOSS_HEADS ['heatmap', 'geom_dir']")
 
     dist = cfg.DISTILL
     if not isinstance(dist.ENABLE, bool):

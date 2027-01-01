@@ -35,6 +35,8 @@ from albumentations.core.transforms_interface import ImageOnlyTransform
 _STREAM_REGION = 1
 _STREAM_EXPOSURE = 2
 _STREAM_SHAPE = 3
+_STREAM_SURFACE_PAIR = 48191
+SURFACE_PAIR_VIEW_ROLES = (('+', '+'), ('+', '-'), ('-', '+'), ('-', '-'))
 
 _UNTRIGGERED_KEYS = (
     'region_count', 'eligible_faces', 'region_area_px', 'region_area_frac',
@@ -694,6 +696,185 @@ class LocalExposure(ImageOnlyTransform):
         self.last_stats = stats
         self.last_details = details
         return out
+
+
+def _pair_rng(sample_seed):
+    seed = int(sample_seed) & 0xFFFFFFFF
+    return np.random.default_rng(
+        np.random.SeedSequence([seed, int(_STREAM_SURFACE_PAIR)]))
+
+
+def _role_transform(img_f, gamma, gain, bias, role):
+    transformed = np.clip(
+        float(gain) * np.power(np.maximum(img_f, 0.0), float(gamma))
+        + float(bias), 0.0, 1.0)
+    if str(role) == 'shadow':
+        return np.minimum(transformed, img_f)
+    if str(role) == 'highlight':
+        return np.maximum(transformed, img_f)
+    raise ValueError("role must be 'highlight' or 'shadow'")
+
+
+def _to_uint8(out_f):
+    out_f = np.clip(out_f, 0.0, 1.0)
+    return np.clip(np.round(out_f * 255.0), 0.0, 255.0).astype(np.uint8)
+
+
+def complete_surface_pair_params(params, roles, cfg, sample_seed):
+    """Keep original H role parameters; sample only the missing opposite role.
+
+    Extra draws use an independent SeedSequence stream and do not consume the
+    original region/exposure/shape generators.
+    """
+    if len(params) != 2 or len(roles) != 2:
+        raise ValueError('surface-pair completion expects exactly two surfaces')
+    rng = _pair_rng(sample_seed)
+    completed = []
+    for role, param in zip(roles, params):
+        gamma = float(param['gamma'])
+        sigma = float(param['sigma'])
+        if str(role) == 'highlight':
+            highlight_gain = float(param['gain'])
+            highlight_bias = float(param['bias'])
+            shadow_gain = float(rng.uniform(float(cfg.SHADOW_GAIN_MIN),
+                                            float(cfg.SHADOW_GAIN_MAX)))
+        elif str(role) == 'shadow':
+            shadow_gain = float(param['gain'])
+            highlight_gain = float(rng.uniform(float(cfg.HIGHLIGHT_GAIN_MIN),
+                                               float(cfg.HIGHLIGHT_GAIN_MAX)))
+            highlight_bias = float(rng.uniform(float(cfg.HIGHLIGHT_BIAS_MIN),
+                                               float(cfg.HIGHLIGHT_BIAS_MAX)))
+        else:
+            raise ValueError("original D2 role must be 'highlight' or 'shadow'")
+        completed.append({
+            'gamma': gamma,
+            'sigma': sigma,
+            'highlight_gain': highlight_gain,
+            'highlight_bias': highlight_bias,
+            'shadow_gain': shadow_gain,
+            'original_role': str(role),
+        })
+    return completed
+
+
+def compose_surface_pair_view(image, soft_masks, pair_params, view_roles):
+    """Compose one exposure combination from the original D2 input image.
+
+    Spatial weights stay frozen. Both surfaces are applied to the same
+    original ``I``; views are never sequentially re-exposed.
+    """
+    if image.ndim != 3 or image.shape[2] != 3:
+        raise ValueError('surface-pair compose expects HWC uint8 RGB/BGR')
+    if len(soft_masks) != 2 or len(pair_params) != 2 or len(view_roles) != 2:
+        raise ValueError('surface-pair compose expects two surfaces')
+    img_f = image.astype(np.float32) / 255.0
+    out_f = img_f.copy()
+    for weight, param, token in zip(soft_masks, pair_params, view_roles):
+        if token == '+':
+            transformed = _role_transform(
+                img_f, param['gamma'], param['highlight_gain'],
+                param['highlight_bias'], 'highlight')
+        elif token == '-':
+            transformed = _role_transform(
+                img_f, param['gamma'], param['shadow_gain'], 0.0, 'shadow')
+        else:
+            raise ValueError("view role must be '+' or '-'")
+        out_f = out_f + np.asarray(weight, dtype=np.float32)[..., None] * (
+            transformed - img_f)
+    return _to_uint8(out_f)
+
+
+def original_pair_view_index(roles):
+    """Index of the original H two-surface assignment in SURFACE_PAIR_VIEW_ROLES."""
+    tokens = []
+    for role in roles:
+        if str(role) == 'highlight':
+            tokens.append('+')
+        elif str(role) == 'shadow':
+            tokens.append('-')
+        else:
+            raise ValueError("role must be 'highlight' or 'shadow'")
+    key = (tokens[0], tokens[1])
+    try:
+        return SURFACE_PAIR_VIEW_ROLES.index(key)
+    except ValueError as exc:
+        raise ValueError(f'unsupported original role pair {roles}') from exc
+
+
+def view_photometric_stats(image_in, image_out, support, cfg):
+    img_f = np.asarray(image_out, dtype=np.float32) / 255.0
+    sat = float(cfg.SATURATION_THRESHOLD)
+    under = float(cfg.UNDEREXPOSURE_THRESHOLD)
+    support = np.asarray(support, dtype=bool)
+    return {
+        'saturation_rate': float(np.mean(img_f >= sat)),
+        'underexposure_rate': float(np.mean(img_f <= under)),
+        'saturation_rate_support': (
+            float(np.mean(img_f[support] >= sat)) if support.any() else 0.0),
+        'underexposure_rate_support': (
+            float(np.mean(img_f[support] <= under)) if support.any() else 0.0),
+    }
+
+
+def expand_surface_pair_views(image, surface_map, keypoints_px, cfg,
+                              sample_seed, pair_mode='off'):
+    """Run original D2 once and optionally expand a two-surface sample.
+
+    Returns ``(views_u8, stats, details, pair_info)``. ``views_u8`` is a list
+    of HWC uint8 images. ``pair_mode='off'`` always returns the historical
+    single H view.
+    """
+    pair_mode = str(pair_mode)
+    if pair_mode not in ('off', 'mean', 'robust'):
+        raise ValueError("pair_mode must be 'off', 'mean' or 'robust'")
+    out_h, stats, details = apply_local_exposure_once(
+        image, surface_map, keypoints_px, cfg, sample_seed,
+        return_details=True)
+    pair_info = {
+        'pair_mode': pair_mode,
+        'four_view': False,
+        'group_size': 1,
+        'original_view_index': 0,
+        'view_roles': None,
+        'pair_params': None,
+        'soft_masks': None,
+        'view_stats': None,
+    }
+    if pair_mode == 'off':
+        return [out_h], stats, details, pair_info
+    faces = list(stats.get('faces') or [])
+    roles = list(stats.get('roles') or [])
+    triggered = bool(stats.get('triggered'))
+    if (not triggered) or len(faces) != 2 or details is None:
+        return [out_h], stats, details, pair_info
+    soft_masks = details.get('soft_masks')
+    if soft_masks is None or len(soft_masks) != 2:
+        raise RuntimeError('two-surface D2 details must include two soft masks')
+    pair_params = complete_surface_pair_params(
+        details['params'], roles, cfg, sample_seed)
+    views = [
+        compose_surface_pair_view(image, soft_masks, pair_params, view_roles)
+        for view_roles in SURFACE_PAIR_VIEW_ROLES
+    ]
+    support = details.get('support')
+    if support is None:
+        support = np.zeros(image.shape[:2], dtype=bool)
+        for weight in soft_masks:
+            support |= np.asarray(weight) > 1e-6
+    view_stats = [
+        view_photometric_stats(image, view, support, cfg) for view in views
+    ]
+    pair_info.update({
+        'four_view': True,
+        'group_size': 4,
+        'original_view_index': original_pair_view_index(roles),
+        'view_roles': [list(v) for v in SURFACE_PAIR_VIEW_ROLES],
+        'pair_params': pair_params,
+        'soft_masks': [np.asarray(w, dtype=np.float32) for w in soft_masks],
+        'view_stats': view_stats,
+        'support': support,
+    })
+    return views, stats, details, pair_info
 
     def get_transform_init_args_names(self):
         return ()

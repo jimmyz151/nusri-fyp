@@ -152,3 +152,39 @@ def build_transforms(cfg, is_train=True, load_labels=True, defer_online=True):
     transforms._local_exposure_transform = d2_transform
 
     return transforms
+
+
+def build_pixel_augment_transforms(cfg, load_labels=True):
+    """RandAugment-only compose used before optional surface-pair D2.
+
+    Matches the historical worker pixel path up to, but not including, D2,
+    grayscale conversion and ImageNet normalization.
+    """
+    transforms = []
+    randconv_mix = bool(getattr(cfg.AUGMENT, 'RANDCONV_MIX', False))
+    if (cfg.AUGMENT.APPLY_RANDOM_CONV
+            and not cfg.AUGMENT.RANDCONV_FIRST
+            and not randconv_mix):
+        transforms += [RandomConv(p=cfg.AUGMENT.RANDOM_CONV_PROB)]
+    if cfg.AUGMENT.RANDAUGMENT:
+        ops = _randaugment_ops(cfg.AUGMENT.DEFAULT_FLARE)
+        n_ops = min(int(cfg.AUGMENT.RANDAUGMENT_N), len(ops))
+        transforms += [A.SomeOf(ops, n=n_ops, replace=False, p=1.0)]
+    if load_labels:
+        compose = A.Compose(
+            transforms,
+            A.BboxParams(format='albumentations',
+                         label_fields=['class_labels'])
+        )
+    else:
+        compose = A.Compose(transforms)
+    compose._local_exposure_transform = None
+    return compose
+
+
+def build_normalize_transform():
+    """ImageNet normalize + tensor conversion used after D2 / surface-pair views."""
+    return A.Compose([
+        A.Normalize(mean=(0.485, 0.456, 0.406), std=(0.229, 0.224, 0.225)),
+        ToTensorV2(),
+    ])

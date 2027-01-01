@@ -4,8 +4,11 @@ Licensed under MIT License (see LICENSE.md)
 Author: Tae Ha Park (tpark94@stanford.edu)
 '''
 
-from .build import build_transforms
+from .build import (
+    build_transforms, build_pixel_augment_transforms, build_normalize_transform)
 
 __all__ = [
-    'build_transforms'
+    'build_transforms',
+    'build_pixel_augment_transforms',
+    'build_normalize_transform',
 ]

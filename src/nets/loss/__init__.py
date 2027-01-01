@@ -4,9 +4,9 @@ Licensed under MIT License (see LICENSE.md)
 Author: Tae Ha Park (tpark94@stanford.edu)
 '''
 
-from .heatmap_loss import LossHeatmapMSE, LossHeatmapMSEKD
+from .heatmap_loss import LossHeatmapMSE, LossHeatmapMSEKD, heatmap_mse_per_view
 from .segmentation_loss import LossSegmentationCE
-from .middle_geometry_loss import LossGeomDirectionMSE
+from .middle_geometry_loss import LossGeomDirectionMSE, geom_direction_mse_per_view
 
 LOSSES = {
     'mse': LossHeatmapMSE,
@@ -35,6 +35,8 @@ __all__ = [
     'LossHeatmapMSEKD',
     'LossSegmentationCE',
     'LossGeomDirectionMSE',
+    'heatmap_mse_per_view',
+    'geom_direction_mse_per_view',
     'LOSSES',
     'register_loss',
     'build_loss',

@@ -791,8 +791,51 @@ def main_worker(gpu, ngpus_per_node, args, output_dir, log_dir):
                  rank=args.rank,
                  style_augmentor=style_augmentor,
                  teacher=distill_teacher)
-        _tb_add(tb_writer, 'perf/epoch_seconds', time.time() - t_epoch, epoch+1)
+        epoch_seconds = time.time() - t_epoch
+        _tb_add(tb_writer, 'perf/epoch_seconds', epoch_seconds, epoch+1)
         _tb_add(tb_writer, 'perf/ms_per_batch', ms_per_batch, epoch+1)
+        if 'original_samples' in train_losses and epoch_seconds > 0:
+            orig_n = float(train_losses['original_samples'])
+            view_n = float(train_losses.get('expanded_views', orig_n))
+            train_losses['original_images_per_s'] = orig_n / epoch_seconds
+            train_losses['expanded_views_per_s'] = view_n / epoch_seconds
+            logger.info(
+                'Surface-pair coverage: original %d, views %d, four-view %d '
+                '(%.3f), views/sample %.3f, microbatches/step %.2f, '
+                '%.2f orig/s, %.2f views/s, epoch %.1fs',
+                int(orig_n), int(view_n),
+                int(train_losses.get('four_view_samples', 0)),
+                float(train_losses.get('four_view_fraction', 0.0)),
+                float(train_losses.get('mean_views_per_sample', 1.0)),
+                float(train_losses.get('microbatches_per_step', 1.0)),
+                float(train_losses['original_images_per_s']),
+                float(train_losses['expanded_views_per_s']),
+                epoch_seconds)
+            logger.info(
+                'Surface-pair combos: L++ %.4g L+- %.4g L-+ %.4g L-- %.4g '
+                'R_same %.4g R_opp %.4g |I| %.4g robust-mean %.4g '
+                'select same/opp/tie %.3f/%.3f/%.3f '
+                'sat ++/+-/-+/-- %.4f/%.4f/%.4f/%.4f '
+                'under ++/+-/-+/-- %.4f/%.4f/%.4f/%.4f',
+                float(train_losses.get('mean_loss_pp', 0.0)),
+                float(train_losses.get('mean_loss_pn', 0.0)),
+                float(train_losses.get('mean_loss_np', 0.0)),
+                float(train_losses.get('mean_loss_nn', 0.0)),
+                float(train_losses.get('R_same', 0.0)),
+                float(train_losses.get('R_opposite', 0.0)),
+                float(train_losses.get('mean_abs_interaction', 0.0)),
+                float(train_losses.get('robust_minus_mean', 0.0)),
+                float(train_losses.get('same_selected_fraction', 0.0)),
+                float(train_losses.get('opposite_selected_fraction', 0.0)),
+                float(train_losses.get('tie_fraction', 0.0)),
+                float(train_losses.get('sat_pp', 0.0)),
+                float(train_losses.get('sat_pn', 0.0)),
+                float(train_losses.get('sat_np', 0.0)),
+                float(train_losses.get('sat_nn', 0.0)),
+                float(train_losses.get('under_pp', 0.0)),
+                float(train_losses.get('under_pn', 0.0)),
+                float(train_losses.get('under_np', 0.0)),
+                float(train_losses.get('under_nn', 0.0)))
         if getattr(getattr(cfg.TRAIN, 'EFFICIENCY', None), 'TIMING', False):
             for tag, key in (
                 ('perf/samples_per_s', 'samples_per_s'),

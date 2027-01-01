@@ -6,7 +6,7 @@ type: index
 status: active
 language: zh
 created: 2026-12-18
-updated: 2026-12-30
+updated: 2026-12-31
 audience: [human, agent]
 tags: [diagnostics, failure-analysis, feature-analysis, illumination, statistics, code-map]
 sources:
@@ -37,6 +37,7 @@ evidence_level: primary
 5. **解码/求解不是主因**：DARK 是改善项（0.65–0.80 px）；PnP 压力下失败为 0；误差来自 heatmap 定位与整体刚体位姿错误。
 6. **模型机制线索**：P8 身份错配不是主瓶颈（clean PCK@10 99.24%）；P10 误差有强刚体结构（非刚体残差 35–50%），大误差更像整体错误刚体位姿；P12 末段 Block 10–12 在 `overexpose_shadow` 下与任务相关表征退化，但只作线索；P6 固定 Probe 可解码性随深度单调上升（clean PCK@10 39.5%→99.3%），Block 12 失败点约 24% 可被浅层补回但逐帧救援有限，逐点选层 Oracle 增益温和；P7 空间波动超出量化对照但姿态几乎不受影响。
 7. **光照诊断**：P5 显示冻结 v1.1 在完整增强 + D2 下明显变差；D2-A 压力集好但干净合成/HIL Lightbox 退化；D2-B 三 seed Sunlamp 稳健改善但 Lightbox CI 含 0、干净合成退化；压力集不能预测 Sunlamp（记录为不一致）。
+8. **Counterfactual Crop（2026-12-31）**：冻结 H seed 2025、Synthetic 全量五窗口诊断为情形 A。Primary `D_direction` 95% CI 全在 0 以下，`D_angle` CI 含 0；Toward 未表现出相对 Away / 正交方向的额外精度损失。不建议立即进入训练侧裁剪干预。
 
 ## 2. 主题笔记
 
@@ -53,6 +54,7 @@ evidence_level: primary
 | [p6-design.md](p6-design.md) | P6 逐层 decodability：可解码性随深度单调上升，深层近完全可解码；Block 12 失败点约 24% 可被浅层补回、逐帧救援有限、Oracle 增益温和 |
 | [k1-diagnostics.md](k1-diagnostics.md) | K1 teacher/student precheck、lambda sensitivity（训练前诊断） |
 | [training-efficiency.md](training-efficiency.md) | 2026-12-30 训练耗时审计、效率开关无数据验证、未完成计时作业 |
+| [midgeom-counterfactual-crop.md](midgeom-counterfactual-crop.md) | 2026-12-31 MiDGeom-H 竞争姿态反事实裁剪机制诊断，情形 A |
 
 ## 3. 诊断代码地图（统一在 `src/tools/diagnostics/`）
 
@@ -84,6 +86,7 @@ evidence_level: primary
 | `verify_middle_geometry.py` | MidGeom-A/B 无数据工程自检 | `06_Hypotheses/middle-geometry-supervision.md` |
 | `audit_training_time.py` | 只读审计已完成训练日志的墙钟 / ms/batch / 验证耗时 | training-efficiency |
 | `verify_training_efficiency.py` | MiDGeom-H 训练效率开关无数据验证 | training-efficiency |
+| `diag_midgeom_counterfactual_crop.py` | MiDGeom-H 五窗口反事实裁剪机制诊断 | midgeom-counterfactual-crop |
 
 > 2026-12-30 工作树以 `zznet_v2.2` 为基线后，已测探索臂的 `verify_*.py` 随实现代码移出当前树；结论仍在对应假设页与 `current-state.md`。
 
