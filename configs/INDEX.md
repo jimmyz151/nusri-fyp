@@ -19,6 +19,8 @@
 | `zznet-S-midgeom-backbone-lr.yaml` | MiDGeom-BackboneLR：H + 骨干统一较低 LR（12 个 Block 倍率算术平均）；seed 2025 已完成 |
 | `zznet-S-midgeom-layer-decay95.yaml` | MiDGeom-LayerDecay95：H + 预训练骨干逐层 LR 衰减（decay 0.95）；seed 2025 已完成 |
 | `zznet-S-midgeom-layer-decay95-randconv75.yaml` | MiDGeom-LayerDecay95-RandConv75：LayerDecay95 + `RANDOM_CONV_PROB 0.75`；seed 2025 已完成 |
+| `zznet-S-midgeom-layer-decay95-randconv75-betamix.yaml` | MiDGeom-LayerDecay95-RandConv75-BetaMix：父实验 + RC_mix `alpha ~ Beta(2,2)`；seed 2025 探索 |
+| `zznet-S-midgeom-layer-decay925-randconv75.yaml` | MiDGeom-LayerDecay925-RandConv75：LayerDecay95-RandConv75 + `LAYER_DECAY 0.925`；seed 2025 探索 |
 | `zznet-S-midgeom-surface-mean.yaml` | MiDGeom-SurfaceMean：H + 双面 D2 四视图主损失平均；seed 2025 探索 |
 | `zznet-S-midgeom-surface-robust.yaml` | MiDGeom-SurfaceRobust：H + 双面 D2 四视图 `max(R_same, R_opposite)`；seed 2025 探索 |
 | `zznet-S-midgeom-body-rotation.yaml` | MiDGeom-BodyRotation：H 配方，训练期把相机系径向换成 `R @ C @ u_i`（`C` 为绕物体 +Z 转 +90°）；尚未训练 |

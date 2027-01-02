@@ -208,6 +208,10 @@ _C.AUGMENT.RANDCONV_ZERO_MOMENT = False                 # True: remove x/y first
                                                         # RC_mix [out,in,k,k] kernel (triggered, k>1);
                                                         # keeps kernel sum and sum of squares. Requires
                                                         # APPLY_RANDOM_CONV + RANDCONV_FIRST + RANDCONV_MIX.
+_C.AUGMENT.RANDCONV_ALPHA_DIST = 'uniform'              # RC_mix blend: 'uniform' keeps alpha ~ U(0,1);
+                                                        # 'beta22' maps the same U(0,1) draw through the
+                                                        # Beta(2,2) inverse CDF. Requires APPLY_RANDOM_CONV
+                                                        # + RANDCONV_FIRST + RANDCONV_MIX when not uniform.
 
 # - Fourier Amplitude Mix (MiDGeom-FourierMix, training only)
 #   448x448 RoI 裁剪后、RC_mix 前：从同 batch 另选一张图做供体，保留源图相位，
@@ -2846,6 +2850,17 @@ def update_config(cfg, args):
                 and cfg.AUGMENT.RANDCONV_MIX):
             raise ValueError(
                 'RANDCONV_ZERO_MOMENT requires APPLY_RANDOM_CONV, '
+                'RANDCONV_FIRST and RANDCONV_MIX')
+    alpha_dist = str(cfg.AUGMENT.RANDCONV_ALPHA_DIST)
+    if alpha_dist not in ('uniform', 'beta22'):
+        raise ValueError(
+            "AUGMENT.RANDCONV_ALPHA_DIST must be 'uniform' or 'beta22'")
+    if alpha_dist != 'uniform':
+        if not (cfg.AUGMENT.APPLY_RANDOM_CONV
+                and cfg.AUGMENT.RANDCONV_FIRST
+                and cfg.AUGMENT.RANDCONV_MIX):
+            raise ValueError(
+                'RANDCONV_ALPHA_DIST beta22 requires APPLY_RANDOM_CONV, '
                 'RANDCONV_FIRST and RANDCONV_MIX')
     if not isinstance(cfg.AUGMENT.FOURIER_MIX.ENABLE, bool):
         raise ValueError('AUGMENT.FOURIER_MIX.ENABLE must be True or False')

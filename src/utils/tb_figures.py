@@ -1066,9 +1066,13 @@ def _augment_stage_images(cfg, clean, style_aug=None, deepaug=None,
         # 示意图固定 prob=1.0 强制展示 RC_mix，仅用于面板；开关与训练配置一致。
         zero_moment = bool(
             getattr(cfg.AUGMENT, 'RANDCONV_ZERO_MOMENT', False))
+        alpha_dist = str(getattr(cfg.AUGMENT, 'RANDCONV_ALPHA_DIST', 'uniform'))
         cur = apply_rc_mix_batch(cur, [int(getattr(cfg, 'SEED', 0)) % (2 ** 31)],
-                                 prob=1.0, zero_moment=zero_moment)
-        stages.append(('RC_mix', hwc01(cur[0])))
+                                 prob=1.0, zero_moment=zero_moment,
+                                 alpha_dist=alpha_dist)
+        rc_label = 'RC_mix' if alpha_dist == 'uniform' else (
+            'RC_mix (Beta(2,2) mix)')
+        stages.append((rc_label, hwc01(cur[0])))
 
     if deepaug is not None:
         cur = deepaug(cur.to(device), normalized=False).float().cpu()

@@ -81,19 +81,40 @@ def _remove_first_moments(weight_np, k):
         mu + v * (norm(z) / norm(v)), dtype=np.float32)
 
 
+def _alpha_from_uniform(u, alpha_dist='uniform'):
+    """Map one U(0,1) draw to the RC_mix blend coefficient.
+
+    ``uniform`` keeps alpha = u. ``beta22`` applies the exact Beta(2,2)
+    inverse CDF F(alpha) = 3 alpha^2 - 2 alpha^3, so each triggered image
+    still consumes the original single uniform sample.
+    """
+    dist = str(alpha_dist)
+    if dist == 'uniform':
+        return float(u)
+    if dist == 'beta22':
+        # Clamp only the inverse-CDF argument; the RNG draw itself is unchanged.
+        t = max(-1.0, min(1.0, 1.0 - 2.0 * float(u)))
+        return 0.5 - math.sin(math.asin(t) / 3.0)
+    raise ValueError("RC_mix alpha_dist must be 'uniform' or 'beta22'")
+
+
 def apply_rc_mix_batch(images, seeds, prob=0.5, k_choices=(1, 3, 5, 7),
-                       zero_moment=False):
+                       zero_moment=False, alpha_dist='uniform'):
     """Xu RC_mix on an NCHW float tensor. No whitening and no bias.
 
     Each kept image uses a fresh k x k x 3 x 3 kernel,
     weight ~ N(0, 1/(3k^2)) with that variance, k in ``k_choices``.
-    The blend is alpha * conv(x) + (1 - alpha) * x, alpha ~ U(0, 1).
-    Zero padding keeps the spatial size. A draw >= prob leaves the image.
-    With ``zero_moment=True``, triggered k>1 kernels remove x/y first spatial
-    moments per [out,in] pair after sampling (no extra RNG draws).
+    The blend is alpha * conv(x) + (1 - alpha) * x. Default alpha ~ U(0, 1);
+    ``alpha_dist='beta22'`` uses Beta(2,2) via the inverse CDF of the same
+    uniform draw. Zero padding keeps the spatial size. A draw >= prob leaves
+    the image. With ``zero_moment=True``, triggered k>1 kernels remove x/y
+    first spatial moments per [out,in] pair after sampling (no extra RNG draws).
     """
     if images.ndim != 4 or int(images.shape[1]) != 3:
         raise ValueError('RC_mix expects NCHW images with 3 channels')
+    dist = str(alpha_dist)
+    if dist not in ('uniform', 'beta22'):
+        raise ValueError("RC_mix alpha_dist must be 'uniform' or 'beta22'")
     out = images.clone()
     choices = tuple(int(k) for k in k_choices)
     with torch.no_grad():
@@ -108,7 +129,7 @@ def apply_rc_mix_batch(images, seeds, prob=0.5, k_choices=(1, 3, 5, 7),
                 weight_np = _remove_first_moments(weight_np, k)
             weight = torch.from_numpy(weight_np).to(
                 device=images.device, dtype=images.dtype)
-            alpha = float(rng.uniform(0.0, 1.0))
+            alpha = _alpha_from_uniform(float(rng.uniform(0.0, 1.0)), dist)
             filtered = F.conv2d(out[index:index + 1], weight, padding=k // 2)
             out[index:index + 1] = (
                 alpha * filtered + (1.0 - alpha) * out[index:index + 1])

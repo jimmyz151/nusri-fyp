@@ -162,6 +162,8 @@ class StyleBeforeAugment:
         self.randconv_first = bool(cfg.AUGMENT.RANDCONV_FIRST)
         self.randconv_mix = bool(cfg.AUGMENT.RANDCONV_MIX)
         self.randconv_prob = float(cfg.AUGMENT.RANDOM_CONV_PROB)
+        self.randconv_alpha_dist = str(getattr(
+            cfg.AUGMENT, 'RANDCONV_ALPHA_DIST', 'uniform'))
         self.d2_enabled = bool(
             getattr(cfg, 'LOCAL_EXPOSURE', None) is not None
             and cfg.LOCAL_EXPOSURE.ENABLE)
@@ -333,7 +335,8 @@ class StyleBeforeAugment:
         from dataset.transforms.randconv import apply_rc_mix_batch
         seeds = [self._image_seed(batch_idx, i) for i in range(images.shape[0])]
         return apply_rc_mix_batch(
-            images, seeds, prob=self.randconv_prob)
+            images, seeds, prob=self.randconv_prob,
+            alpha_dist=getattr(self, 'randconv_alpha_dist', 'uniform'))
 
     def _count_copy(self, tensor, direction):
         nbytes = int(tensor.numel() * tensor.element_size())

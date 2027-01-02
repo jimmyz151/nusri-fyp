@@ -1,14 +1,14 @@
 ---
 id: KB-00-003
-title: 当前状态与待决策事项（2027-01-01）
+title: 当前状态与待决策事项（2027-01-02）
 category: 00_Index
 type: note
 status: active
 language: zh
 created: 2026-12-18
-updated: 2027-01-01
+updated: 2027-01-02
 audience: [human, agent]
-tags: [status, zznet_v1.1, D2-B, zznet_v2.2, MiDGeom-H, BodyRotation, CoarseAux, SurfaceMean, SurfaceRobust, LayerDecay, BackboneLR, LayerDecay95, fail30, E_q, evidence-boundary, training-efficiency]
+tags: [status, zznet_v1.1, D2-B, zznet_v2.2, MiDGeom-H, BodyRotation, CoarseAux, SurfaceMean, SurfaceRobust, LayerDecay, BackboneLR, LayerDecay95, LayerDecay925, BetaMix, fail30, E_q, evidence-boundary, training-efficiency]
 sources:
   - docs/zznet-knowledge/10_Archive/review-zznet-S_261218.md
   - README.md
@@ -97,6 +97,10 @@ sources:
   - results/tables/baseline_s/zznet-S_baseline_v2.2_midgeom_layer_decay95_270101_seed2025/
   - experiments/baseline_s/zznet-S_baseline_v2.2_midgeom_layer_decay95_randconv75_270101_seed2025/metrics.csv
   - results/tables/baseline_s/zznet-S_baseline_v2.2_midgeom_layer_decay95_randconv75_270101_seed2025/
+  - experiments/baseline_s/zznet-S_baseline_v2.2_midgeom_layer_decay95_randconv75_betamix_270101_seed2025/metrics.csv
+  - results/tables/baseline_s/zznet-S_baseline_v2.2_midgeom_layer_decay95_randconv75_betamix_270101_seed2025/
+  - experiments/baseline_s/zznet-S_baseline_v2.2_midgeom_layer_decay925_randconv75_270101_seed2025/metrics.csv
+  - results/tables/baseline_s/zznet-S_baseline_v2.2_midgeom_layer_decay925_randconv75_270101_seed2025/
 related:
   - 00_Index/project-overview.md
   - 05_Experiments/baseline-s.md
@@ -105,7 +109,7 @@ related:
 evidence_level: primary
 ---
 
-# 当前状态与待决策事项（2027-01-01）
+# 当前状态与待决策事项（2027-01-02）
 
 > 本页是知识库的现行状态记录，由 `independent-reviewer` 在每次训练/测试/评估结束后在同一轮刷新。判定以本页与磁盘 `experiments/<EXP>/metrics.csv` 为准；与原始记录冲突时以磁盘记录为准并同步更新本页。
 
@@ -142,6 +146,8 @@ evidence_level: primary
 29. **2026-12-31 / 2027-01-01 MiDGeom-SurfaceMean / MiDGeom-SurfaceRobust seed 2025 探索完成**：两臂直接对照均为 MiDGeom-H / `zznet_v2.2` seed 2025。SurfaceMean：LB `E_q*` 2.761484° / `E_t*` 0.01690 / `E_pose*` 0.06510 / fail30 60 (0.8902%)；SL 3.428295° / 0.02044 / 0.08028 / 28 (1.0032%)；SY 0.577898° / 0.00378 / 0.01387 / 3 (0.0250%)，三域 reject 0。相对 H 两真实域 `E_q*`/`E_t*`/`E_pose*`/fail30 均退化（LB +0.021935°、SL +0.167272°；逐帧配对 fail30 LB 救回 17 / 新增 27 / 持续 33，SL 5 / 14 / 14，SY 3 / 1 / 2），SY 三项更低且 fail30 5→3，状态 `negative`。SurfaceRobust：LB 2.773205° / 0.01719 / 0.06559 / 56 (0.8309%)；SL 3.232663° / 0.01822 / 0.07464 / 25 (0.8957%)；SY 0.587132° / 0.00389 / 0.01414 / 5 (0.0417%)，三域 reject 0。相对 H：LB 全指标退化（`E_q*` +0.033656°，fail30 50→56，救回 15 / 新增 21 / 持续 35）；SL `E_q*` −0.028360° 且 `E_pose*` 略低，但 `E_t*` 0.01791→0.01822、fail30 19→25（3 / 9 / 16）；SY 三项略低、fail30 5→5（1 / 1 / 4），状态 `mixed`。配对 bootstrap（10,000，seed 20261231）两臂两真实域 `E_q*` 95% CI 均含 0。推理 Params 22,725,003 / FLOPs 48,070,150,144 与 H 相同；latency 来自 console Inference cost（synthetic 最后一次）：SurfaceMean 3.737 / 3.786 ms、SurfaceRobust 3.764 / 3.972 ms（median / P95）。训练期 four-view 扩展改变预算，无 equal-cost 对照。单 seed，不宣称显著、不锁定、不正式关闭；HIL 为开发域；当前方法线基线仍为 `zznet_v2.2`。
 30. **2027-01-01 MiDGeom-LayerDecay / MiDGeom-BackboneLR seed 2025 探索完成**：两臂直接对照均为 MiDGeom-H / `zznet_v2.2` seed 2025；BackboneLR 是 LayerDecay 的均值学习率对照。LayerDecay：LB `E_q*` 2.846400° / `E_t*` 0.01700 / `E_pose*` 0.06667 / fail30 55 (0.8160%)；SL 2.975822° / 0.01704 / 0.06898 / 17 (0.6091%)；SY 0.546850° / 0.00361 / 0.01316 / 4 (0.0334%)，三域 reject 0。相对 H：LB 全指标退化（`E_q*` +0.106851°，fail30 50→55，救回 19 / 新增 24 / 持续 31）；SL 全指标更好（`E_q*` −0.285201°，fail30 19→17，8 / 6 / 11）；SY 全指标更好（`E_q*` −0.049567°，fail30 5→4，2 / 1 / 3），状态 `mixed`。BackboneLR：LB 2.877305° / 0.01855 / 0.06877 / 61 (0.9050%)；SL 3.200961° / 0.01782 / 0.07369 / 22 (0.7882%)；SY 0.592357° / 0.00411 / 0.01445 / 4 (0.0334%)，三域 reject 0。相对 H：LB 全指标退化（`E_q*` +0.137756°，fail30 50→61，18 / 29 / 32）；SL `E_q*` −0.060062° 且 `E_t*`/`E_pose*` 略低，但 fail30 19→22（9 / 12 / 10）；SY `E_q*` −0.004060°、fail30 5→4，但 `E_t*`/`E_pose*` 略高，状态 `mixed`。相对 BackboneLR，LayerDecay 三域 `E_q*` 点估计更低（LB −0.030905°、SL −0.225139°、SY −0.045507°）。两臂 `cost.json`：推理 Params 22,725,003 / FLOPs 48,070,150,144 与 H 相同；latency LayerDecay 3.809 / 3.876 ms、BackboneLR 3.819 / 3.873 ms（median / P95，synthetic 最后写入）；H seed 2025 latency `missing`。两臂均在 epoch 8 后续训至 30。单 seed，未做配对 bootstrap / 多 seed / 消融，不宣称显著、不锁定、不正式关闭；HIL 为开发域；当前方法线基线仍为 `zznet_v2.2`。
 31. **2027-01-01 MiDGeom-LayerDecay95 / MiDGeom-LayerDecay95-RandConv75 seed 2025 探索完成**：两臂直接对照均为 MiDGeom-H / `zznet_v2.2` seed 2025。LayerDecay95：LB `E_q*` 2.721564° / `E_t*` 0.01560 / `E_pose*` 0.06310 / fail30 50 (0.7418%)；SL 3.295001° / 0.01636 / 0.07387 / 20 (0.7166%)；SY 0.566957° / 0.00398 / 0.01388 / 6 (0.0500%)，三域 reject 0。相对 H：LB `E_q*` −0.017985° 且 `E_pose*` 略低，但 `E_t*` 0.01530→0.01560、fail30 50→50（救回 18 / 新增 18 / 持续 32）；SL `E_q*` +0.033978°、fail30 19→20（6 / 7 / 13），仅 `E_t*`/`E_pose*` 略低；SY `E_q*` −0.029460° 但 fail30 5→6（1 / 2 / 4），状态 `mixed`。相对 LayerDecay 0.90，LB `E_q*` 2.846400°→2.721564°、fail30 55→50，但 SL 2.975822°→3.295001°、SY 0.546850°→0.566957°，未保留 0.90 的 Sunlamp/Synthetic 收益。LayerDecay95-RandConv75：LB 2.502141° / 0.01492 / 0.05859 / 35 (0.5193%)；SL 3.078765° / 0.01609 / 0.06982 / 19 (0.6808%)；SY 0.584389° / 0.00392 / 0.01412 / 3 (0.0250%)，三域 reject 0。相对 H：两真实域 `E_q*`/`E_t*`/`E_pose*` 均更好（LB −0.237408°，SL −0.182258°），fail30 LB 50→35（25 / 10 / 25）、SL 19→19（9 / 9 / 10）；SY 全指标更好、fail30 5→3（2 / 0 / 3），状态 `mixed`。相对同 seed LayerDecay95，提高 RandConv 概率后 LB/SL `E_q*` 更低。两臂 `cost.json`：推理 Params 22,725,003 / FLOPs 48,070,150,144 与 H 相同；latency LayerDecay95 3.822 / 3.896 ms、组合臂 3.732 / 3.795 ms（median / P95，synthetic 最后写入）；H seed 2025 latency `missing`。单 seed，未做配对 bootstrap / 多 seed / 消融，不宣称显著、不锁定、不正式关闭；HIL 为开发域；当前方法线基线仍为 `zznet_v2.2`。
+32. **2027-01-02 MiDGeom-LayerDecay95-RandConv75-BetaMix seed 2025 探索完成**：直接 parent 为 LayerDecay95-RandConv75 seed 2025；仅把 RC_mix 混合系数由 Uniform(0,1) 改为 Beta(2,2)。LB `E_q*` 2.600694° / `E_t*` 0.01479 / `E_pose*` 0.06018 / fail30 49 (0.7270%)；SL 3.354670° / 0.01805 / 0.07660 / 25 (0.8957%)；SY 0.582530° / 0.00377 / 0.01394 / 5 (0.0417%)，三域 reject 0。相对 parent：两真实域 `E_q*`/`E_t*`/`E_pose*`/fail30 均退化（LB +0.098553°、SL +0.275905°；逐帧配对 fail30 LB 救回 10 / 新增 24 / 持续 25，SL 8 / 14 / 11，SY 0 / 2 / 3）；SY `E_q*` −0.001859° 但 fail30 3→5，状态 `negative`。相对 H seed 2025：LB `E_q*` 更低、fail30 49 vs 50；SL `E_q*` 更高、fail30 25 vs 19。`cost.json`：推理 Params 22,725,003 / FLOPs 48,070,150,144 与 H 相同；训练 Params 23,927,991；latency 4.325 / 4.963 ms（median / P95，synthetic 最后写入）；推理 peak_mem 124.94 MB；训练峰值显存 `missing`。单 seed，未做配对 bootstrap / 多 seed / 消融，不宣称显著、不锁定、不正式关闭；HIL 为开发域；当前方法线基线仍为 `zznet_v2.2`。
+33. **2027-01-02 MiDGeom-LayerDecay925-RandConv75 seed 2025 探索完成**：直接 parent 为 LayerDecay95-RandConv75 seed 2025；仅把 `LAYER_DECAY` 由 0.95 改为 0.925。LB `E_q*` 2.581863° / `E_t*` 0.01548 / `E_pose*` 0.06055 / fail30 40 (0.5935%)；SL 3.298344° / 0.01763 / 0.07520 / 21 (0.7524%)；SY 0.576960° / 0.00372 / 0.01379 / 4 (0.0334%)，三域 reject 0。相对 parent：两真实域 `E_q*`/`E_t*`/`E_pose*`/fail30 均退化（LB +0.079722°、SL +0.219579°；逐帧配对 fail30 LB 救回 12 / 新增 17 / 持续 23，SL 9 / 11 / 10，SY 0 / 1 / 3）；SY `E_q*` −0.007429° 但 fail30 3→4，状态 `negative`。相对 H seed 2025：LB `E_q*` 更低、fail30 40 vs 50；SL `E_q*` 更高、fail30 21 vs 19。`cost.json`：推理 Params 22,725,003 / FLOPs 48,070,150,144 与 H 相同；训练 Params 23,927,991；latency 3.710 / 3.788 ms（median / P95，synthetic 最后写入）；推理 peak_mem 124.94 MB；训练峰值显存 `missing`。更强衰减同时改变层间 LR 分布与骨干均值 LR。单 seed，未做配对 bootstrap / 多 seed / 消融，不宣称显著、不锁定、不正式关闭；HIL 为开发域；当前方法线基线仍为 `zznet_v2.2`。
 
 ## 冻结基线（3-seed reproduction）
 
@@ -663,6 +669,39 @@ evidence_level: primary
 - 成本（`cost.json`，synthetic 最后写入）：两臂推理 Params 22,725,003 / FLOPs 48,070,150,144（与 H 相同）；训练 Params 23,927,991；latency LayerDecay95 3.822 / 3.896 ms、组合臂 3.732 / 3.795 ms（median / P95）；推理 peak_mem 124.94 MB；训练峰值显存 `missing`。墙钟 LayerDecay95 4h 4m 43s、组合臂 3h 49m 33s；平均 ms/batch 322.2 / 301.9。
 - 判读：seed 2025 单模型探索。LayerDecay95 相对 H 跨域方向不一致，状态 `mixed`。组合臂相对 H 两真实域 `E_q*`/`E_t*`/`E_pose*` 点估计均更好，但 SL fail30 持平，状态 `mixed`。探索期望 LB `E_q*` < 2.70°、SL `E_q*` < 3.10°、LB fail30 < 50、SL fail30 < 19：LayerDecay95 四项均未达；组合臂前三项点估计达到，SL fail30 持平 19。相对 README 第一阶段：两臂 LB/SL `E_q*`/`E_pose*`/fail30 点估计均达线；进阶 `E_q*` 两域均未达。未做配对 bootstrap / 多 seed / 消融。HIL 为开发域。当前方法线基线仍为 `zznet_v2.2`。
 
+## 2027-01-02 MiDGeom-LayerDecay95-RandConv75-BetaMix（v2.2，seed 2025）
+
+配置：`configs/active/zznet-S-midgeom-layer-decay95-randconv75-betamix.yaml`（LayerDecay95-RandConv75，仅 RC_mix 混合系数由 Uniform(0,1) 改为 Beta(2,2)）。直接 parent：`zznet-S_baseline_v2.2_midgeom_layer_decay95_randconv75_270101_seed2025`。历史参考：MiDGeom-H seed 2025。记录：`experiments/baseline_s/zznet-S_baseline_v2.2_midgeom_layer_decay95_randconv75_betamix_270101_seed2025/`。2027-01-01 23:32:40 启动（GPU 0），2027-01-02 03:11:29 完成 rc=0；03:11:49–03:21:11 三域全量测试。`model_final.pth.tar`，Protocol A + strict spnv3，AUTO_RESUME False，连续 30 epoch，无续训，reject 0。
+
+| 臂（seed 2025） | lightbox `E_q*` / `E_t*` / `E_pose*` / fail30 | sunlamp `E_q*` / `E_t*` / `E_pose*` / fail30 | synthetic `E_q*` / `E_t*` / `E_pose*` / fail30 |
+| --- | --- | --- | --- |
+| H（历史参考） | 2.739549° / 0.01530 / 0.06312 / 0.742% (50) | 3.261023° / 0.01791 / 0.07482 / 0.681% (19) | 0.596417° / 0.00393 / 0.01434 / 0.042% (5) |
+| LayerDecay95-RandConv75（直接 parent） | 2.502141° / 0.01492 / 0.05859 / 0.5193% (35) | 3.078765° / 0.01609 / 0.06982 / 0.6808% (19) | 0.584389° / 0.00392 / 0.01412 / 0.0250% (3) |
+| **MiDGeom-LayerDecay95-RandConv75-BetaMix** | **2.600694° / 0.01479 / 0.06018 / 0.7270% (49)** | **3.354670° / 0.01805 / 0.07660 / 0.8957% (25)** | **0.582530° / 0.00377 / 0.01394 / 0.0417% (5)** |
+
+- 覆盖：三域 n=6740 / 2791 / 11994，reject 0。raw `E_q` 2.60173° / 3.35510° / 0.58253°。
+- 相对直接 parent：LB `E_q*` +0.098553°、`E_t*` 0.01492→0.01479、`E_pose*` 0.05859→0.06018、fail30 35→49；SL `E_q*` +0.275905°、`E_t*` 0.01609→0.01805、`E_pose*` 0.06982→0.07660、fail30 19→25；SY `E_q*` −0.001859°、`E_t*` 0.00392→0.00377、`E_pose*` 0.01412→0.01394、fail30 3→5。逐帧配对 fail30：LB 救回 10 / 新增 24 / 持续 25，SL 8 / 14 / 11，SY 0 / 2 / 3。P95/P99 raw：LB 6.5116/20.0533→6.6702/22.0574，SL 6.3437/15.7929→6.7386/26.1390，SY 1.4373/3.0052→1.4153/2.8719。
+- 相对 H seed 2025：LB `E_q*` −0.138855°、fail30 50→49；SL `E_q*` +0.093647°、fail30 19→25；SY `E_q*` −0.013887°、fail30 5→5。
+- 成本（`cost.json`，synthetic 最后写入）：推理 Params 22,725,003 / FLOPs 48,070,150,144（与 H 相同）；训练 Params 23,927,991；latency 4.325 / 4.963 ms（median / P95）；推理 peak_mem 124.94 MB；训练峰值显存 `missing`。墙钟 3h 38m 49s；平均 287.3 ms/batch。
+- 判读：seed 2025 单模型探索。相对直接 parent，Lightbox 与 Sunlamp 的 `E_q*` 与 fail30 四项均退化，状态 `negative`。相对 README 第一阶段：LB/SL `E_q*`/`E_pose*`/fail30 点估计达线；进阶 `E_q*` 两域均未达。未做配对 bootstrap / 多 seed / 消融。HIL 为开发域。当前方法线基线仍为 `zznet_v2.2`。
+
+## 2027-01-02 MiDGeom-LayerDecay925-RandConv75（v2.2，seed 2025）
+
+配置：`configs/active/zznet-S-midgeom-layer-decay925-randconv75.yaml`（LayerDecay95-RandConv75，仅 `LAYER_DECAY 0.95→0.925`）。直接 parent：`zznet-S_baseline_v2.2_midgeom_layer_decay95_randconv75_270101_seed2025`。历史参考：MiDGeom-H seed 2025、LayerDecay90、LayerDecay95、RandConv75。记录：`experiments/baseline_s/zznet-S_baseline_v2.2_midgeom_layer_decay925_randconv75_270101_seed2025/`。2027-01-01 23:33:52 启动（GPU 1），2027-01-02 03:15:53 完成 rc=0；03:16:19–03:25:41 三域全量测试。03:31 重复测试 FileExistsError，沿用首次成功输出。`model_final.pth.tar`，Protocol A + strict spnv3，AUTO_RESUME False，连续 30 epoch，无续训，reject 0。
+
+| 臂（seed 2025） | lightbox `E_q*` / `E_t*` / `E_pose*` / fail30 | sunlamp `E_q*` / `E_t*` / `E_pose*` / fail30 | synthetic `E_q*` / `E_t*` / `E_pose*` / fail30 |
+| --- | --- | --- | --- |
+| H（历史参考） | 2.739549° / 0.01530 / 0.06312 / 0.742% (50) | 3.261023° / 0.01791 / 0.07482 / 0.681% (19) | 0.596417° / 0.00393 / 0.01434 / 0.042% (5) |
+| LayerDecay95-RandConv75（直接 parent） | 2.502141° / 0.01492 / 0.05859 / 0.5193% (35) | 3.078765° / 0.01609 / 0.06982 / 0.6808% (19) | 0.584389° / 0.00392 / 0.01412 / 0.0250% (3) |
+| **MiDGeom-LayerDecay925-RandConv75** | **2.581863° / 0.01548 / 0.06055 / 0.5935% (40)** | **3.298344° / 0.01763 / 0.07520 / 0.7524% (21)** | **0.576960° / 0.00372 / 0.01379 / 0.0334% (4)** |
+
+- 覆盖：三域 n=6740 / 2791 / 11994，reject 0。raw `E_q` 2.58296° / 3.29857° / 0.57696°。
+- 相对直接 parent：LB `E_q*` +0.079722°、`E_t*` 0.01492→0.01548、`E_pose*` 0.05859→0.06055、fail30 35→40；SL `E_q*` +0.219579°、`E_t*` 0.01609→0.01763、`E_pose*` 0.06982→0.07520、fail30 19→21；SY `E_q*` −0.007429°、`E_t*` 0.00392→0.00372、`E_pose*` 0.01412→0.01379、fail30 3→4。逐帧配对 fail30：LB 救回 12 / 新增 17 / 持续 23，SL 9 / 11 / 10，SY 0 / 1 / 3。P95/P99 raw：LB 6.5116/20.0533→6.8678/20.3478，SL 6.3437/15.7929→6.5690/20.8485，SY 1.4373/3.0052→1.4202/2.9880。
+- 相对 H seed 2025：LB `E_q*` −0.157686°、fail30 50→40；SL `E_q*` +0.037321°、fail30 19→21；SY `E_q*` −0.019457°、fail30 5→4。
+- 成本（`cost.json`，synthetic 最后写入）：推理 Params 22,725,003 / FLOPs 48,070,150,144（与 H 相同）；训练 Params 23,927,991；latency 3.710 / 3.788 ms（median / P95）；推理 peak_mem 124.94 MB；训练峰值显存 `missing`。墙钟 3h 42m 1s；平均 291.4 ms/batch。
+- epoch-30 drift 仅观察：parent patch/block1/block6/block12 0.527807 / 0.294230 / 0.445183 / 0.209281；本臂 0.370411 / 0.223822 / 0.383774 / 0.196321。drift 不作选模或选 epoch 依据。
+- 判读：seed 2025 单模型探索。相对直接 parent，Lightbox 与 Sunlamp 的 `E_q*` 与 fail30 四项均退化，状态 `negative`。SY `E_q*` 略低只作合成诊断。更强衰减同时改变层间 LR 分布与骨干均值 LR，差值不作浅层特征保护的单独归因。相对 README 第一阶段：LB/SL `E_q*`/`E_pose*`/fail30 点估计达线；进阶 `E_q*` 两域均未达。未做配对 bootstrap / 多 seed / 消融。HIL 为开发域。当前方法线基线仍为 `zznet_v2.2`。
+
 ## 关键风险与证据边界
 
 0. **`zznet_v2`（MidGeom-B）证据边界**：Lightbox 三 seed 均改善；Sunlamp 相对 v1.9 均值仅 −0.021°、逐 seed 方向不一致（+0.043/+0.034/−0.140°）、`E_pose*` 均值 0.07800 vs 0.07721 略高；synthetic 0.5969° vs v1.9 0.6069° 逐 seed 混合（−0.038/−0.005/+0.013）；未做 paired bootstrap / 5-seed 扩展；不宣称两域稳定共同改善。
@@ -685,6 +724,8 @@ evidence_level: primary
 0r. **MiDGeom-SurfaceMean / MiDGeom-SurfaceRobust 边界**：仅 seed 2025。SurfaceMean 相对直接对照 H 两真实域 `E_q*`/`E_t*`/`E_pose*`/fail30 均更差（LB 2.761484° / 0.01690 / 0.06510 / 60 vs 2.739549° / 0.01530 / 0.06312 / 50；SL 3.428295° / 0.02044 / 0.08028 / 28 vs 3.261023° / 0.01791 / 0.07482 / 19）；SY 三项更低且 fail30 5→3，不能把合成改善写成跨域收益。逐帧配对 fail30 LB 救回 17 / 新增 27 / 持续 33，SL 5 / 14 / 14，SY 3 / 1 / 2。SurfaceRobust 相对 H：LB 全指标更差（2.773205° / 0.01719 / 0.06559 / 56）；SL `E_q*` 3.232663° vs 3.261023°、`E_pose*` 0.07464 vs 0.07482 略低，但 `E_t*` 0.01822 vs 0.01791 更高、fail30 19→25；SY 三项略低、fail30 5→5。逐帧配对 fail30 LB 救回 15 / 新增 21 / 持续 35，SL 3 / 9 / 16，SY 1 / 1 / 4。不能把 SurfaceRobust 的 SL `E_q*` 点估计写成跨域共同收益。配对 bootstrap 两臂两真实域 `E_q*` CI 均含 0。latency 取自 console Inference cost（synthetic 最后一次）；H seed 2025 latency `missing`，不能算相对 H 的时延增幅。训练峰值显存 `missing`。训练期 four-view 扩展改变预算，无 equal-cost 对照，不能把差值单独归因于 mean / robust 表面配对。HIL 为开发域。单 seed `negative` / `mixed`，不正式关闭。
 0s. **MiDGeom-LayerDecay / MiDGeom-BackboneLR 边界**：仅 seed 2025。LayerDecay 相对直接对照 H：SL/SY 全指标点估计更好（SL `E_q*` 2.975822° vs 3.261023°、fail30 19→17；SY 0.546850° vs 0.596417°、fail30 5→4），但 LB 全指标更差（2.846400° / 0.01700 / 0.06667 / 55 vs 2.739549° / 0.01530 / 0.06312 / 50），不能写成跨域共同收益。逐帧配对 fail30 LB 救回 19 / 新增 24 / 持续 31，SL 8 / 6 / 11，SY 2 / 1 / 3。BackboneLR 相对 H：LB 全指标更差（2.877305° / 0.01855 / 0.06877 / 61）；SL `E_q*` 3.200961° vs 3.261023°、`E_t*`/`E_pose*` 略低，但 fail30 19→22；SY `E_q*` 略低、fail30 5→4，但 `E_t*`/`E_pose*` 略高。逐帧配对 fail30 LB 救回 18 / 新增 29 / 持续 32，SL 9 / 12 / 10，SY 1 / 0 / 4。相对 BackboneLR，LayerDecay 三域 `E_q*` 点估计更低，仍不能把 LayerDecay 的 SL 改善单独归因于层衰减，因为 LB 相对 H 退化，且未做配对 bootstrap。两臂 `cost.json` 测得 latency（synthetic 最后写入）；H seed 2025 latency `missing`，不能算相对 H 的时延增幅。训练峰值显存 `missing`。两臂均在 epoch 8 后续训。HIL 为开发域。单 seed `mixed`，不正式关闭。
 0t. **MiDGeom-LayerDecay95 / LayerDecay95-RandConv75 边界**：仅 seed 2025。LayerDecay95 相对 H：LB `E_q*` 2.721564° vs 2.739549°、fail30 50→50，但 SL `E_q*` 3.295001° vs 3.261023°、fail30 19→20；SY `E_q*` 更好但 fail30 5→6。相对 LayerDecay 0.90，LB 退化收窄，但未保留 SL/SY 收益。组合臂相对 H：两真实域 `E_q*`/`E_t*`/`E_pose*` 点估计更好（LB 2.502141° / 0.01492 / 0.05859 / 35；SL 3.078765° / 0.01609 / 0.06982 / 19），SY 全指标更好；SL fail30 持平 19。不能写成已确认的跨域共同收益。单 seed，未做配对 bootstrap。HIL 为开发域。不正式关闭。
+0u. **MiDGeom-LayerDecay95-RandConv75-BetaMix 边界**：仅 seed 2025。相对直接 parent LayerDecay95-RandConv75，两真实域 `E_q*`/`E_t*`/`E_pose*`/fail30 均更差（LB 2.600694° / 0.01479 / 0.06018 / 49 vs 2.502141° / 0.01492 / 0.05859 / 35；SL 3.354670° / 0.01805 / 0.07660 / 25 vs 3.078765° / 0.01609 / 0.06982 / 19）；LB `E_t*` 0.01492→0.01479 略低。逐帧配对 fail30 LB 救回 10 / 新增 24 / 持续 25，SL 8 / 14 / 11，SY 0 / 2 / 3。SY `E_q*` 0.582530° vs 0.584389° 略低但 fail30 3→5。相对 H，LB `E_q*` 更低、SL `E_q*`/fail30 更差。不能把合成均值微降写成跨域收益。`cost.json` 测得 latency（synthetic 最后写入）；训练峰值显存 `missing`。无配对 bootstrap / 多 seed / 消融，不能把差值单独归因于 Beta(2,2) 混合系数。HIL 为开发域。单 seed `negative`，不正式关闭。
+0v. **MiDGeom-LayerDecay925-RandConv75 边界**：仅 seed 2025。相对直接 parent LayerDecay95-RandConv75，两真实域 `E_q*`/`E_t*`/`E_pose*`/fail30 均更差（LB 2.581863° / 0.01548 / 0.06055 / 40 vs 2.502141° / 0.01492 / 0.05859 / 35；SL 3.298344° / 0.01763 / 0.07520 / 21 vs 3.078765° / 0.01609 / 0.06982 / 19）。逐帧配对 fail30 LB 救回 12 / 新增 17 / 持续 23，SL 9 / 11 / 10，SY 0 / 1 / 3。SY `E_q*` 0.576960° vs 0.584389° 略低但 fail30 3→4；合成均值变化只作诊断。相对 H，LB `E_q*` 更低、SL `E_q*`/fail30 更差。`cost.json` 测得 latency（synthetic 最后写入）；训练峰值显存 `missing`。更强衰减同时改变层间 LR 分布与骨干均值 LR；epoch-30 drift 仅观察。无配对 bootstrap / 多 seed / 消融，差值不作浅层特征保护的单独归因。HIL 为开发域。单 seed `negative`，不正式关闭。
 1. **HIL 不是盲测**：Lightbox / Sunlamp 已被用于探针与 D2-B 触发确认，任何 HIL-informed 选择均属 target-domain development；HIL labels/images/statistics 从未进入训练。
 2. **GT RoI 不是全图评测**：`E_t*` 由 EPnP 从定位点解出，不是 crop 常数，但不是独立 full-image translation 指标；全图平移只在 Protocol C 评价。
 3. **均值由尾部撑起**：不能用去掉失败帧的方式倒推目标；`fail30` 是预登记严重失效事件。
@@ -737,6 +778,8 @@ evidence_level: primary
 - 2027-01-01 MiDGeom-BackboneLR（`zznet-S_baseline_v2.2_midgeom_backbone_lr_270101_seed2025`，seed 2025）训练与三域全量测试完成：LB/SL `E_q*` 2.877305° / 3.200961°、`E_t*` 0.01855 / 0.01782、`E_pose*` 0.06877 / 0.07369、fail30 61 / 22，SY 0.592357° / fail30 4，reject 0。相对直接对照 H，Lightbox 全指标退化；Sunlamp `E_q*`/`E_t*`/`E_pose*` 点估计略好但 fail30 19→22。状态 `mixed`。单 seed 探索，不自动补 seed、不做消融、不锁定、不关闭。是否暂停该方向待用户确认。
 - 2027-01-01 MiDGeom-LayerDecay95（`zznet-S_baseline_v2.2_midgeom_layer_decay95_270101_seed2025`，seed 2025）训练与三域全量测试完成：LB/SL `E_q*` 2.721564° / 3.295001°、`E_t*` 0.01560 / 0.01636、`E_pose*` 0.06310 / 0.07387、fail30 50 / 20，SY 0.566957° / fail30 6，reject 0。相对直接对照 H，Lightbox `E_q*` 略低、Sunlamp `E_q*` 略高。状态 `mixed`。单 seed 探索，不自动补 seed、不做消融、不锁定、不关闭。是否暂停该方向待用户确认。
 - 2027-01-01 MiDGeom-LayerDecay95-RandConv75（`zznet-S_baseline_v2.2_midgeom_layer_decay95_randconv75_270101_seed2025`，seed 2025）训练与三域全量测试完成：LB/SL `E_q*` 2.502141° / 3.078765°、`E_t*` 0.01492 / 0.01609、`E_pose*` 0.05859 / 0.06982、fail30 35 / 19，SY 0.584389° / fail30 3，reject 0。相对直接对照 H，两真实域 `E_q*`/`E_t*`/`E_pose*` 点估计均更好，SL fail30 持平。状态 `mixed`。单 seed 探索，不自动补 seed、不做消融、不锁定、不关闭。是否继续该方向待用户确认。
+- 2027-01-02 MiDGeom-LayerDecay95-RandConv75-BetaMix（`zznet-S_baseline_v2.2_midgeom_layer_decay95_randconv75_betamix_270101_seed2025`，seed 2025）训练与三域全量测试完成：LB/SL `E_q*` 2.600694° / 3.354670°、`E_t*` 0.01479 / 0.01805、`E_pose*` 0.06018 / 0.07660、fail30 49 / 25，SY 0.582530° / fail30 5，reject 0。相对直接 parent LayerDecay95-RandConv75，两真实域 `E_q*` 与 fail30 四项均退化。状态 `negative`。单 seed 探索，不自动补 seed、不做消融、不锁定、不关闭。是否暂停该方向待用户确认。
+- 2027-01-02 MiDGeom-LayerDecay925-RandConv75（`zznet-S_baseline_v2.2_midgeom_layer_decay925_randconv75_270101_seed2025`，seed 2025）训练与三域全量测试完成：LB/SL `E_q*` 2.581863° / 3.298344°、`E_t*` 0.01548 / 0.01763、`E_pose*` 0.06055 / 0.07520、fail30 40 / 21，SY 0.576960° / fail30 4，reject 0。相对直接 parent LayerDecay95-RandConv75，两真实域 `E_q*` 与 fail30 四项均退化。状态 `negative`。单 seed 探索，不自动补 seed、不做消融、不锁定、不关闭。是否暂停该方向待用户确认。
 - 若锁定，是否按协议进入 Stage 5（主表、ablation、efficiency、rescued/new failure、hard cases、negative results）；
 - 是否正式关闭/重开某些 `negative` / `paused` 方向（C1/C2、N2、N3、K1、attw、FG_LOCK、keypoints 路线等）；
 - Stage 6（Protocol B/C、SHIRT、第二目标）与论文投稿路线选择。
