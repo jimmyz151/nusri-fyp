@@ -57,7 +57,7 @@ def _init_worker(cfg):
 
 
 def _augment_one(image, box, scale, seed, surface_map=None, keypoints_px=None,
-                 stack_context=None):
+                 stack_context=None, force_trigger=None):
     # 逐图设种：像素增强流只由 (cfg.SEED, batch, 图内序号) 决定，与进程池
     # 的调度顺序无关；同一 seed 可复现，不同 seed 的增强流相互独立。
     random.seed(seed)
@@ -75,6 +75,7 @@ def _augment_one(image, box, scale, seed, surface_map=None, keypoints_px=None,
             surface_map=surface_map,
             keypoints_px=keypoints_px,
             sample_seed=int(seed),
+            force_trigger=force_trigger,
         )
     if _WORKER_PAIR_MODE in ('mean', 'robust'):
         return _augment_one_surface_pair(
@@ -169,6 +170,12 @@ class StyleBeforeAugment:
             and cfg.LOCAL_EXPOSURE.ENABLE)
         self.pair_mode = str(getattr(
             getattr(cfg, 'LOCAL_EXPOSURE', None), 'SURFACE_PAIR_MODE', 'off'))
+        self.d2_allocation = str(getattr(
+            getattr(cfg, 'LOCAL_EXPOSURE', None), 'ALLOCATION', 'off'))
+        self.d2_prob = float(getattr(
+            getattr(cfg, 'LOCAL_EXPOSURE', None), 'PROB', 0.3))
+        self.d2_min_area = float(getattr(
+            getattr(cfg, 'LOCAL_EXPOSURE', None), 'MIN_AREA', 0.02))
         self._reset_d2_stats()
         self.randconv = None
         # 旧核仍走 albumentations。RC_mix 在本流水线里做，不进像素 worker。
@@ -233,8 +240,17 @@ class StyleBeforeAugment:
     def _reset_d2_stats(self):
         self._d2_stats = {
             'images': 0, 'triggered': 0, 'sums': {},
+            'highlight': 0, 'reflectance_nonzero': 0, 'reflectance_sums': {},
             'stack': {'style': 0, 'deepaug': 0, 'rcmix': 0, 'any': 0,
                       'hist': [0, 0, 0, 0]},
+            'alloc': {
+                'original_valid': 0, 'actual_valid': 0, 'swaps': 0,
+                'hist_before': [0, 0, 0, 0, 0],
+                'hist_after': [0, 0, 0, 0, 0],
+                'co_rc': 0, 'co_cae': 0, 'co_style': 0,
+                'original_co_rc': 0, 'original_co_cae': 0,
+                'original_co_style': 0,
+            },
         }
 
     def _accumulate_stats(self, results):
@@ -264,6 +280,21 @@ class StyleBeforeAugment:
             d2_stats['images'] += 1
             payload = payload or {}
             stats = payload.get('d2')
+            if stats:
+                highlight = int(stats.get('highlight_present', 0) or 0)
+                d2_stats['highlight'] = int(d2_stats.get('highlight', 0)) + highlight
+                nonzero = int(stats.get('reflectance_nonzero', 0) or 0)
+                d2_stats['reflectance_nonzero'] = int(
+                    d2_stats.get('reflectance_nonzero', 0)) + nonzero
+                if highlight:
+                    reflectance_sums = d2_stats.setdefault('reflectance_sums', {})
+                    for key in (
+                            'reflectance_rms', 'reflectance_abs_mean',
+                            'reflectance_conservation_error',
+                            'highlight_saturation_rate', 'reflectance_A_mean'):
+                        reflectance_sums[key] = float(
+                            reflectance_sums.get(key, 0.0)) + float(
+                            stats.get(key, 0.0))
             if not stats or not stats.get('triggered'):
                 continue
             d2_stats['triggered'] += 1
@@ -328,6 +359,48 @@ class StyleBeforeAugment:
                                if triggered else 0.0),
             'stack_hist': list(stack['hist']),
         }
+        highlight = int(d2_stats.get('highlight', 0))
+        reflectance_sums = d2_stats.get('reflectance_sums') or {}
+        highlight_mean = lambda key: (
+            reflectance_sums.get(key, 0.0) / highlight if highlight else 0.0)
+        out.update({
+            'highlight_count': highlight,
+            'reflectance_nonzero_count': int(
+                d2_stats.get('reflectance_nonzero', 0)),
+            'reflectance_nonzero_rate': (
+                float(d2_stats.get('reflectance_nonzero', 0) / images)
+                if images else 0.0),
+            'reflectance_rms': highlight_mean('reflectance_rms'),
+            'reflectance_abs_mean': highlight_mean('reflectance_abs_mean'),
+            'reflectance_conservation_error': highlight_mean(
+                'reflectance_conservation_error'),
+            'highlight_saturation_rate': highlight_mean(
+                'highlight_saturation_rate'),
+            'reflectance_A_mean': highlight_mean('reflectance_A_mean'),
+        })
+        if self.d2_allocation != 'off':
+            alloc = d2_stats.get('alloc') or {}
+            original_valid = int(alloc.get('original_valid', 0))
+            actual_valid = int(alloc.get('actual_valid', 0))
+            out.update({
+                'allocation': self.d2_allocation,
+                'original_valid_d2': original_valid,
+                'actual_valid_d2': actual_valid,
+                'valid_d2_match': bool(original_valid == actual_valid),
+                'swap_pairs': int(alloc.get('swaps', 0)),
+                'aug_count_hist_before': list(alloc.get(
+                    'hist_before', [0, 0, 0, 0, 0])),
+                'aug_count_hist_after': list(alloc.get(
+                    'hist_after', [0, 0, 0, 0, 0])),
+                'd2_randconv_count': int(alloc.get('co_rc', 0)),
+                'd2_cae_count': int(alloc.get('co_cae', 0)),
+                'd2_style_count': int(alloc.get('co_style', 0)),
+                'original_d2_randconv_count': int(
+                    alloc.get('original_co_rc', 0)),
+                'original_d2_cae_count': int(alloc.get('original_co_cae', 0)),
+                'original_d2_style_count': int(
+                    alloc.get('original_co_style', 0)),
+            })
         self._reset_d2_stats()
         return out
 
@@ -555,6 +628,12 @@ class StyleBeforeAugment:
             for i in range(len(array))
         ]
 
+        force_triggers = [None] * len(array)
+        if self.d2_enabled and self.d2_allocation == 'subset_swap':
+            force_triggers = self._allocate_d2_subset_swap(
+                surfaces, rc_flags, deepaug_flags, style_flags,
+                batch_idx, height, width)
+
         # _prepare 只由单个预取线程按 batch 顺序调用，计数器天然无竞争。
         # batch_idx 在函数开头已经取走，这里不再递增。
         base_seed = self.seed * 1000003
@@ -563,10 +642,72 @@ class StyleBeforeAugment:
             self.pool.submit(
                 _augment_one, image, box, scale,
                 (base_seed + batch_idx * 4096 + i) % (2 ** 31),
-                surfaces[i], keypoints[i], stack_contexts[i])
+                surfaces[i], keypoints[i], stack_contexts[i],
+                force_triggers[i])
             for i, (image, box) in enumerate(zip(array, boxes))
         ]
         return futures, targets, teacher_image
+
+    def _allocate_d2_subset_swap(self, surfaces, rc_flags, deepaug_flags,
+                                 style_flags, batch_idx, height, width):
+        from dataset.transforms.local_exposure import (
+            allocate_d2_subset_swap, appearance_code, preview_d2_gate,
+            surface_eligible_for_d2)
+        n = len(rc_flags)
+        codes = []
+        d_original = []
+        eligible = []
+        for i in range(n):
+            codes.append(appearance_code(
+                rc_flags[i], deepaug_flags[i], style_flags[i]))
+            sample_seed = self._image_seed(batch_idx, i)
+            d_original.append(preview_d2_gate(sample_seed, self.d2_prob))
+            eligible.append(surface_eligible_for_d2(
+                surfaces[i], self.d2_min_area, height, width))
+        d_new, force_triggers, swap_pairs = allocate_d2_subset_swap(
+            codes, d_original, eligible)
+        original_valid = 0
+        actual_valid = 0
+        hist_before = [0, 0, 0, 0, 0]
+        hist_after = [0, 0, 0, 0, 0]
+        original_co_rc = original_co_cae = original_co_style = 0
+        actual_co_rc = actual_co_cae = actual_co_style = 0
+        for i in range(n):
+            pre = (int(bool(rc_flags[i])) + int(bool(deepaug_flags[i]))
+                   + int(bool(style_flags[i])))
+            d0 = bool(d_original[i])
+            d1 = bool(d_new[i])
+            e = bool(eligible[i])
+            hist_before[min(4, pre + int(d0))] += 1
+            hist_after[min(4, pre + int(d1))] += 1
+            if e and d0:
+                original_valid += 1
+                original_co_rc += int(bool(rc_flags[i]))
+                original_co_cae += int(bool(deepaug_flags[i]))
+                original_co_style += int(bool(style_flags[i]))
+            if e and d1:
+                actual_valid += 1
+                actual_co_rc += int(bool(rc_flags[i]))
+                actual_co_cae += int(bool(deepaug_flags[i]))
+                actual_co_style += int(bool(style_flags[i]))
+        if original_valid != actual_valid:
+            raise RuntimeError(
+                'D2 subset_swap changed the valid trigger count: '
+                '{} -> {}'.format(original_valid, actual_valid))
+        alloc = self._d2_stats['alloc']
+        alloc['original_valid'] += original_valid
+        alloc['actual_valid'] += actual_valid
+        alloc['swaps'] += int(swap_pairs)
+        for k in range(5):
+            alloc['hist_before'][k] += hist_before[k]
+            alloc['hist_after'][k] += hist_after[k]
+        alloc['original_co_rc'] += original_co_rc
+        alloc['original_co_cae'] += original_co_cae
+        alloc['original_co_style'] += original_co_style
+        alloc['co_rc'] += actual_co_rc
+        alloc['co_cae'] += actual_co_cae
+        alloc['co_style'] += actual_co_style
+        return force_triggers
 
     def _submit(self, images, targets):
         # 逐样本抽概率：同一 batch 内每张图独立决定是否做 DeepAugment / 风格化

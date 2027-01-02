@@ -36,6 +36,8 @@ _STREAM_REGION = 1
 _STREAM_EXPOSURE = 2
 _STREAM_SHAPE = 3
 _STREAM_SURFACE_PAIR = 48191
+_STREAM_REFLECTANCE = 78102
+_REFLECTANCE_EPS = 1e-12
 SURFACE_PAIR_VIEW_ROLES = (('+', '+'), ('+', '-'), ('-', '+'), ('-', '-'))
 
 _UNTRIGGERED_KEYS = (
@@ -82,6 +84,92 @@ def _untriggered_stats(cfg, reason='probability'):
     }
     for key in _UNTRIGGERED_KEYS:
         stats[key] = 0.0 if key.endswith('_mean') or key.endswith('_rate') else 0
+    stats.update(_empty_reflectance_stats())
+    return stats
+
+
+def _empty_reflectance_stats():
+    return {
+        'highlight_present': 0,
+        'reflectance_nonzero': 0,
+        'reflectance_rms': 0.0,
+        'reflectance_abs_mean': 0.0,
+        'reflectance_conservation_error': 0.0,
+        'highlight_saturation_rate': 0.0,
+        'reflectance_A_mean': 0.0,
+    }
+
+
+def _surface_reflectance_residual(img_f, transformed, weight, light_dir,
+                                  sigma, sample_seed):
+    """Highlight-only directional microsurface residual.
+
+    Height-field smoothing and Sobel derivatives run on the full crop before
+    the physical-surface weight is applied. RGB channels share one spatial
+    field. Weighted sums accumulate in float64; the residual is float32.
+    """
+    img_f = np.asarray(img_f, dtype=np.float32)
+    transformed = np.asarray(transformed, dtype=np.float32)
+    weight = np.asarray(weight, dtype=np.float32)
+    height, width = img_f.shape[:2]
+    reflectance_rng = _stream_rng(sample_seed, _STREAM_REFLECTANCE)
+    noise = reflectance_rng.standard_normal(
+        (height, width), dtype=np.float32)
+    height_field = np.abs(cv2.GaussianBlur(
+        noise, (0, 0), sigmaX=float(sigma), sigmaY=float(sigma),
+        borderType=cv2.BORDER_REFLECT_101))
+    gx = cv2.Sobel(height_field, cv2.CV_32F, 1, 0, ksize=3,
+                   borderType=cv2.BORDER_REFLECT_101)
+    gy = cv2.Sobel(height_field, cv2.CV_32F, 0, 1, ksize=3,
+                   borderType=cv2.BORDER_REFLECT_101)
+    lx, ly = float(light_dir[0]), float(light_dir[1])
+    response = (lx * gx + ly * gy).astype(np.float32)
+    weight64 = weight.astype(np.float64)
+    response64 = response.astype(np.float64)
+    weight_sum = float(weight64.sum())
+    rms = math.sqrt(
+        float((weight64 * response64 * response64).sum())
+        / max(weight_sum, _REFLECTANCE_EPS))
+    modulation = np.tanh(
+        response / max(rms, _REFLECTANCE_EPS)).astype(np.float32)
+
+    delta = transformed - img_f
+    headroom = 1.0 - transformed
+    available = weight[..., None] * np.minimum(delta, headroom)
+    residual = np.zeros_like(img_f, dtype=np.float32)
+    modulation64 = modulation.astype(np.float64)
+    for channel in range(img_f.shape[2]):
+        available_c = available[..., channel].astype(np.float64)
+        denom = float(available_c.sum())
+        if denom <= _REFLECTANCE_EPS:
+            continue
+        mean_q = float((available_c * modulation64).sum()) / denom
+        residual[..., channel] = (
+            0.5 * available[..., channel] * (modulation - np.float32(mean_q))
+        ).astype(np.float32)
+    return residual
+
+
+def _reflectance_observation(residual, available, weight, out_f, sat_threshold):
+    residual = np.asarray(residual, dtype=np.float32)
+    available = np.asarray(available, dtype=np.float32)
+    weight = np.asarray(weight, dtype=np.float32)
+    support = weight > 1e-6
+    stats = _empty_reflectance_stats()
+    stats['highlight_present'] = int(bool(support.any()))
+    if residual.size and float(np.max(np.abs(residual))) > 0.0:
+        stats['reflectance_nonzero'] = 1
+    if support.any():
+        stats['reflectance_rms'] = float(np.sqrt(np.mean(
+            residual[support] * residual[support])))
+        stats['reflectance_abs_mean'] = float(np.mean(np.abs(residual[support])))
+        cons = []
+        for channel in range(residual.shape[2]):
+            cons.append(abs(float(residual[..., channel][support].mean())))
+        stats['reflectance_conservation_error'] = float(np.mean(cons))
+        stats['highlight_saturation_rate'] = float(np.mean(
+            np.asarray(out_f, dtype=np.float32)[support] >= float(sat_threshold)))
+        stats['reflectance_A_mean'] = float(np.mean(available[support]))
     return stats
 
 
@@ -365,6 +453,82 @@ def _random_region_masks(foreground, target_areas, roles, light_dir, shape_rng,
     return masks, field_sigmas
 
 
+def appearance_code(randconv, deepaug, style):
+    """Three-bit code: 4*RandConv + 2*CAE + Style."""
+    return ((4 if bool(randconv) else 0)
+            + (2 if bool(deepaug) else 0)
+            + (1 if bool(style) else 0))
+
+
+def preview_d2_gate(sample_seed, prob):
+    """Replay the original D2 region-stream gate without consuming later RNGs."""
+    region_rng = _stream_rng(sample_seed, _STREAM_REGION)
+    return bool(float(region_rng.random()) < float(prob))
+
+
+def surface_eligible_for_d2(surface_map, min_area, height=None, width=None):
+    """True iff at least one surface id 1..6 meets MIN_AREA * H * W.
+
+    Matches the eligibility test inside ``apply_local_exposure_once``.
+    """
+    if surface_map is None:
+        return False
+    surface = np.asarray(surface_map)
+    if surface.ndim == 3:
+        surface = surface[..., 0]
+    if height is None or width is None:
+        height, width = int(surface.shape[0]), int(surface.shape[1])
+    if surface.shape[:2] != (int(height), int(width)):
+        return False
+    surface = surface.astype(np.int32, copy=False)
+    min_area_px = float(min_area) * float(height * width)
+    flat = surface.reshape(-1)
+    if flat.size == 0:
+        return False
+    if int(flat.min()) < 0:
+        for face in range(1, 7):
+            if int(np.count_nonzero(surface == face)) >= min_area_px:
+                return True
+        return False
+    counts = np.bincount(flat, minlength=7)
+    for face in range(1, 7):
+        if int(counts[face]) >= min_area_px:
+            return True
+    return False
+
+
+def allocate_d2_subset_swap(codes, d_original, eligible):
+    """Adjacent-pair D2 gate swap under strict appearance-set inclusion.
+
+    Returns ``(d_new, force_triggers, swap_pairs)``. Unswapped samples keep
+    ``force_trigger=None``. A swap writes ``False`` on the original-on sample
+    and ``True`` on the original-off sample. Odd leftover samples stay put.
+    """
+    n = len(codes)
+    if not (len(d_original) == n and len(eligible) == n):
+        raise ValueError('allocation inputs must have the same length')
+    d_new = [bool(v) for v in d_original]
+    force_triggers = [None] * n
+    swap_pairs = 0
+    for i in range(0, n - 1, 2):
+        j = i + 1
+        if not (bool(eligible[i]) and bool(eligible[j])):
+            continue
+        if bool(d_original[i]) == bool(d_original[j]):
+            continue
+        on = i if d_original[i] else j
+        off = j if d_original[i] else i
+        code_on = int(codes[on])
+        code_off = int(codes[off])
+        if code_on != code_off and (code_on & code_off) == code_off:
+            d_new[on] = False
+            d_new[off] = True
+            force_triggers[on] = False
+            force_triggers[off] = True
+            swap_pairs += 1
+    return d_new, force_triggers, swap_pairs
+
+
 def apply_local_exposure_once(image, surface_map, keypoints_px, cfg,
                               sample_seed, force_trigger=None,
                               force_single_role=None, return_details=False):
@@ -507,6 +671,10 @@ def apply_local_exposure_once(image, surface_map, keypoints_px, cfg,
 
     img_f = image.astype(np.float32) / 255.0
     out_f = img_f.copy()
+    reflectance_on = bool(getattr(cfg, 'SURFACE_REFLECTANCE', False))
+    reflectance_residual = np.zeros_like(img_f, dtype=np.float32)
+    reflectance_available = np.zeros_like(img_f, dtype=np.float32)
+    highlight_weight = np.zeros((height, width), dtype=np.float32)
     for weight, param in zip(soft_masks, params):
         transformed = np.clip(
             param['gain'] * np.power(np.maximum(img_f, 0.0), param['gamma'])
@@ -519,6 +687,18 @@ def apply_local_exposure_once(image, surface_map, keypoints_px, cfg,
         elif str(param['role']) == 'highlight':
             transformed = np.maximum(transformed, img_f)
         out_f = out_f + weight[..., None] * (transformed - img_f)
+        if str(param['role']) == 'highlight':
+            highlight_weight = np.maximum(highlight_weight, weight)
+            if reflectance_on:
+                residual = _surface_reflectance_residual(
+                    img_f, transformed, weight, light_dir, param['sigma'],
+                    seed)
+                out_f = out_f + residual
+                reflectance_residual = reflectance_residual + residual
+                reflectance_available = reflectance_available + (
+                    weight[..., None] * np.minimum(
+                        transformed - img_f, 1.0 - transformed)
+                ).astype(np.float32)
     out_f = np.clip(out_f, 0.0, 1.0)
     out_u8 = np.clip(np.round(out_f * 255.0), 0.0, 255.0).astype(np.uint8)
 
@@ -642,6 +822,9 @@ def apply_local_exposure_once(image, surface_map, keypoints_px, cfg,
         'direction_highlight_proj': float(highlight_proj),
         'direction_shadow_proj': float(shadow_proj),
     }
+    stats.update(_reflectance_observation(
+        reflectance_residual, reflectance_available, highlight_weight,
+        out_f, sat_threshold))
 
     details = None
     if return_details:
@@ -659,6 +842,9 @@ def apply_local_exposure_once(image, surface_map, keypoints_px, cfg,
             'target_areas': target_areas, 'actual_areas': actual_areas,
             'light_dir': light_dir,
             'support_mask': support,
+            'highlight_weight': highlight_weight.astype(np.float32),
+            'reflectance_residual': reflectance_residual.astype(np.float32),
+            'reflectance_available': reflectance_available.astype(np.float32),
         }
     return out_u8, stats, details
 
@@ -674,7 +860,8 @@ class LocalExposure(ImageOnlyTransform):
 
     @property
     def targets_as_params(self):
-        return ['image', 'surface_map', 'keypoints_px', 'sample_seed']
+        return ['image', 'surface_map', 'keypoints_px', 'sample_seed',
+                'force_trigger']
 
     def get_params_dependent_on_targets(self, params):
         # D2 manages its own trigger probability through independent RNG
@@ -683,16 +870,20 @@ class LocalExposure(ImageOnlyTransform):
             'surface_map': params.get('surface_map'),
             'keypoints_px': params.get('keypoints_px'),
             'sample_seed': params.get('sample_seed'),
+            'force_trigger': params.get('force_trigger'),
         }
 
     def apply(self, img, **params):
         surface_map = params.get('surface_map')
         keypoints_px = params.get('keypoints_px')
         sample_seed = params.get('sample_seed')
+        force_trigger = params.get('force_trigger')
         if sample_seed is None:
             sample_seed = int(np.random.randint(0, 2 ** 31 - 1))
+        # Keep None / False / True distinct; do not collapse with boolean or.
         out, stats, details = apply_local_exposure_once(
-            img, surface_map, keypoints_px, self.cfg, sample_seed)
+            img, surface_map, keypoints_px, self.cfg, sample_seed,
+            force_trigger=force_trigger)
         self.last_stats = stats
         self.last_details = details
         return out

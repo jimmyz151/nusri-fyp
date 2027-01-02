@@ -229,6 +229,13 @@ TB_KEY_TAGS = frozenset({
     'augment/d2_stack_any_rate',
     'augment/d2_direction_violation_rate',
     'augment/d2_outside_support_changed_px',
+    'augment/d2_highlight_count',
+    'augment/d2_reflectance_nonzero_rate',
+    'augment/d2_reflectance_rms',
+    'augment/d2_reflectance_abs_mean',
+    'augment/d2_reflectance_conservation_error',
+    'augment/d2_highlight_saturation_rate',
+    'augment/d2_reflectance_A_mean',
     # 训练内 target-domain probe（只在开启时出现，属监控值）
     'probe/final_pose',
     'probe/heat_eR',
@@ -933,6 +940,46 @@ def main_worker(gpu, ngpus_per_node, args, output_dir, log_dir):
                     d2_stats['brightness_change_abs_mean_support'],
                     d2_stats['outside_foreground_weight_share'],
                     d2_stats['stack_any_rate'])
+                logger.info(
+                    'D2 surface reflectance: highlight %d, nonzero %d (%.3f), '
+                    'rms %.6f, abs %.6f, conserve %.3e, highlight_sat %.4f, '
+                    'A %.6f',
+                    int(d2_stats.get('highlight_count', 0)),
+                    int(d2_stats.get('reflectance_nonzero_count', 0)),
+                    float(d2_stats.get('reflectance_nonzero_rate', 0.0)),
+                    float(d2_stats.get('reflectance_rms', 0.0)),
+                    float(d2_stats.get('reflectance_abs_mean', 0.0)),
+                    float(d2_stats.get('reflectance_conservation_error', 0.0)),
+                    float(d2_stats.get('highlight_saturation_rate', 0.0)),
+                    float(d2_stats.get('reflectance_A_mean', 0.0)))
+                if d2_stats.get('allocation') not in (None, 'off'):
+                    original_valid = int(d2_stats.get('original_valid_d2', 0))
+                    actual_valid = int(d2_stats.get('actual_valid_d2', 0))
+                    worker_triggered = int(d2_stats.get('triggered', 0))
+                    logger.info(
+                        'D2 allocation %s: original_valid %d, actual_valid %d, '
+                        'worker_triggered %d, swap_pairs %d, match %s, '
+                        'hist_before %s, hist_after %s, '
+                        'co(RC/CAE/Style) %d/%d/%d',
+                        d2_stats.get('allocation'), original_valid, actual_valid,
+                        worker_triggered, int(d2_stats.get('swap_pairs', 0)),
+                        bool(original_valid == actual_valid
+                             and actual_valid == worker_triggered),
+                        d2_stats.get('aug_count_hist_before'),
+                        d2_stats.get('aug_count_hist_after'),
+                        int(d2_stats.get('d2_randconv_count', 0)),
+                        int(d2_stats.get('d2_cae_count', 0)),
+                        int(d2_stats.get('d2_style_count', 0)))
+                    if original_valid != actual_valid:
+                        logger.error(
+                            'D2 allocation valid-count mismatch: '
+                            'original %d vs actual %d',
+                            original_valid, actual_valid)
+                    if actual_valid != worker_triggered:
+                        logger.error(
+                            'D2 allocation worker trigger mismatch: '
+                            'planned valid %d vs worker triggered %d',
+                            actual_valid, worker_triggered)
                 for tag, key in (
                     ('augment/d2_trigger_rate', 'trigger_rate'),
                     ('augment/d2_saturation_rate', 'saturation_rate'),
@@ -960,6 +1007,17 @@ def main_worker(gpu, ngpus_per_node, args, output_dir, log_dir):
                      'direction_violation_rate'),
                     ('augment/d2_outside_support_changed_px',
                      'outside_support_changed_px'),
+                    ('augment/d2_highlight_count', 'highlight_count'),
+                    ('augment/d2_reflectance_nonzero_rate',
+                     'reflectance_nonzero_rate'),
+                    ('augment/d2_reflectance_rms', 'reflectance_rms'),
+                    ('augment/d2_reflectance_abs_mean',
+                     'reflectance_abs_mean'),
+                    ('augment/d2_reflectance_conservation_error',
+                     'reflectance_conservation_error'),
+                    ('augment/d2_highlight_saturation_rate',
+                     'highlight_saturation_rate'),
+                    ('augment/d2_reflectance_A_mean', 'reflectance_A_mean'),
                 ):
                     _tb_add(tb_writer, tag, d2_stats.get(key, 0.0), epoch+1)
         for name, value in train_losses.items():

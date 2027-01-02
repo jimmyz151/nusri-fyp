@@ -63,6 +63,7 @@ $PY src/tools/diagnostics/diag_align.py --frames 200 --device cuda:0
 - `verify_midgeom_coarse_aux.py`：MiDGeom-CoarseAux 无数据验证：σ=4 能量匹配标签、头实际收到的标签、独立重算 geom_pos/geom_ori、缺键报错、H 旧路径与默认路径回归；不读 SPEED+ 原始数据，不启动训练。结果写 `results/diagnostics/midgeom_coarse_aux_verify_261230/`。
 - `verify_midgeom_body_rotation.py`：MiDGeom-BodyRotation 无数据验证：H 配方差分、`R @ C @ u_i` 旋转约定、单位模长/Gram/方向能量、错误顺序对照、相机转动、辅助损失、CPU FP32 / CUDA BF16 主路径对照、eval 剥离与基线/B/H 默认路径；不读 SPEED+ 原始数据，不启动训练。
 - `verify_midgeom_lr.py`：MiDGeom-LayerDecay / BackboneLR 无数据验证：配置默认与合法性、参数分组、30 epoch 学习率曲线、AdamW 数值、resume 元数据、推理 Params/FLOPs 与输出一致性；不读 SPEED+ 原始数据，不启动训练。结果写 `results/diagnostics/midgeom_lr_verify_270101/`。
+- `verify_midgeom_exposure_allocation.py`：MiDGeom-ExposureAllocation 无数据验证：1024 组合穷举、有效 D2 计数守恒、平方和下降、force_trigger 传递、关闭开关历史路径与配置差分；不读 SPEED+ 原始数据，不启动训练。结果写 `results/diagnostics/midgeom_exposure_allocation_verify_270102/`。
 - `diag_midgeom_counterfactual_crop.py`：MiDGeom-H Counterfactual Crop。冻结 seed 2025，Synthetic validation 五窗口独立前向；只写 `results/diagnostics/midgeom_counterfactual_crop_<date>/`，不进主表。
 - `audit_training_time.py`：只读审计已完成 `train_rank0.log` 的墙钟、ms/batch、验证耗时与两卡对齐；不训练、不读 SPEED+ 原始数据。结论见 `docs/zznet-knowledge/04_Diagnostics/training-efficiency.md`。
 

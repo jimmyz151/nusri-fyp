@@ -289,6 +289,8 @@ _C.LOCAL_EXPOSURE.KEYPOINT_DAMAGE_SHARE = 0.5               # Saturated/under-ex
 _C.LOCAL_EXPOSURE.GRADIENT_DAMAGE_RATIO = 0.5               # Gradient energy retention below this marks a damaged neighbourhood
 _C.LOCAL_EXPOSURE.SURFACE_PAIR_MODE = 'off'                 # 'off' keeps H; 'mean'/'robust' expand two-surface D2 samples to 4 views
 _C.LOCAL_EXPOSURE.SURFACE_PAIR_MAX_VIEWS = 32               # Max views in one GPU forward; original groups stay intact
+_C.LOCAL_EXPOSURE.SURFACE_REFLECTANCE = False               # True: highlight-only directional microsurface residual; default keeps D2 bit-identical
+_C.LOCAL_EXPOSURE.ALLOCATION = 'off'                        # 'off' keeps independent D2 gates; 'subset_swap' reallocates D2 inside adjacent pairs
 
 # ------------------------------------------------------------------------------ #
 # K1 weak-teacher / strong-student heatmap distillation (research only, off by default)
@@ -1297,6 +1299,72 @@ def update_config(cfg, args):
             raise ValueError(
                 'LOCAL_EXPOSURE.SURFACE_PAIR_MODE mean/robust requires '
                 "LOSS_HEADS ['heatmap', 'geom_dir']")
+    reflectance = getattr(le, 'SURFACE_REFLECTANCE', False)
+    if not isinstance(reflectance, bool):
+        raise ValueError('LOCAL_EXPOSURE.SURFACE_REFLECTANCE must be boolean')
+    allocation = str(getattr(le, 'ALLOCATION', 'off'))
+    if allocation not in ('off', 'subset_swap'):
+        raise ValueError(
+            "LOCAL_EXPOSURE.ALLOCATION must be 'off' or 'subset_swap'")
+    if allocation != 'off':
+        if cfg.MODE != 'research':
+            raise ValueError(
+                'LOCAL_EXPOSURE.ALLOCATION subset_swap requires MODE research')
+        if not le.ENABLE:
+            raise ValueError(
+                'LOCAL_EXPOSURE.ALLOCATION subset_swap requires '
+                'LOCAL_EXPOSURE.ENABLE True')
+        if str(le.REGION) != 'surface':
+            raise ValueError(
+                'LOCAL_EXPOSURE.ALLOCATION subset_swap requires '
+                "LOCAL_EXPOSURE.REGION 'surface'")
+        if pair_mode != 'off':
+            raise ValueError(
+                'LOCAL_EXPOSURE.ALLOCATION subset_swap requires '
+                "LOCAL_EXPOSURE.SURFACE_PAIR_MODE 'off'")
+        if not cfg.AUGMENT.RANDCONV_FIRST:
+            raise ValueError(
+                'LOCAL_EXPOSURE.ALLOCATION subset_swap requires '
+                'AUGMENT.RANDCONV_FIRST True')
+        if not cfg.AUGMENT.RANDCONV_MIX:
+            raise ValueError(
+                'LOCAL_EXPOSURE.ALLOCATION subset_swap requires '
+                'AUGMENT.RANDCONV_MIX True')
+        if not (cfg.AUGMENT.ONLINE_TEXTURE
+                and cfg.AUGMENT.ONLINE_TEXTURE_BEFORE_AUGMENT):
+            raise ValueError(
+                'LOCAL_EXPOSURE.ALLOCATION subset_swap requires the '
+                'StyleBeforeAugment online pipeline')
+        if bool(getattr(le, 'SURFACE_REFLECTANCE', False)):
+            raise ValueError(
+                'LOCAL_EXPOSURE.ALLOCATION subset_swap cannot combine with '
+                'LOCAL_EXPOSURE.SURFACE_REFLECTANCE')
+        reflectance_node = getattr(cfg, 'SURFACE_REFLECTANCE', None)
+        if reflectance_node is not None and bool(
+                getattr(reflectance_node, 'ENABLE', False)):
+            raise ValueError(
+                'LOCAL_EXPOSURE.ALLOCATION subset_swap cannot combine with '
+                'SurfaceReflectance')
+    if reflectance:
+        if cfg.MODE != 'research':
+            raise ValueError(
+                'LOCAL_EXPOSURE.SURFACE_REFLECTANCE requires MODE research')
+        if not le.ENABLE:
+            raise ValueError(
+                'LOCAL_EXPOSURE.SURFACE_REFLECTANCE requires '
+                'LOCAL_EXPOSURE.ENABLE True')
+        if str(le.REGION) != 'surface':
+            raise ValueError(
+                'LOCAL_EXPOSURE.SURFACE_REFLECTANCE requires '
+                "LOCAL_EXPOSURE.REGION 'surface'")
+        if pair_mode != 'off':
+            raise ValueError(
+                'LOCAL_EXPOSURE.SURFACE_REFLECTANCE requires '
+                "LOCAL_EXPOSURE.SURFACE_PAIR_MODE 'off'")
+        if allocation != 'off':
+            raise ValueError(
+                'LOCAL_EXPOSURE.SURFACE_REFLECTANCE requires '
+                "LOCAL_EXPOSURE.ALLOCATION 'off'")
 
     dist = cfg.DISTILL
     if not isinstance(dist.ENABLE, bool):
